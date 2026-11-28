@@ -231,7 +231,16 @@ function SeasonView({ season, nonce, partial, crestOf, isOurs, ourName, view, se
       </div>
       {view === "compagnie" ? (
         genSq.length ? (
-          <TeamsBoard items={genSq} crestOf={crestOf} mark={markTeam} sel={sqSel} setSel={setSqSel} />
+          <div className="grid gap-1.5">
+            <TeamsBoard items={genSq} crestOf={crestOf} mark={markTeam} sel={sqSel} setSel={setSqSel} />
+            {data.rebuiltSq ? (
+              <p className="px-1 text-[0.7rem] text-muted">
+                {data.rebuiltSq === "squadre"
+                  ? "Classifica rifatta sommando i punti campionato delle compagnie nelle gare salvate di questa stagione (la generale del portale manca)."
+                  : "Classifica rifatta sommando i punti campionato degli arcieri di ogni compagnia nelle gare salvate di questa stagione (la generale del portale manca)."}
+              </p>
+            ) : null}
+          </div>
         ) : (
           <p className="text-sm text-muted">{data.hidden?.sq ? "La classifica generale delle compagnie salvata per questa stagione era quella di un'altra stagione: resta nascosta finché la scansione non legge quella giusta." : "Classifica generale delle compagnie non ancora salvata."}</p>
         )

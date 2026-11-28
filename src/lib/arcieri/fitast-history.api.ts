@@ -237,6 +237,8 @@ export const fitastArchiveSeason = createServerFn({ method: "POST" })
       hidden: { sq: 0, ar: 0 },
       /** generale arcieri rifatta sommando i punti campionato delle gare salvate (quella del portale manca) */
       rebuilt: false,
+      /** generale compagnie rifatta: dai punti delle compagnie nelle gare («squadre») o da quelli dei loro arcieri */
+      rebuiltSq: "" as "" | "squadre" | "arcieri",
     };
     if (!data.season) return empty;
     const bad = (await generalFps(sql)).bad;
@@ -268,6 +270,11 @@ export const fitastArchiveSeason = createServerFn({ method: "POST" })
     if (!out.genAr.length) {
       out.genAr = await rebuiltArchers(sql, data.season).catch(() => [] as ArchiveBoard[]);
       out.rebuilt = out.genAr.length > 0;
+    }
+    if (!out.genSq.length) {
+      const t = await rebuiltTeams(sql, data.season).catch(() => ({ boards: [] as ArchiveBoard[], from: "" as const }));
+      out.genSq = t.boards;
+      out.rebuiltSq = t.from;
     }
     return out;
   });
@@ -301,6 +308,54 @@ async function rebuiltArchers(sql: Sql, season: string): Promise<ArchiveBoard[]>
     if (top.length) out.push({ category, rows: top, total: list.length });
   }
   return out.sort((a, b) => a.category.localeCompare(b.category, "it"));
+}
+
+/**
+ * Generale delle compagnie rifatta dalle gare della stagione, quando il portale non l'ha data (o ha dato quella di
+ * un'altra stagione): la somma dei punti campionato di ogni compagnia nelle classifiche di squadra delle gare; se
+ * quelle non hanno punti, la somma dei punti dei suoi arcieri in tutte le gare. I nomi scritti in modo diverso
+ * della stessa compagnia contano insieme. Tutta la classifica, con i posti (a pari punti, stesso posto).
+ */
+async function rebuiltTeams(sql: Sql, season: string): Promise<{ boards: ArchiveBoard[]; from: "" | "squadre" | "arcieri" }> {
+  const merge = (rows: { category: string; name: string; pts: number }[]) => {
+    const by = new Map<string, Map<string, { names: Map<string, number>; pts: number }>>();
+    for (const r of rows) {
+      const k = teamKey(r.name);
+      if (!k) continue;
+      const cat = by.get(r.category) ?? new Map();
+      const t = cat.get(k) ?? { names: new Map<string, number>(), pts: 0 };
+      t.pts += r.pts;
+      t.names.set(r.name, (t.names.get(r.name) ?? 0) + 1);
+      cat.set(k, t);
+      by.set(r.category, cat);
+    }
+    const boards: ArchiveBoard[] = [];
+    for (const [category, cat] of by) {
+      const list = [...cat.values()].map((t) => ({ name: [...t.names.entries()].sort((a, b) => b[1] - a[1])[0][0], pts: Math.round(t.pts * 10) / 10 })).filter((t) => t.pts > 0);
+      list.sort((a, b) => b.pts - a.pts || a.name.localeCompare(b.name, "it"));
+      const out: RankRow[] = [];
+      for (let i = 0; i < list.length; i++) {
+        const place = i > 0 && list[i].pts === list[i - 1].pts ? (out[i - 1]?.place ?? i + 1) : i + 1;
+        out.push({ place, name: list[i].name, team: "", score: null, camp: list[i].pts });
+      }
+      if (out.length) boards.push({ category, rows: out, total: out.length });
+    }
+    return boards.sort((a, b) => a.category.localeCompare(b.category, "it"));
+  };
+  const sq = await sql<{ category: string; name: string; pts: number }>`
+    select h.category, x->>'name' as name, sum((x->>'camp')::numeric)::float8 as pts
+    from fitast_history h cross join lateral jsonb_array_elements(h.rows) as x
+    where h.season = ${season} and h.kind = 'gara-squadre' and jsonb_typeof(x->'camp') = 'number' and coalesce(x->>'name', '') <> ''
+    group by h.category, x->>'name'`;
+  const fromSq = merge(sq.map((r) => ({ category: r.category, name: r.name, pts: asNum(r.pts) })));
+  if (fromSq.length) return { boards: fromSq, from: "squadre" };
+  const ar = await sql<{ name: string; pts: number }>`
+    select x->>'team' as name, sum((x->>'camp')::numeric)::float8 as pts
+    from fitast_history h cross join lateral jsonb_array_elements(h.rows) as x
+    where h.season = ${season} and h.kind = 'gara-arcieri' and jsonb_typeof(x->'camp') = 'number' and coalesce(x->>'team', '') <> ''
+    group by x->>'team'`;
+  const fromAr = merge(ar.map((r) => ({ category: "Tutte le categorie", name: r.name, pts: asNum(r.pts) })));
+  return { boards: fromAr, from: fromAr.length ? "arcieri" : "" };
 }
 
 // ——— la nostra compagnia negli anni: posto, punti, podi e arcieri di ogni stagione ———
