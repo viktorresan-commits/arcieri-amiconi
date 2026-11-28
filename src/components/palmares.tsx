@@ -2,6 +2,7 @@
  * Palmarès: medaglie e podi. Nella scheda dell'arciere i suoi podi di gara; nella compagnia la bacheca
  * dei trofei di squadra (scritti dal capo compagnia o dallo staff) e i podi di tutti i suoi arcieri.
  */
+import { personName } from "@/lib/arcieri/fitast-league";
 import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { Button, Card, ErrorNote, Field, Select, TextInput, cx } from "@/components/kit";
@@ -239,7 +240,7 @@ function PodiumRow({ p, withName }: { p: Podium; withName?: boolean }) {
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-semibold">{p.competition}</p>
         <p className="truncate text-xs text-muted">
-          {[withName ? p.name || "Arciere della compagnia" : "", fmtDay(p.day), p.category, p.score != null ? `${p.score} punti` : ""].filter(Boolean).join(" · ")}
+          {[withName ? (p.name ? personName(p.name) : "Arciere della compagnia") : "", fmtDay(p.day), p.category, p.score != null ? `${p.score} punti` : ""].filter(Boolean).join(" · ")}
         </p>
       </div>
       {withName && p.memberId ? (

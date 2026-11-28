@@ -8,7 +8,7 @@ import { Insignia } from "@/components/insignia";
 import { HPages } from "@/components/hpages";
 import { useLoad } from "@/lib/arcieri/use-load";
 import { fitastGaraBoard, fitastStandingRows, fitastStandings, fitastTeamArchers, fitastTeamStats, type Standing, type StandingRow, type TeamArcher, type TeamStat } from "@/lib/arcieri/fitast-league.api";
-import { categoryGroup, cleanCategory, crestOf as drawCrest, teamKey, titleName } from "@/lib/arcieri/fitast-league";
+import { categoryGroup, cleanCategory, crestOf as drawCrest, personName, teamKey, titleName } from "@/lib/arcieri/fitast-league";
 import { realCrest, withRealCrest } from "@/lib/arcieri/stemmi-veri";
 import { syncStandings, type SyncProgress } from "@/lib/arcieri/fitast-sync";
 import { nameKey } from "@/lib/arcieri/fitast-rank";
@@ -104,7 +104,7 @@ export function RankList({ rows, crestOf, team, limit, onTeam, mark, per }: { ro
         <Place place={r.place} />
         <CrestMark crest={crestOf(team ? r.name : r.team)} team={team ? r.name : r.team} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold">{titleName(r.name)}{m ? <span className="ml-1.5 text-[0.68rem] font-semibold text-[#f1cf8a]">{m}</span> : null}</span>
+          <span className="block truncate text-sm font-semibold">{team ? titleName(r.name) : personName(r.name)}{m ? <span className="ml-1.5 text-[0.68rem] font-semibold text-[#f1cf8a]">{m}</span> : null}</span>
           {!team && r.team ? <span className="block truncate text-xs text-muted">{titleName(r.team)}</span> : null}
         </span>
         <span className="shrink-0 text-right">

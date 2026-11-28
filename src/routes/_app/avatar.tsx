@@ -1,5 +1,5 @@
 import { useEntryState } from "@/lib/arcieri/back-restore";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useCrests } from "@/lib/arcieri/crest";
 import { useMemberMaybe } from "@/components/shell";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -68,6 +68,39 @@ const FOOT_OPTS: [AvatarLook["footwear"], string][] = [["sportive", "Sportive"],
  * Nastro di scelte da scorrere col dito: ogni miniatura mostra il proprio arciere con
  * quella scelta già applicata. Si tocca e si vede subito.
  */
+/**
+ * Anteprima disegnata solo quando la scelta arriva sullo schermo (scorrendo la pagina o il nastro), poi resta.
+ * Disegnate tutte insieme erano oltre 300 arcieri in miniatura (quasi 300 000 forme): la pagina si fermava.
+ */
+function LazyMount({ children, className = "absolute inset-0 block" }: { children: ReactNode; className?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || on) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setOn(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (es) => {
+        if (es.some((e) => e.isIntersecting)) {
+          setOn(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: "300px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [on]);
+  return (
+    <span ref={ref} className={className}>
+      {on ? children : null}
+    </span>
+  );
+}
+
 function Strip({ title, items, current, onPick, hint }: { title: string; items: { id: string; label: string; preview: ReactNode }[]; current: string; onPick: (id: string) => void; hint?: string }) {
   const idx = Math.max(0, items.findIndex((it) => it.id === current));
   return (
@@ -81,7 +114,7 @@ function Strip({ title, items, current, onPick, hint }: { title: string; items: 
           const on = it.id === current;
           return (
             <button key={it.id} type="button" aria-pressed={on} onClick={() => onPick(it.id)} className={`aa-press aa-lazy grid w-[5.6rem] shrink-0 snap-start justify-items-center gap-1 rounded-2xl p-1.5 text-center text-[0.64rem] font-semibold leading-tight transition ${on ? "bg-[#7cf0a8]/15 ring-2 ring-[#7cf0a8]" : "bg-white/[0.04] ring-1 ring-white/5"}`}>
-              <span className="relative block h-[4.6rem] w-full overflow-hidden rounded-xl bg-gradient-to-b from-white/[0.07] to-transparent">{it.preview}</span>
+              <span className="relative block h-[4.6rem] w-full overflow-hidden rounded-xl bg-gradient-to-b from-white/[0.07] to-transparent"><LazyMount>{it.preview}</LazyMount></span>
               <span className="line-clamp-2 min-h-[1.6em]">{it.label}</span>
             </button>
           );
@@ -169,7 +202,7 @@ function OutfitIdeas({ base, onPick }: { base: AvatarLook; onPick: (l: AvatarLoo
         <div className="grid grid-cols-3 gap-2">
           {list.map((l, i) => (
             <button key={i} type="button" onClick={() => onPick(l)} className="aa-press relative h-36 overflow-hidden rounded-2xl bg-gradient-to-b from-white/[0.07] to-transparent ring-1 ring-white/5" aria-label={`Idea ${i + 1}: prova questo abbigliamento`}>
-              <ArcherFront look={{ ...l, lefty: false }} crop="10 0 180 360" className="h-full w-full" />
+              <LazyMount><ArcherFront look={{ ...l, lefty: false }} crop="10 0 180 360" className="h-full w-full" /></LazyMount>
             </button>
           ))}
         </div>
@@ -197,7 +230,7 @@ function FaceGrid({ look, items, current, onPick, zoom = false }: { look: Avatar
       {items.map((it) => (
         <Pick key={it.id} on={current === it.id} label={it.label} onClick={() => onPick(it.id)}>
           <div className={`relative h-14 w-14 overflow-hidden rounded-full ${zoom ? "" : ""}`}>
-            <AvatarFace look={{ ...look, ...it.patch }} className={zoom ? "absolute left-[-40%] top-[-38%] h-[180%] w-[180%]" : "h-14 w-14"} />
+            <LazyMount><AvatarFace look={{ ...look, ...it.patch }} className={zoom ? "absolute left-[-40%] top-[-38%] h-[180%] w-[180%]" : "h-14 w-14"} /></LazyMount>
           </div>
         </Pick>
       ))}
@@ -213,7 +246,7 @@ function BodyGrid({ look, items, current, onPick, legs = false, feet = false }: 
       {items.map((it) => (
         <Pick key={it.id} on={current === it.id} label={it.label} onClick={() => onPick(it.id)}>
           <div className="relative h-24 w-full overflow-hidden rounded-xl bg-gradient-to-b from-white/[0.06] to-transparent">
-            <ArcherFront look={{ ...look, ...it.patch, cape: false, lefty: false }} crop={crop} className="h-full w-full" />
+            <LazyMount><ArcherFront look={{ ...look, ...it.patch, cape: false, lefty: false }} crop={crop} className="h-full w-full" /></LazyMount>
           </div>
         </Pick>
       ))}
@@ -365,7 +398,7 @@ function AccessoryStrip({ title, items, look, shown, onToggle }: { title: string
           return (
             <button key={String(a.key)} type="button" aria-pressed={isOn} onClick={() => onToggle(a.key, !isOn)} className={`aa-press aa-lazy relative grid w-[5.6rem] shrink-0 snap-start justify-items-center gap-1 rounded-2xl p-1.5 text-center text-[0.64rem] font-semibold leading-tight transition ${isOn ? "bg-[#7cf0a8]/15 ring-2 ring-[#7cf0a8]" : "bg-white/[0.04] ring-1 ring-white/10"}`}>
               <span className="relative block h-[4.6rem] w-full overflow-hidden rounded-xl bg-gradient-to-b from-white/[0.07] to-transparent">
-                {a.crop ? <ArcherFront look={l} crop={a.crop} className="h-full w-full" /> : <AvatarFace look={{ ...l, frame: "nessuna" }} className="absolute left-[-30%] top-[-26%] h-[160%] w-[160%]" />}
+                <LazyMount>{a.crop ? <ArcherFront look={l} crop={a.crop} className="h-full w-full" /> : <AvatarFace look={{ ...l, frame: "nessuna" }} className="absolute left-[-30%] top-[-26%] h-[160%] w-[160%]" />}</LazyMount>
               </span>
               <span className="line-clamp-2 min-h-[1.6em]">{a.label}</span>
               {isOn ? <span className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-[#7cf0a8] text-[#0b120e]"><Glyph name="check" size={12} /></span> : null}

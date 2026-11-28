@@ -94,7 +94,7 @@ export function ToolArt({ id }: { id: string }) {
           <circle cx="270" cy="70" r="3" fill="#7cf0a8" />
           <text x="252" y="56" fill="#7cf0a8" fontSize="9" fontWeight="700" textAnchor="end">mira qui (controvento)</text>
           <circle cx="272" cy="98" r="3" fill="#ffd27a" />
-          <text x="228" y="128" fill={Q} fontSize="9">dove va senza correzione</text>
+          <text x="298" y="130" fill={Q} fontSize="9" textAnchor="end">dove va senza correzione</text>
         </Frame>
       );
     case "energia":
@@ -194,10 +194,10 @@ export function ToolArt({ id }: { id: string }) {
     case "tempi":
       return (
         <Frame caption="Il tempo si misura dall'inizio della trazione al rilascio: trazione, ancoraggio, mira e uscita. La costanza conta più del numero.">
-          {[["trazione", 0, 70, "#5aa6e8"], ["ancoraggio", 70, 120, "#8a5bd1"], ["mira", 120, 230, "#e0b15a"], ["rilascio", 230, 262, "#3d8f5f"]].map(([l, a, b, c]) => (
+          {[["trazione", 0, 60, "#5aa6e8"], ["ancoraggio", 60, 126, "#8a5bd1"], ["mira", 126, 202, "#e0b15a"], ["rilascio", 202, 262, "#3d8f5f"]].map(([l, a, b, c]) => (
             <g key={String(l)}>
               <rect x={30 + Number(a)} y="56" width={Number(b) - Number(a) - 2} height="28" rx="6" fill={String(c)} opacity="0.85" />
-              <text x={30 + (Number(a) + Number(b)) / 2} y="74" fill="#0b120e" fontSize="9.5" fontWeight="700" textAnchor="middle">{l}</text>
+              <text x={30 + (Number(a) + Number(b)) / 2 - 1} y="73.5" fill="#0b120e" fontSize="8.5" fontWeight="700" textAnchor="middle">{l}</text>
             </g>
           ))}
           <Dim x1={30} y1={104} x2={290} y2={104} label="4–7 s per l'olimpico" dy={14} />

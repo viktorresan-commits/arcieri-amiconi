@@ -105,6 +105,19 @@ export function matchTeam(name: string, teams: string[]): string | null {
 }
 
 const SMALL = new Set(["di", "del", "della", "delle", "dei", "degli", "da", "dal", "e", "ed", "in", "la", "le", "il", "lo", "gli", "a", "al", "alla", "sul", "sulla", "con"]);
+/**
+ * Nome di un arciere senza l'incarico che il portale a volte ci attacca («Franco Campioni - Vice-Presidente»,
+ * «Egidio Lori Capogruppo Istruttore»), con le maiuscole a posto.
+ */
+const ROLE_WORD = /^(vice-?presidente|presidente|capogruppo|istruttore|istruttrice|consigliere|consigliera|segretario|segretaria|tesoriere|tesoriera|allenatore|allenatrice|tecnico|delegato|delegata|direttore|direttrice)$/i;
+export function personName(name: string) {
+  let n = clean(name).replace(/\s*\((?:[^)]*)\)\s*$/, "").replace(/\s+[-–—]\s+.*$/, "");
+  const words = n.split(" ");
+  while (words.length > 2 && ROLE_WORD.test(words[words.length - 1])) words.pop();
+  n = words.join(" ");
+  return titleName(n || name);
+}
+
 /** ARCIERI DI GROTTAZZOLINA → Arcieri di Grottazzolina (le sigle come A.S.D. restano maiuscole) */
 export function titleName(name: string) {
   const words = clean(name).split(" ");

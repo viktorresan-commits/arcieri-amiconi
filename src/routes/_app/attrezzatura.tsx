@@ -392,9 +392,9 @@ function Page() {
               ) : null}
               {item.mine ? (
                 <div className="flex gap-3 text-xs">
-                  <button type="button" className="font-semibold text-primary" onClick={() => edit(item)}>Modifica</button>
-                  <button type="button" className="font-semibold text-primary" onClick={() => setSpecOf(item)}>Specifiche</button>
-                  <button type="button" className="text-danger" onClick={() => askDelete(item)}>Elimina</button>
+                  <button type="button" className="-my-1.5 min-h-9 px-1 font-semibold text-primary" onClick={() => edit(item)}>Modifica</button>
+                  <button type="button" className="-my-1.5 min-h-9 px-1 font-semibold text-primary" onClick={() => setSpecOf(item)}>Specifiche</button>
+                  <button type="button" className="-my-1.5 ml-auto min-h-9 px-1 text-danger" onClick={() => askDelete(item)}>Elimina</button>
                 </div>
               ) : null}
               {del?.id === item.id ? (() => {

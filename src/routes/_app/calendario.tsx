@@ -8,6 +8,12 @@ import { monthGrid, romeYmd } from "@/lib/arcieri/time";
 import { useLoad } from "@/lib/arcieri/use-load";
 import { Button, Card, ErrorNote, Field, HoldDelete, Loading, PageHead, TextInput } from "@/components/kit";
 
+/** «domenica 29 novembre 2026» dal giorno scritto come 2026-11-29 */
+function dayLabel(day: string) {
+  const d = new Date(`${day}T12:00:00`);
+  return Number.isNaN(d.getTime()) ? day : d.toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+}
+
 export const Route = createFileRoute("/_app/calendario")({ component: Page });
 
 const DOT: Record<string, string> = {
@@ -78,7 +84,7 @@ function Page() {
         })}
       </div>
       <Card>
-        <p className="font-display text-3xl">{day}</p>
+        <p className="font-display text-3xl first-letter:uppercase">{dayLabel(day)}</p>
         {selected.length === 0 ? <p className="mt-1 text-sm text-muted">Niente in questa data.</p> : null}
         <ul className="mt-3 grid gap-2">
           {selected.map((item, i) => {
@@ -105,7 +111,7 @@ function Page() {
       </Card>
       {daysGestures.length ? (
         <Card className="grid gap-2">
-          <p className="flex items-center gap-2 font-semibold"><Glyph name="archer" size={26} className="aa-tone-hi shrink-0" />Postura e tiro del {day}</p>
+          <p className="flex items-center gap-2 font-semibold"><Glyph name="archer" size={26} className="aa-tone-hi shrink-0" />Postura e tiro di {dayLabel(day)}</p>
           <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
             {daysGestures.map((g) => (
               <button key={g.id} type="button" onClick={() => setOpen(g)} className="aa-thumb relative w-28 shrink-0 overflow-hidden rounded-xl border border-white/10 text-left">

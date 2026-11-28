@@ -50,7 +50,7 @@ function Page() {
             const first = lesson?.charts?.[0] ?? null;
             return (
               <div key={g.t} className="grid gap-1 rounded-xl px-2 py-2">
-                <button type="button" onClick={() => { setOpen(open === g.t ? null : g.t); setChart(null); }} className="aa-menu-row flex items-center justify-between text-left font-semibold active:bg-white/5" style={{ animationDelay: `${Math.min(i, 12) * 20}ms` }}>
+                <button type="button" onClick={() => { setOpen(open === g.t ? null : g.t); setChart(null); }} className="aa-menu-row flex min-h-11 items-center justify-between text-left font-semibold active:bg-white/5" style={{ animationDelay: `${Math.min(i, 12) * 20}ms` }}>
                   <span>{g.t} <span className="ml-1 text-[0.62rem] font-normal uppercase tracking-[0.12em] text-muted">{GLOSS_CATS.find((c) => c.id === g.c)?.label}</span></span>
                   <Glyph name="chevron" size={14} className={`text-muted transition-transform ${isOpen ? "rotate-90" : ""}`} />
                 </button>
