@@ -117,8 +117,9 @@ export function FlightSim() {
   const [consistency, setConsistency] = useState(0.4);
   const [seed, setSeed] = useState(4);
   const [ready, setReady] = useState(false);
-  const [pathMode, setPathMode] = useState<"reale" | "linea">("reale");
-  const [trueScale, setTrueScale] = useState(false);
+  // un solo grafico: la quota da terra, con l'occhio all'altezza dell'arciere (scala verticale ingrandita)
+  const pathMode = "reale" as const;
+  const trueScale = false;
   const [replay, setReplay] = useState(0);
   const [view3d, setView3d] = useState(true);
   /** il 3D con i modelli veri non parte (niente animazioni o WebGL): resta il tiro disegnato */
@@ -334,11 +335,6 @@ export function FlightSim() {
         </>
       ) : (
         <>
-          <div className="flex flex-wrap gap-1">
-            <button type="button" onClick={() => setPathMode("reale")} className={`min-h-9 rounded-full px-3 text-xs ${pathMode === "reale" ? "bg-primary text-primary-fg" : "border border-line"}`}>Quota da terra</button>
-            <button type="button" onClick={() => setPathMode("linea")} className={`min-h-9 rounded-full px-3 text-xs ${pathMode === "linea" ? "bg-primary text-primary-fg" : "border border-line"}`}>Sulla linea all'oro</button>
-            <button type="button" onClick={() => setTrueScale((v) => !v)} className={`min-h-9 rounded-full px-3 text-xs ${trueScale ? "bg-accent text-accent-fg" : "border border-line"}`}>{trueScale ? "Proporzioni vere ✓" : "Proporzioni vere"}</button>
-          </div>
           <Expand title="Traiettoria" onReplay={() => setReplay((r) => r + 1)}>
             <FlightPath replay={replay} trueScale={trueScale} input={flightInput} round={primary} sighted={setup.sighted} mode={pathMode} title={`${form.distanceM} m · faccia ${form.faceCm} cm${form.slopeDeg ? ` · pendenza ${form.slopeDeg > 0 ? "+" : ""}${form.slopeDeg}°` : ""} · gruppo ${primary.total}/${n * (form.zones === 5 ? 9 : 10)}`} />
           </Expand>
@@ -533,7 +529,7 @@ function FlightPath({ input, round, sighted, mode, title, trueScale = false, rep
     v(D, GOLD_HEIGHT + boss),
     v(D, GOLD_HEIGHT - boss),
   ];
-  if (mode === "reale") ys.push(0);
+  if (mode === "reale") ys.push(0, input.heightCm / 100 + 0.06);
   else ys.push(v(D, 0), v(0, 0));
   let lo = Math.min(...ys);
   let hi = Math.max(...ys);
@@ -582,27 +578,27 @@ function FlightPath({ input, round, sighted, mode, title, trueScale = false, rep
       {/* griglia */}
       {zTicks.map((z) => (
         <g key={`z${z}`}>
-          <line x1={pad.l} x2={W - pad.r} y1={Y(z)} y2={Y(z)} stroke="rgba(244,241,234,0.08)" />
-          <text x={pad.l - 4} y={Y(z) + 3} fill="var(--muted)" fontSize="9" textAnchor="end">{z > 0 ? "+" : ""}{fmtM(z)}</text>
+          <line x1={pad.l} x2={W - pad.r} y1={Y(z)} y2={Y(z)} stroke="rgba(244,241,234,0.07)" strokeWidth="0.5" />
+          <text x={pad.l - 4} y={Y(z) + 3} fill="var(--muted)" fontSize="8.5" textAnchor="end">{fmtM(z)}</text>
         </g>
       ))}
       {xTicks.map((x) => (
         <g key={`x${x}`}>
-          <line x1={X(x)} x2={X(x)} y1={pad.t} y2={H - pad.b} stroke="rgba(244,241,234,0.06)" />
-          <text x={X(x)} y={H - pad.b + 11} fill="var(--muted)" fontSize="9" textAnchor="middle">{x}m</text>
+          <line x1={X(x)} x2={X(x)} y1={H - pad.b} y2={H - pad.b + 3} stroke="rgba(244,241,234,0.25)" strokeWidth="0.5" />
+          <text x={X(x)} y={H - pad.b + 12} fill="var(--muted)" fontSize="8.5" textAnchor="middle">{x} m</text>
         </g>
       ))}
       <text x={W / 2} y={H - 4} fill="var(--muted)" fontSize="9" textAnchor="middle">
         {mode === "linea" ? "quota rispetto alla linea verso l'oro" : "quota da terra"} · scala verticale ×{exaggeration.toFixed(exaggeration < 10 ? 1 : 0)}
       </text>
       {/* terreno */}
-      <path d={`M${P(-1, 0)} L${P(D, 0)} L${W - pad.r + 30} ${Y(groundAtTarget)}`} stroke="#7aa452" strokeWidth="2" fill="none" />
+      <path d={`M${P(-1, 0)} L${P(D, 0)} L${W - pad.r + 30} ${Y(groundAtTarget)}`} stroke="#7aa452" strokeWidth="1" fill="none" />
       <text x={X(D * 0.82)} y={Y(v(D * 0.82, 0)) + 11} fill="#9cc275" fontSize="9">terreno</text>
       {/* linea dell'oro */}
       {mode === "reale" ? (
         <>
-          <line x1={X(-1)} x2={tx} y1={Y(GOLD_HEIGHT)} y2={Y(GOLD_HEIGHT)} stroke="#e6b325" strokeWidth="1.2" strokeDasharray="6 4" opacity="0.9" />
-          <text x={X(0) + 12} y={Y(GOLD_HEIGHT) - 4} fill="#e6b325" fontSize="9.5">oro {fmtM(GOLD_HEIGHT)}</text>
+          <line x1={X(-1)} x2={tx} y1={Y(GOLD_HEIGHT)} y2={Y(GOLD_HEIGHT)} stroke="#e6b325" strokeWidth="0.75" strokeDasharray="5 4" opacity="0.85" />
+          <text x={X(0) + 12} y={Y(GOLD_HEIGHT) - 4} fill="#e6b325" fontSize="8.5">oro {fmtM(GOLD_HEIGHT)}</text>
         </>
       ) : (
         <>
@@ -610,18 +606,25 @@ function FlightPath({ input, round, sighted, mode, title, trueScale = false, rep
           <text x={X(0) + 2} y={Y(0) + 11} fill="#e6b325" fontSize="9.5">linea verso l'oro</text>
         </>
       )}
-      {/* tiratore: l'occhio dice a che altezza guarda */}
-      <line x1={X(-0.3)} x2={X(-0.3)} y1={Y(v(-0.3, 0))} y2={Y(v(eye.x, eye.z)) + 7} stroke="#c9c0ae" strokeWidth="2" />
-      <g transform={`translate(${X(eye.x)} ${Y(v(eye.x, eye.z))})`}>
-        <path d="M-8 0 Q0 -7 8 0 Q0 7 -8 0 Z" fill="#f4f1ea" stroke="#14181c" strokeWidth="0.8" />
-        <circle r="3" fill="#2f7fd1" />
-        <circle r="1.3" fill="#0b0f12" />
-      </g>
-      <text x={X(eye.x) + 11} y={Y(v(eye.x, eye.z)) + 13} fill="#f4f1ea" fontSize="9" opacity="0.9">◉ occhio {fmtM(eye.z)}</text>
+      {/* l'arciere alla sua altezza (da terra alla testa) e l'occhio, da cui parte la linea di mira */}
+      {(() => {
+        const hx = X(eye.x);
+        const tall = input.heightCm / 100;
+        return (
+          <g>
+            <line x1={hx} x2={hx} y1={Y(v(eye.x, 0))} y2={Y(v(eye.x, tall))} stroke="#c9c0ae" strokeWidth="0.9" strokeLinecap="round" />
+            <line x1={hx - 4} x2={hx + 4} y1={Y(v(eye.x, tall))} y2={Y(v(eye.x, tall))} stroke="#c9c0ae" strokeWidth="0.9" strokeLinecap="round" />
+            <text x={hx + 6} y={Y(v(eye.x, tall)) - 3} fill="#c9c0ae" fontSize="8.5">arciere {fmtM(tall)}</text>
+            <circle cx={hx} cy={Y(v(eye.x, eye.z))} r="2.6" fill="#0f1a14" stroke="#f4f1ea" strokeWidth="0.9" />
+            <circle cx={hx} cy={Y(v(eye.x, eye.z))} r="0.9" fill="#f4f1ea" />
+            <text x={hx + 6} y={Y(v(eye.x, eye.z)) + 11} fill="#f4f1ea" fontSize="8.5" opacity="0.9">occhio {fmtM(eye.z)}</text>
+          </g>
+        );
+      })()}
       {/* linea di mira */}
-      <line x1={X(eye.x)} y1={Y(v(eye.x, eye.z))} x2={X(D)} y2={Y(v(D, aim.z))} stroke="#f4f1ea" strokeWidth="1" strokeDasharray="3 3" opacity="0.75" />
+      <line x1={X(eye.x)} y1={Y(v(eye.x, eye.z))} x2={X(D)} y2={Y(v(D, aim.z))} stroke="#f4f1ea" strokeWidth="0.6" strokeDasharray="2 3" opacity="0.6" />
       {/* dispersione del gruppo */}
-      {spread.map((path, i) => <path key={i} d={line(path)} fill="none" stroke="#e07a2f" strokeWidth="1" opacity="0.28" />)}
+      {spread.map((path, i) => <path key={i} d={line(path)} fill="none" stroke="#e07a2f" strokeWidth="0.6" opacity="0.3" />)}
       {/* traiettoria pulita: tratteggio di tutto il volo, scia luminosa fin dove è arrivata la freccia */}
       <defs>
         <linearGradient id={`fp-trail-${D}-${mode}`} x1="0" x2="1">
@@ -629,7 +632,7 @@ function FlightPath({ input, round, sighted, mode, title, trueScale = false, rep
           <stop offset="1" stopColor="#fff1b0" stopOpacity="1" />
         </linearGradient>
       </defs>
-      <path d={line(clean)} fill="none" stroke="#e6b325" strokeWidth="1.2" strokeDasharray="3 4" opacity="0.55" />
+      <path d={line(clean)} fill="none" stroke="#e6b325" strokeWidth="0.7" strokeDasharray="2 3" opacity="0.5" />
       {(() => {
         const n = Math.max(1, Math.round(k * (clean.length - 1)));
         const done = clean.slice(0, n + 1);
@@ -638,37 +641,37 @@ function FlightPath({ input, round, sighted, mode, title, trueScale = false, rep
         const ang = (Math.atan2(Y(v(b.x, b.z)) - Y(v(a.x, a.z)), X(b.x) - X(a.x)) * 180) / Math.PI;
         return (
           <>
-            <path d={line(done)} fill="none" stroke={`url(#fp-trail-${D}-${mode})`} strokeWidth="2.8" strokeLinecap="round" />
+            <path d={line(done)} fill="none" stroke={`url(#fp-trail-${D}-${mode})`} strokeWidth="1.5" strokeLinecap="round" />
             {k < 1 ? (
               <g transform={`translate(${X(b.x)} ${Y(v(b.x, b.z))}) rotate(${ang})`}>
-                <line x1={-22} y1={0} x2={0} y2={0} stroke="#f4f1ea" strokeWidth="1.8" strokeLinecap="round" />
+                <line x1={-22} y1={0} x2={0} y2={0} stroke="#f4f1ea" strokeWidth="1.2" strokeLinecap="round" />
                 <path d="M0 0 l-5 -2.4 v4.8 z" fill="#c9d0d8" />
                 <path d="M-22 0 l4 -4 h4 l-3 4 z M-22 0 l4 4 h4 l-3 -4 z" fill="#d63a2f" />
               </g>
             ) : (
               <g>
-                <circle cx={tx - 1} cy={Y(v(D, round.clean.z))} r="9" fill="none" stroke="#fff1b0" strokeWidth="1.5" className="aa-impact" />
-                <line x1={tx - 16} y1={Y(v(D, round.clean.z))} x2={tx} y2={Y(v(D, round.clean.z))} stroke="#f4f1ea" strokeWidth="1.8" />
+                <circle cx={tx - 1} cy={Y(v(D, round.clean.z))} r="8" fill="none" stroke="#fff1b0" strokeWidth="0.9" className="aa-impact" />
+                <line x1={tx - 16} y1={Y(v(D, round.clean.z))} x2={tx} y2={Y(v(D, round.clean.z))} stroke="#f4f1ea" strokeWidth="1.2" />
                 <path d={`M${tx - 16} ${Y(v(D, round.clean.z))} l4 -4 h4 l-3 4 z M${tx - 16} ${Y(v(D, round.clean.z))} l4 4 h4 l-3 -4 z`} fill="#d63a2f" />
               </g>
             )}
           </>
         );
       })()}
-      <circle cx={X(peak.x)} cy={Y(v(peak.x, peak.z))} r="2.2" fill="#e6b325" />
-      <text x={X(peak.x)} y={Math.max(pad.t + 8, Y(v(peak.x, peak.z)) - 6)} fill="#e6b325" fontSize="9" textAnchor="middle" opacity="0.95">culmine {fmtM(peak.z)} a {peak.x.toFixed(0)} m</text>
+      <circle cx={X(peak.x)} cy={Y(v(peak.x, peak.z))} r="1.6" fill="#e6b325" />
+      <text x={X(peak.x)} y={Math.max(pad.t + 8, Y(v(peak.x, peak.z)) - 6)} fill="#e6b325" fontSize="8.5" textAnchor="middle" opacity="0.95">culmine {fmtM(peak.z)} a {peak.x.toFixed(0)} m</text>
       {/* paglione in fondo: cavalletto, paglia, faccia */}
-      <line x1={tx + 5} y1={Y(bottom)} x2={tx - 8} y2={Y(groundAtTarget)} stroke="#8a6a3c" strokeWidth="2" />
-      <line x1={tx + 5} y1={Y(bottom)} x2={tx + 18} y2={Y(groundAtTarget)} stroke="#8a6a3c" strokeWidth="2" />
-      <rect x={tx} y={Y(top)} width="9" height={Math.max(2, Y(bottom) - Y(top))} fill="#c9a46a" stroke="#6b4a2b" strokeWidth="0.8" />
+      <line x1={tx + 5} y1={Y(bottom)} x2={tx - 8} y2={Y(groundAtTarget)} stroke="#8a6a3c" strokeWidth="1.1" />
+      <line x1={tx + 5} y1={Y(bottom)} x2={tx + 18} y2={Y(groundAtTarget)} stroke="#8a6a3c" strokeWidth="1.1" />
+      <rect x={tx} y={Y(top)} width="8" height={Math.max(2, Y(bottom) - Y(top))} fill="#c9a46a" stroke="#6b4a2b" strokeWidth="0.5" />
       {RING_COLORS.map((color, i) => {
         const r = R * (1 - i * 0.2);
         return <rect key={color} x={tx - 2.5} y={Y(v(D, GOLD_HEIGHT + r))} width="3" height={Math.max(0.6, Y(v(D, GOLD_HEIGHT - r)) - Y(v(D, GOLD_HEIGHT + r)))} fill={color} />;
       })}
       {round.hits.map((hit, i) => <circle key={i} cx={tx - 1} cy={Y(v(D, hit.z))} r="1.6" fill="#14181c" stroke="#f4f1ea" strokeWidth="0.5" />)}
       {/* punto di mira */}
-      <path d={`M${tx} ${Y(v(D, aim.z)) - 5} l5 5 l-5 5 l-5 -5 Z`} fill="#f4f1ea" stroke="#14181c" strokeWidth="0.8" />
-      <text x={tx - 8} y={Y(v(D, aim.z)) < pad.t + 14 ? Y(v(D, aim.z)) + 16 : Y(v(D, aim.z)) - 7} fill="#f4f1ea" fontSize="9.5" textAnchor="end">{aimText}</text>
+      <path d={`M${tx} ${Y(v(D, aim.z)) - 3.5} l3.5 3.5 l-3.5 3.5 l-3.5 -3.5 Z`} fill="#f4f1ea" stroke="#14181c" strokeWidth="0.5" />
+      <text x={tx - 8} y={Y(v(D, aim.z)) < pad.t + 14 ? Y(v(D, aim.z)) + 16 : Y(v(D, aim.z)) - 7} fill="#f4f1ea" fontSize="8.5" textAnchor="end">{aimText}</text>
       <text x={W - 44} y={14} fill={k < 1 ? "#fff1b0" : "var(--muted)"} fontSize="9.5" textAnchor="end">{(k * flightS).toFixed(2).replace(".", ",")} s</text>
     </svg>
     </Zoomable>
@@ -758,13 +761,13 @@ function FaceFront({ input, round, sighted, title }: { input: FlightInput; round
         {/* griglia in cm, come nel grafico di fianco */}
         {zTicks.map((z) => (
           <g key={`z${z}`}>
-            <line x1={pad.l} x2={W - pad.r} y1={Y(z)} y2={Y(z)} stroke="rgba(244,241,234,0.08)" />
-            <text x={pad.l - 4} y={Y(z) + 3} fill="var(--muted)" fontSize="9" textAnchor="end">{fmtM(z)}</text>
+            <line x1={pad.l} x2={W - pad.r} y1={Y(z)} y2={Y(z)} stroke="rgba(244,241,234,0.07)" strokeWidth="0.5" />
+            <text x={pad.l - 4} y={Y(z) + 3} fill="var(--muted)" fontSize="8.5" textAnchor="end">{fmtM(z)}</text>
           </g>
         ))}
         {yTicks.map((y) => (
           <g key={`y${y}`}>
-            <line x1={X(y)} x2={X(y)} y1={pad.t} y2={H - pad.b} stroke="rgba(244,241,234,0.06)" />
+            <line x1={X(y)} x2={X(y)} y1={pad.t} y2={H - pad.b} stroke="rgba(244,241,234,0.05)" strokeWidth="0.5" />
             <text x={X(y)} y={H - pad.b + 11} fill="var(--muted)" fontSize="9" textAnchor="middle">{y === 0 ? "0" : `${y > 0 ? "→" : "←"}${Math.abs(Math.round(y * 100))}`}</text>
           </g>
         ))}
@@ -774,7 +777,7 @@ function FaceFront({ input, round, sighted, title }: { input: FlightInput; round
           {ground <= H - pad.b + 2 ? (
             <>
               <rect x={pad.l} y={ground} width={iw} height={H - pad.b - ground + 2} fill="rgba(122,164,82,0.12)" />
-              <line x1={pad.l} x2={W - pad.r} y1={ground} y2={ground} stroke="#7aa452" strokeWidth="2" />
+              <line x1={pad.l} x2={W - pad.r} y1={ground} y2={ground} stroke="#7aa452" strokeWidth="1" />
             </>
           ) : null}
           {moving ? (
@@ -787,14 +790,14 @@ function FaceFront({ input, round, sighted, title }: { input: FlightInput; round
           ) : null}
           <g className={moving ? "aa-slide-x" : undefined} style={moving ? ({ "--dx": `${-lead * k}px`, animationDuration: `${flightMs}ms`, animationDelay: "350ms" } as CSSProperties) : undefined}>
           {/* cavalletto */}
-          <line x1={gx - boss * k * 0.55} y1={legTop} x2={gx - boss * k * 0.95} y2={Math.max(ground, H)} stroke="#8a6a3c" strokeWidth="3" />
-          <line x1={gx + boss * k * 0.55} y1={legTop} x2={gx + boss * k * 0.95} y2={Math.max(ground, H)} stroke="#8a6a3c" strokeWidth="3" />
+          <line x1={gx - boss * k * 0.55} y1={legTop} x2={gx - boss * k * 0.95} y2={Math.max(ground, H)} stroke="#8a6a3c" strokeWidth="1.6" />
+          <line x1={gx + boss * k * 0.55} y1={legTop} x2={gx + boss * k * 0.95} y2={Math.max(ground, H)} stroke="#8a6a3c" strokeWidth="1.6" />
           {/* paglione con spessore */}
           <rect x={X(-boss) + 3} y={Y(GOLD_HEIGHT + boss) + 3} width={boss * 2 * k} height={boss * 2 * k} rx={4} fill="#6b4a2b" />
           <rect x={X(-boss)} y={Y(GOLD_HEIGHT + boss)} width={boss * 2 * k} height={boss * 2 * k} rx={4} fill="#c9a46a" stroke="#6b4a2b" strokeWidth="0.8" />
           {/* linea dell'oro */}
-          <line x1={pad.l} x2={W - pad.r} y1={gy} y2={gy} stroke="#e6b325" strokeWidth="1.2" strokeDasharray="6 4" opacity="0.9" />
-          <text x={pad.l + 4} y={gy - 4} fill="#e6b325" fontSize="9.5">oro {fmtM(GOLD_HEIGHT)}</text>
+          <line x1={pad.l} x2={W - pad.r} y1={gy} y2={gy} stroke="#e6b325" strokeWidth="0.75" strokeDasharray="5 4" opacity="0.85" />
+          <text x={pad.l + 4} y={gy - 4} fill="#e6b325" fontSize="8.5">oro {fmtM(GOLD_HEIGHT)}</text>
           {/* faccia */}
           {rings.map((ring, i) => (
             <circle key={i} cx={gx} cy={gy} r={ring.r * k} fill={ring.color} stroke={ring.color === "#1a1c1e" ? "rgba(244,241,234,0.5)" : "rgba(20,24,28,0.45)"} strokeWidth="0.5" />
@@ -816,17 +819,17 @@ function FaceFront({ input, round, sighted, title }: { input: FlightInput; round
           {/* occhio: a che quota guarda */}
           {eyeIn ? (
             <>
-              <line x1={pad.l} x2={W - pad.r} y1={Y(eye.z)} y2={Y(eye.z)} stroke="#f4f1ea" strokeWidth="0.8" strokeDasharray="2 4" opacity="0.55" />
-              <text x={W - pad.r - 4} y={Y(eye.z) - 4} fill="#f4f1ea" fontSize="9" textAnchor="end" opacity="0.9">◉ occhio {fmtM(eye.z)}</text>
+              <line x1={pad.l} x2={W - pad.r} y1={Y(eye.z)} y2={Y(eye.z)} stroke="#f4f1ea" strokeWidth="0.5" strokeDasharray="2 4" opacity="0.5" />
+              <text x={W - pad.r - 4} y={Y(eye.z) - 4} fill="#f4f1ea" fontSize="8.5" textAnchor="end" opacity="0.85">occhio {fmtM(eye.z)}</text>
             </>
           ) : (
             <text x={W - pad.r - 4} y={eye.z > hi ? pad.t + 10 : H - pad.b - 4} fill="#f4f1ea" fontSize="9" textAnchor="end" opacity="0.8">occhio {fmtM(eye.z)} {eye.z > hi ? "↑" : "↓"}</text>
           )}
           {/* dispersione e centro del gruppo */}
-          <circle cx={centreX} cy={centreY} r={Math.max(round.rms * k, dot)} fill="rgba(224,122,47,0.14)" stroke="#e07a2f" strokeWidth="1" strokeDasharray="4 3" />
+          <circle cx={centreX} cy={centreY} r={Math.max(round.rms * k, dot)} fill="rgba(224,122,47,0.12)" stroke="#e07a2f" strokeWidth="0.7" strokeDasharray="3 3" />
           {/* quote dal centro dell'oro al centro del gruppo: quanto e da che parte */}
           {Math.hypot(centreX - gx, centreY - gy) > 3 ? (
-            <g stroke="#e07a2f" strokeWidth="0.9" fill="#e07a2f" fontSize="8.5">
+            <g stroke="#e07a2f" strokeWidth="0.6" fill="#e07a2f" fontSize="8">
               <line x1={gx} y1={gy} x2={centreX} y2={gy} strokeDasharray="2 2" />
               <line x1={centreX} y1={gy} x2={centreX} y2={centreY} strokeDasharray="2 2" />
               {Math.abs(round.my) >= 0.005 ? (
@@ -855,9 +858,9 @@ function FaceFront({ input, round, sighted, title }: { input: FlightInput; round
               {round.hits.length <= 12 ? <text x={X(hit.y) + dot + 1.5} y={Y(hit.z) - dot} fontSize="6.5" fill="#f4f1ea" opacity="0.85">{i + 1}</text> : null}
             </g>
           ))}
-          <path d={`M${centreX - 6} ${centreY} H${centreX + 6} M${centreX} ${centreY - 6} V${centreY + 6}`} stroke="#e07a2f" strokeWidth="1.6" />
+          <path d={`M${centreX - 5} ${centreY} H${centreX + 5} M${centreX} ${centreY - 5} V${centreY + 5}`} stroke="#e07a2f" strokeWidth="1" />
           {/* mira usata (rombo) → dove arriva (centro gruppo) */}
-          <path d={`M${gx} ${aimY - 5} l5 5 l-5 5 l-5 -5 Z`} fill="#f4f1ea" stroke="#14181c" strokeWidth="0.8" opacity="0.85" />
+          <path d={`M${gx} ${aimY - 3.5} l3.5 3.5 l-3.5 3.5 l-3.5 -3.5 Z`} fill="#f4f1ea" stroke="#14181c" strokeWidth="0.5" opacity="0.85" />
           {/* MIRA QUI: mirino che porta il centro del gruppo sull'oro */}
           {(() => {
             const fx = X(fixY);
@@ -867,11 +870,11 @@ function FaceFront({ input, round, sighted, title }: { input: FlightInput; round
             return (
               <g>
                 {far ? (
-                  <line x1={fx} y1={fy} x2={gx} y2={gy} stroke="#7cf0a8" strokeWidth="1" strokeDasharray="3 3" opacity="0.8" />
+                  <line x1={fx} y1={fy} x2={gx} y2={gy} stroke="#7cf0a8" strokeWidth="0.6" strokeDasharray="2 3" opacity="0.75" />
                 ) : null}
-                <circle cx={fx} cy={fy} r={rr} fill="none" stroke="#7cf0a8" strokeWidth="1.8" className="aa-pulse" />
-                <path d={`M${fx - rr - 5} ${fy} H${fx - 3} M${fx + 3} ${fy} H${fx + rr + 5} M${fx} ${fy - rr - 5} V${fy - 3} M${fx} ${fy + 3} V${fy + rr + 5}`} stroke="#7cf0a8" strokeWidth="1.6" />
-                <text x={Math.min(fx + rr + 8, W - pad.r - 52)} y={fy - rr} fill="#7cf0a8" fontSize="10" fontWeight="700" style={{ paintOrder: "stroke" }} stroke="#0f1a14" strokeWidth="3">MIRA QUI</text>
+                <circle cx={fx} cy={fy} r={rr} fill="none" stroke="#7cf0a8" strokeWidth="1" className="aa-pulse" />
+                <path d={`M${fx - rr - 4} ${fy} H${fx - 3} M${fx + 3} ${fy} H${fx + rr + 4} M${fx} ${fy - rr - 4} V${fy - 3} M${fx} ${fy + 3} V${fy + rr + 4}`} stroke="#7cf0a8" strokeWidth="0.9" />
+                <text x={Math.min(fx + rr + 8, W - pad.r - 52)} y={fy - rr} fill="#7cf0a8" fontSize="9" fontWeight="600" style={{ paintOrder: "stroke" }} stroke="#0f1a14" strokeWidth="2.6">mira qui</text>
               </g>
             );
           })()}

@@ -129,10 +129,11 @@ export function FitastArchiveCard({ crestOf, isOurs, ourName, ourTeams = [] }: {
         </div>
       </div>
 
-      {staff ? <ScanPanel p={p} busy={busy} complete={complete} started={seasons.length > 0 || Boolean(p?.done)} /> : !seasons.length ? <p className="text-sm text-muted">L'albo si riempie quando lo staff avvia la scansione dello storico.</p> : null}
+      {/* la scansione dello storico non ha più un pulsante: se ne è partita una, se ne vede l'avanzamento */}
+      {staff && busy ? <ScanPanel p={p} busy={busy} complete={complete} started={seasons.length > 0 || Boolean(p?.done)} /> : !seasons.length ? <p className="text-sm text-muted">Le stagioni passate non sono ancora state lette.</p> : null}
 
       {error ? <ErrorNote text={error} /> : null}
-      {seasons.length && ourTeams.length ? <CompanyTrend key={nonce} teams={ourTeams} name={ourName} /> : null}
+      {seasons.length && ourTeams.length ? <CompanyYears key={nonce} teams={ourTeams} name={ourName} /> : null}
       {seasons.length ? (
         <>
           <Chips value={season?.seasonName || season?.season || ""} options={seasons.map((s) => s.seasonName || s.season)} onChange={(v) => setPick(seasons.find((s) => (s.seasonName || s.season) === v)?.season ?? "")} />
@@ -367,114 +368,157 @@ function GaraPodi({ g, crestOf, isOurs, markTeam, markArcher }: { g: ArchiveGara
 
 // ——— la nostra compagnia negli anni ———
 
-const medal = (p: number | null) => (p === 1 ? "#f1cf8a" : p === 2 ? "#d5dde3" : p === 3 ? "#d99a63" : "#e0b15a");
+const tot = (s: TrendSeason) => s.podi + s.podiSquadra;
+
+/** «Invernale» / «Estivo» dal nome della stagione, e l'anno (o i due anni) */
+function seasonLabel(s: TrendSeason) {
+  const n = (s.seasonName || "").toLowerCase();
+  const kind = /invern/.test(n) ? "Invernale" : /estiv/.test(n) ? "Estivo" : /indoor/.test(n) ? "Indoor" : "";
+  return { kind, year: s.year };
+}
+
+/** le stagioni della compagnia nel campionato FITAST (dalla più recente, le altre a richiesta) */
+function useCompanySeasons(teams: string[]) {
+  return useLoad(`albo-trend-${teams.join("|")}`, () => fitastArchiveTrend({ data: { teams } }));
+}
 
 /**
- * Due piccoli grafici con le stesse stagioni (niente doppio asse): il posto nella classifica generale delle
- * compagnie (primo in alto) e i podi in gara (arcieri e squadra). Si tocca una stagione per i suoi numeri.
+ * La compagnia stagione per stagione, in una tabella pulita: gare con i nostri, arcieri in gara, podi e
+ * vittorie; il posto tra le compagnie dove la classifica generale c'è (le generali del portale delle stagioni
+ * passate spesso sono copie di un altro anno e non contano). I podi per stagione in grafico sono in «Podi».
  */
-function CompanyTrend({ teams, name }: { teams: string[]; name: string }) {
-  const { data, error, loading } = useLoad(`albo-trend-${teams.join("|")}`, () => fitastArchiveTrend({ data: { teams } }));
-  const seasons = data?.seasons ?? [];
-  const [pick, setPick] = useState<string | null>(null);
+function CompanyYears({ teams, name }: { teams: string[]; name: string }) {
+  const { data, error, loading } = useCompanySeasons(teams);
+  const [all, setAll] = useState(false);
   if (error) return null;
-  if (loading && !data) return <div className="h-40 animate-pulse rounded-2xl bg-white/[0.04]" aria-label="Carico il grafico" />;
-  if (seasons.length < 2) return null;
-  const sel = seasons.find((s) => s.season === pick) ?? seasons[seasons.length - 1];
-  const W = 320;
-  const pad = { l: 22, r: 16 };
-  const step = (W - pad.l - pad.r) / Math.max(1, seasons.length - 1);
-  const xAt = (i: number) => pad.l + i * step;
-  // posto: il primo in alto; la scala va fino al posto peggiore toccato (almeno 5)
-  const places = seasons.map((s) => s.place).filter((p): p is number => p != null);
-  const worst = Math.max(5, ...places);
-  const H1 = 112;
-  const top1 = 18;
-  const bot1 = H1 - 18;
-  const yAt = (p: number) => top1 + ((p - 1) / Math.max(1, worst - 1)) * (bot1 - top1);
-  const pts = seasons.map((s, i) => (s.place == null ? null : { x: xAt(i), y: yAt(s.place), s, i }));
-  const segs: string[] = [];
-  let cur = "";
-  for (const q of pts) {
-    if (!q) {
-      if (cur) segs.push(cur);
-      cur = "";
-      continue;
-    }
-    cur += `${cur ? " L" : "M"}${q.x.toFixed(1)},${q.y.toFixed(1)}`;
-  }
-  if (cur) segs.push(cur);
-  // podi: barre sottili con il numero sopra
-  const H2 = 96;
-  const tot = (s: TrendSeason) => s.podi + s.podiSquadra;
-  const maxP = Math.max(1, ...seasons.map(tot));
-  const bw = Math.min(22, step * 0.5);
-  const base2 = H2 - 16;
-  const hOf = (v: number) => (v / maxP) * (base2 - 16);
-  const tap = (i: number) => setPick(seasons[i].season);
-  const hit = (i: number) => (
-    <rect key={`h${i}`} x={xAt(i) - step / 2} y={0} width={step} height="100%" fill="transparent" className="cursor-pointer" onClick={() => tap(i)} aria-label={`Stagione ${seasons[i].year}`} role="button" />
-  );
+  if (loading && !data) return <div className="h-40 animate-pulse rounded-2xl bg-white/[0.04]" aria-label="Carico le stagioni" />;
+  const seasons = [...(data?.seasons ?? [])].reverse();
+  if (!seasons.length) return null;
+  const shown = all ? seasons : seasons.slice(0, 6);
   return (
-    <div className="grid gap-2 rounded-2xl border border-[#e0b15a]/25 bg-[#e0b15a]/[0.05] p-3">
+    <div className="grid gap-1.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
       <div className="flex items-baseline justify-between gap-2">
         <b className="text-sm">{name || "La compagnia"} negli anni</b>
-        <span className="text-[0.68rem] text-muted">tocca un anno</span>
+        <span className="text-[0.68rem] text-muted">campionato FITAST</span>
       </div>
-      <figure className="grid gap-0.5">
-        <figcaption className="text-[0.68rem] text-muted">Posto nella classifica compagnie</figcaption>
-        <svg viewBox={`0 0 ${W} ${H1}`} className="w-full" role="img" aria-label="Posto della compagnia nella classifica generale, stagione per stagione">
-          {[1, Math.ceil(worst / 2), worst].map((p) => (
-            <g key={p}>
-              <line x1={pad.l} x2={W - pad.r} y1={yAt(p)} y2={yAt(p)} stroke="currentColor" strokeOpacity="0.1" />
-              <text x={pad.l - 5} y={yAt(p) + 3} textAnchor="end" fontSize="8" fill="currentColor" fillOpacity="0.5">{p}°</text>
-            </g>
-          ))}
-          {segs.map((d, k) => <path key={k} d={d} fill="none" stroke="#e0b15a" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />)}
-          {pts.map((q) =>
-            q ? (
-              <g key={q.i}>
-                <circle cx={q.x} cy={q.y} r={q.s.season === sel.season ? 6.5 : 5} fill={medal(q.s.place)} stroke="#16201b" strokeWidth="2" />
-                <text x={q.x} y={q.y - 9} textAnchor="middle" fontSize="9" fontWeight="700" fill="currentColor">{q.s.place}°</text>
-              </g>
-            ) : null,
-          )}
-          {seasons.map((_, i) => hit(i))}
-        </svg>
-      </figure>
-      <figure className="grid gap-0.5">
-        <figcaption className="text-[0.68rem] text-muted">Podi in gara (arcieri e squadra)</figcaption>
-        <svg viewBox={`0 0 ${W} ${H2}`} className="w-full" role="img" aria-label="Podi in gara della compagnia, stagione per stagione">
-          <line x1={pad.l} x2={W - pad.r} y1={base2} y2={base2} stroke="currentColor" strokeOpacity="0.15" />
+      <table className="w-full border-collapse text-left text-xs tabular-nums">
+        <thead>
+          <tr className="text-[0.62rem] text-muted">
+            <th scope="col" className="py-1 pr-2 font-normal">Stagione</th>
+            <th scope="col" className="px-1 py-1 text-right font-normal">Gare</th>
+            <th scope="col" className="px-1 py-1 text-right font-normal">Arcieri</th>
+            <th scope="col" className="px-1 py-1 text-right font-normal">Podi</th>
+            <th scope="col" className="py-1 pl-1 text-right font-normal">Vinte</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((s) => {
+            const l = seasonLabel(s);
+            return (
+              <tr key={s.season} className="border-t border-white/[0.07]">
+                <td className="py-1.5 pr-2">
+                  <span className="block leading-tight">
+                    {l.kind ? `${l.kind} ` : ""}
+                    <b className="font-semibold">{l.year}</b>
+                    {s.current ? <span className="text-muted"> · in corso</span> : null}
+                  </span>
+                  {s.place ? <span className="block text-[0.62rem] leading-tight text-[#f1cf8a]">{s.place}ª compagnia{s.of ? ` su ${s.of}` : ""}{s.points != null ? ` · ${num(s.points)} pt` : ""}</span> : null}
+                </td>
+                <td className="px-1 py-1.5 text-right">{s.gare || "—"}</td>
+                <td className="px-1 py-1.5 text-right">{s.arcieri || "—"}</td>
+                <td className="px-1 py-1.5 text-right font-semibold">{tot(s) || "—"}</td>
+                <td className="py-1.5 pl-1 text-right text-[#f1cf8a]">{s.vittorie || "—"}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {seasons.length > 6 ? (
+        <button type="button" className="justify-self-start text-xs text-muted underline underline-offset-2" onClick={() => setAll((v) => !v)}>
+          {all ? "Solo le ultime stagioni" : `Tutte le ${seasons.length} stagioni`}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * I podi della compagnia nel campionato FITAST, stagione per stagione: barre sottili in ordine di tempo, in
+ * oro le vittorie e sopra gli altri podi (arcieri e squadra). Si tocca una stagione per i suoi numeri.
+ */
+export function SeasonPodiCard({ teams, name }: { teams: string[]; name: string }) {
+  const { data, error, loading } = useCompanySeasons(teams);
+  const seasons = data?.seasons ?? [];
+  const [pick, setPick] = useState<string | null>(null);
+  if (error || (!loading && seasons.length < 2)) return null;
+  if (loading && !data) return <div className="h-48 animate-pulse rounded-3xl bg-white/[0.04]" aria-label="Carico i podi per stagione" />;
+  const sel = seasons.find((s) => s.season === pick) ?? seasons[seasons.length - 1];
+  const W = 340;
+  const H = 150;
+  const pad = { l: 8, r: 8, t: 18, b: 30 };
+  const step = (W - pad.l - pad.r) / seasons.length;
+  const xAt = (i: number) => pad.l + step * (i + 0.5);
+  const base = H - pad.b;
+  const maxP = Math.max(1, ...seasons.map(tot));
+  const hOf = (v: number) => (v / maxP) * (base - pad.t);
+  const bw = Math.max(6, Math.min(14, step * 0.46));
+  const total = seasons.reduce((t, s) => t + tot(s), 0);
+  const wins = seasons.reduce((t, s) => t + s.vittorie, 0);
+  const l = seasonLabel(sel);
+  return (
+    <Card className="grid gap-3">
+      <div className="flex items-start gap-3">
+        <FitastLogo size={52} />
+        <div className="min-w-0 flex-1">
+          <h2 className="font-display text-2xl leading-tight">Podi nel campionato</h2>
+          <p className="text-xs text-muted">{name || "La compagnia"}: {num(total)} podi in gara in {seasons.length} stagioni, {num(wins)} vinti.</p>
+        </div>
+      </div>
+      <figure className="grid gap-1.5">
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Podi in gara della compagnia, stagione per stagione">
+          <line x1={pad.l} x2={W - pad.r} y1={base + 0.5} y2={base + 0.5} stroke="currentColor" strokeOpacity="0.18" strokeWidth="0.75" />
           {seasons.map((s, i) => {
             const v = tot(s);
             const h = hOf(v);
+            const hw = hOf(s.vittorie);
             const on = s.season === sel.season;
+            const x = xAt(i) - bw / 2;
+            const sl = seasonLabel(s);
             return (
-              <g key={s.season}>
-                {v > 0 ? <rect x={xAt(i) - bw / 2} y={base2 - h} width={bw} height={h} rx="3" fill="var(--primary)" fillOpacity={on ? 1 : 0.7} /> : null}
-                <text x={xAt(i)} y={base2 - h - 4} textAnchor="middle" fontSize="9" fontWeight="700" fill="currentColor" fillOpacity={v ? 1 : 0.4}>{v}</text>
-                <text x={xAt(i)} y={H2 - 4} textAnchor="middle" fontSize="8.5" fill="currentColor" fillOpacity={on ? 1 : 0.6} fontWeight={on ? 700 : 400}>{s.year}{s.current ? "*" : ""}</text>
+              <g key={s.season} opacity={on ? 1 : 0.78}>
+                {v > 0 ? <rect x={x} y={base - h} width={bw} height={Math.max(0, h - hw)} rx="2" fill="#a99be0" fillOpacity={on ? 0.95 : 0.6} /> : null}
+                {hw > 0 ? <rect x={x} y={base - hw} width={bw} height={hw} rx="2" fill="#e0b15a" /> : null}
+                <text x={xAt(i)} y={base - h - 4} textAnchor="middle" fontSize="8.5" fontWeight={on ? 700 : 500} fill="currentColor" fillOpacity={v ? 0.95 : 0.4}>{v}</text>
+                <text x={xAt(i)} y={base + 11} textAnchor="middle" fontSize="7.5" fill="currentColor" fillOpacity={on ? 1 : 0.6} fontWeight={on ? 700 : 400}>{sl.year}</text>
+                <text x={xAt(i)} y={base + 20} textAnchor="middle" fontSize="6.5" fill="currentColor" fillOpacity={on ? 0.85 : 0.45}>{sl.kind ? sl.kind.slice(0, 3).toLowerCase() : ""}</text>
+                {on ? <line x1={xAt(i) - bw / 2} x2={xAt(i) + bw / 2} y1={base + 24} y2={base + 24} stroke="#e0b15a" strokeWidth="1.2" strokeLinecap="round" /> : null}
+                <rect x={xAt(i) - step / 2} y={0} width={step} height={H} fill="transparent" className="cursor-pointer" onClick={() => setPick(s.season)} role="button" aria-label={`Stagione ${sl.kind} ${sl.year}: ${v} podi`} />
               </g>
             );
           })}
-          {seasons.map((_, i) => hit(i))}
         </svg>
+        <figcaption className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.68rem] text-muted">
+          <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-[2px] bg-[#e0b15a]" />vittorie</span>
+          <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-[2px] bg-[#a99be0]" />altri podi (arcieri e squadra)</span>
+          <span>inv. = invernale · est. = estivo</span>
+        </figcaption>
       </figure>
-      <div className="grid grid-cols-4 gap-1 text-center" aria-live="polite">
-        {[
-          [sel.place ? `${sel.place}°` : "—", sel.of ? `su ${sel.of}` : "posto"],
-          [num(sel.points), "punti"],
-          [String(sel.podi + sel.podiSquadra), `podi${sel.vittorie ? ` · ${sel.vittorie} vinte` : ""}`],
-          [String(sel.arcieri || "—"), "arcieri"],
-        ].map(([v, k]) => (
-          <span key={k} className="rounded-xl bg-white/[0.05] px-1 py-1.5">
-            <b className="block font-display text-lg leading-none tabular-nums">{v}</b>
-            <span className="block truncate text-[0.6rem] text-muted">{k}</span>
-          </span>
-        ))}
+      <div className="grid gap-1.5 rounded-2xl bg-white/[0.04] p-3" aria-live="polite">
+        <b className="text-sm">{l.kind ? `${l.kind} ` : ""}{l.year}{sel.current ? " · in corso" : ""}</b>
+        <div className="grid grid-cols-4 gap-1 text-center">
+          {[
+            [tot(sel), "podi"],
+            [sel.vittorie, "vinti"],
+            [sel.podiSquadra, "di squadra"],
+            [sel.gare, "gare"],
+          ].map(([v, k]) => (
+            <span key={k as string}>
+              <b className="block font-display text-xl leading-none tabular-nums">{v || "—"}</b>
+              <span className="block text-[0.62rem] text-muted">{k}</span>
+            </span>
+          ))}
+        </div>
       </div>
-      <p className="text-[0.68rem] text-muted">Stagione {sel.seasonName || sel.year}{sel.current ? " (in corso)" : ""}{sel.category ? ` · ${sel.category}` : ""}{sel.gare ? ` · ${sel.gare} gare con i nostri` : ""}</p>
-    </div>
+    </Card>
   );
 }

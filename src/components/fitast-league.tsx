@@ -319,7 +319,7 @@ export function FitastHeader({ league }: { league: FitastLeagueState }) {
         <FitastLogo size={82} />
         <div className="min-w-0 flex-1">
           <h2 className="font-display text-2xl leading-tight">Campionato FITAST</h2>
-          <p className="text-sm text-muted">{data?.seasonName || "Campionato in corso"} · classifiche salvate per tutti.</p>
+          <p className="text-sm text-muted">{data?.seasonName || "Campionato in corso"}</p>
           {data?.updatedAt ? <p className="mt-0.5 text-xs text-muted">Aggiornate il {new Date(data.updatedAt).toLocaleString("it-IT", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}</p> : null}
         </div>
       </div>
@@ -329,9 +329,6 @@ export function FitastHeader({ league }: { league: FitastLeagueState }) {
         ) : (
           <>
             <button type="button" className="aa-chip border-[#e0b15a]/50 text-[#f1cf8a]" onClick={() => void league.refresh()}>Aggiorna</button>
-            <button type="button" className="text-xs text-muted underline underline-offset-2" onClick={() => void league.refresh(true)}>Rileggi tutto</button>
-            {/* lo storico delle stagioni passate (podi dal 2019) sta nell'Albo d'oro, più sotto */}
-            <a href="#albo" className="text-xs text-muted underline underline-offset-2" onClick={(e) => { e.preventDefault(); document.getElementById("albo")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>Albo d'oro dal 2019</a>
           </>
         )}
         {sync ? <span className="text-xs text-muted">{running ? `${sync.step} · ${sync.pages} pagine lette` : sync.error ? sync.error : sync.saved ? `Aggiornate ${sync.saved} classifiche in ${sync.pages} pagine.` : `Nessuna novità (${sync.pages} pagine controllate).`}</span> : null}

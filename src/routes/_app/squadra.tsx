@@ -10,7 +10,7 @@ import { CompanyTrophies } from "@/components/palmares";
 import { NextGaraCard } from "@/components/next-gara";
 import { MarketTab } from "@/components/market";
 import { FitastArchersCard, FitastCompanyBoard, FitastHeader, FitastTeamsBoard, JoinLinkSheet, useFitastLeague } from "@/components/fitast-league";
-import { FitastArchiveCard } from "@/components/fitast-archive";
+import { FitastArchiveCard, SeasonPodiCard } from "@/components/fitast-archive";
 import { teamKey } from "@/lib/arcieri/fitast-league";
 import { RankBars } from "@/components/rank-bars";
 import { useLocalState } from "@/lib/arcieri/local-store";
@@ -88,60 +88,34 @@ function bySkill(a: Archer, b: Archer) {
 
 const DIVISION_TINT: Record<string, string> = { Madonne: "#d46a9a", Messeri: "#4f8fd9", Pueri: "#4fb07a", Juniores: "#e08a3c" };
 
-/** linea piccola dell'andamento delle ultime gare, verde se l'ultima è sopra le precedenti, rossa se sotto */
-function TrendLine({ values, pct }: { values: number[]; pct: number | null }) {
-  if (values.length < 2 || pct == null) return <span className="w-[3.4rem] shrink-0" aria-hidden />;
-  const up = pct >= 0;
-  const color = up ? "#4fd08a" : "#ef6b6b";
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const W = 54;
-  const H = 20;
-  const pts = values.map((v, i) => `${((i / (values.length - 1)) * (W - 4) + 2).toFixed(1)},${(max === min ? H / 2 : H - 2 - ((v - min) / (max - min)) * (H - 4)).toFixed(1)}`);
-  const last = pts[pts.length - 1].split(",");
-  return (
-    <span className="grid w-[3.4rem] shrink-0 justify-items-center gap-0.5" aria-label={`Ultima gara ${up ? "+" : ""}${pct}% rispetto alle precedenti`}>
-      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} aria-hidden>
-        <polyline points={pts.join(" ")} fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx={last[0]} cy={last[1]} r="2.4" fill={color} />
-      </svg>
-      <b className="font-display text-[0.85rem] leading-none tabular-nums" style={{ color }}>{up ? "+" : "−"}{Math.abs(pct)}%</b>
-    </span>
-  );
-}
 
 /**
  * Scheda compatta di un arciere: mezzo busto nella nicchia con il livello, nome, gare, podi, allenamenti, frecce e andamento.
  * `memo`: toccando pastiglie e classifiche sotto, le schede (con il mezzo busto disegnato) non si ridisegnano.
  */
-const ArcherCard = memo(function ArcherCard({ row, look, index, me }: {
+const ArcherCard = memo(function ArcherCard({ row, look, index, me, rank }: {
   row: { id: number; userId: string; name: string; division: string; bowType: string; xp?: number; sessions: number; arrows: number; gare: number; podi?: number; trend?: number[]; trendPct?: number | null; bestDistance: number | null; avatarColor: string; photoUrl: string | null; admin: boolean };
   look?: AvatarLook;
   index: number;
   me: boolean;
+  /** posto nell'elenco (media fra frecce e podi) */
+  rank: number;
 }) {
   const lv = levelOf(Math.max(0, row.xp ?? 0));
   const tint = DIVISION_TINT[row.division] ?? "#9aa39c";
   // lo stemma sul petto viene dagli stemmi delle compagnie: la figura si fotografa quando sono arrivati
   const crests = useCrests();
   const crestSig = crests ? `${crests.mine ?? ""}:${Object.values(crests.byId).map((c) => `${c.id}.${c.logo?.length ?? 0}.${c.color}`).join(",")}` : "";
-  // senza separatori delle migliaia (su Android «4.012» non ci stava); da mille in su in migliaia con una cifra («6,6k»): con i caratteri grandi del telefono «6610» diventava «66…»
+  // senza separatori delle migliaia (su Android «4.012» non ci stava); da mille in su in migliaia con una cifra («6,6k»)
   const n = (v: number) => (v >= 10000 ? `${Math.round(v / 1000)}k` : v >= 1000 ? `${(Math.floor(v / 100) / 10).toFixed(1).replace(".", ",")}k` : String(Math.round(v)));
-  const stats: { icon: IconName; v: number; label: string; color: string }[] = [
-    { icon: "flag", v: row.gare, label: "gare", color: "#e6b325" },
-    { icon: "podium", v: row.podi ?? 0, label: "podi", color: "#f1cf8a" },
-    { icon: "target", v: row.sessions, label: "allenamenti", color: "#4fd08a" },
-    { icon: "arrow", v: row.arrows, label: "frecce", color: "#e07a2f" },
-  ];
+  const podi = row.podi ?? 0;
   return (
-    // fuori dallo schermo la scheda non si disegna (elenchi lunghi fluidi): vedi .aa-archer-row
-    <Link to="/arciere/$id" params={{ id: String(row.id) }} className="aa-archer-row block pt-2.5">
-      <div className={`aa-menu-row aa-archer-card relative flex items-center gap-2.5 rounded-[1.15rem] p-1.5 pr-2 ${me ? "is-me" : ""}`} style={{ animationDelay: `${Math.min(index, 10) * 30}ms`, ["--div" as string]: tint }}>
-        {/* nicchia piccola: l'ambientazione dietro, il mezzo busto che sporge in alto, lo stemma del livello */}
-        <div className="relative h-[3.9rem] w-[3.4rem] shrink-0">
-          <span aria-hidden className="aa-niche-glow pointer-events-none absolute -inset-[2px] rounded-[0.95rem]" style={{ ["--halo-a" as string]: haloOfXp(row.xp ?? 0).a }} />
-          <span aria-hidden className="aa-niche-halo pointer-events-none absolute -inset-[2px] rounded-[0.95rem]" style={{ ["--halo-a" as string]: haloOfXp(row.xp ?? 0).a, ["--halo-b" as string]: haloOfXp(row.xp ?? 0).b, ["--halo-c" as string]: haloOfXp(row.xp ?? 0).c }} />
-          <div className="absolute inset-0 overflow-hidden rounded-[0.8rem] bg-[#16201b]">
+    // scheda compatta, due per riga: fuori dallo schermo non si disegna (vedi .aa-archer-tile)
+    <Link to="/arciere/$id" params={{ id: String(row.id) }} className="aa-archer-tile block h-full" aria-label={`${rank}° ${row.name}: ${podi} podi, ${row.arrows} frecce, ${row.gare} gare. Livello ${lv.level}`}>
+      <div className={`aa-menu-row aa-archer-card relative flex h-full items-center gap-2 rounded-[1.05rem] p-1.5 pr-2 ${me ? "is-me" : ""}`} style={{ animationDelay: `${Math.min(index, 10) * 25}ms`, ["--div" as string]: tint }}>
+        <div className="relative h-[3.6rem] w-[3.1rem] shrink-0">
+          <span aria-hidden className="aa-niche-glow pointer-events-none absolute -inset-[2px] rounded-[0.9rem]" style={{ ["--halo-a" as string]: haloOfXp(row.xp ?? 0).a }} />
+          <div className="absolute inset-0 overflow-hidden rounded-[0.75rem] bg-[#16201b]">
             {look?.scene ? (
               <span className="aa-still absolute inset-x-[-60%] -bottom-[10%] top-[-60%] opacity-90">
                 {/* sfondo e figura come immagini: disegnate dal vivo erano migliaia di forme per scheda (si bloccava) */}
@@ -151,34 +125,28 @@ const ArcherCard = memo(function ArcherCard({ row, look, index, me }: {
             <span className="absolute inset-0 bg-[radial-gradient(90%_70%_at_50%_30%,transparent,rgba(0,0,0,0.45))]" />
           </div>
           {look ? (
-            <div className="absolute inset-x-0 bottom-0 h-[122%] overflow-hidden rounded-b-[0.8rem]">
+            <div className="absolute inset-x-0 bottom-0 h-[122%] overflow-hidden rounded-b-[0.75rem]">
               <SvgSnapshot id={`busto|${crestSig}|${JSON.stringify(look)}`} ready={crests != null} render={() => <ArcherFront look={{ ...look, lefty: false }} fit crop="38 5 124 128" className="aa-bust h-full w-full" />} />
             </div>
           ) : (
             <div className="absolute inset-0 grid place-items-center">
-              <Avatar size="md" label={row.name} color={row.avatarColor} photo={row.photoUrl} admin={row.admin} xp={row.xp ?? null} />
+              <Avatar size="sm" label={row.name} color={row.avatarColor} photo={row.photoUrl} admin={row.admin} xp={row.xp ?? null} />
             </div>
           )}
-          <span className="absolute -bottom-1 -right-1.5 z-[2] h-6 w-[1.35rem] drop-shadow-[0_2px_3px_rgba(0,0,0,0.6)]"><LevelCrest xp={row.xp ?? 0} compact className="h-full w-full" /></span>
+          <span className="absolute -left-1 -top-1 z-[2] grid h-5 min-w-5 place-items-center rounded-full bg-[#14181c] px-1 font-display text-[0.72rem] leading-none tabular-nums text-[#f1cf8a] ring-1 ring-[#e0b15a]/50">{rank}</span>
+          <span className="absolute -bottom-1 -right-1.5 z-[2] h-5 w-[1.15rem] drop-shadow-[0_2px_3px_rgba(0,0,0,0.6)]"><LevelCrest xp={row.xp ?? 0} compact className="h-full w-full" /></span>
         </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <p className="min-w-0 truncate font-display text-[1.2rem] leading-none">{row.name}</p>
-            {me ? <span className="shrink-0 rounded-full bg-primary/25 px-1.5 py-px text-[0.55rem] font-bold uppercase tracking-wider text-primary">Tu</span> : null}
-            {row.division ? <span className="shrink-0 rounded-full px-1.5 py-px text-[0.55rem] font-bold uppercase tracking-wider" style={{ background: `color-mix(in srgb, ${tint} 26%, transparent)`, color: `color-mix(in srgb, ${tint} 70%, white)` }}>{row.division}</span> : null}
-            <span className="sr-only">Livello {lv.level}</span>
-          </div>
-          {/* gare, podi, allenamenti, frecce: solo numeri con il loro simbolo */}
-          <div className="mt-1.5 grid grid-cols-4 gap-1">
-            {stats.map((x) => (
-              <span key={x.label} className="flex min-w-0 items-center gap-1 rounded-lg bg-white/[0.05] px-1.5 py-1" title={x.label} aria-label={`${x.v} ${x.label}`}>
-                <span className="shrink-0" style={{ color: x.color }}><Glyph name={x.icon} size={12} /></span>
-                <b className="min-w-0 truncate font-display text-[0.95rem] leading-none tabular-nums">{n(x.v)}</b>
-              </span>
-            ))}
+        <div className="grid min-w-0 flex-1 gap-1">
+          <p className="line-clamp-2 break-words font-display text-[1rem] leading-[1.05]">
+            {row.name}
+            {me ? <span className="ml-1 align-middle text-[0.55rem] font-bold uppercase tracking-wider text-primary">tu</span> : null}
+          </p>
+          <div className="flex min-w-0 items-center gap-2 text-[0.8rem] leading-none tabular-nums">
+            <span className="flex items-center gap-0.5" title="podi"><span style={{ color: "#f1cf8a" }}><Glyph name="podium" size={11} /></span><b className="font-display text-[0.95rem]">{podi}</b></span>
+            <span className="flex items-center gap-0.5" title="frecce"><span style={{ color: "#e07a2f" }}><Glyph name="arrow" size={11} /></span><b className="font-display text-[0.95rem]">{n(row.arrows)}</b></span>
+            {row.division ? <span className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: tint }} title={row.division} /> : null}
           </div>
         </div>
-        <TrendLine values={row.trend ?? []} pct={row.trendPct ?? null} />
       </div>
     </Link>
   );
@@ -271,8 +239,14 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
   const bowOn = bows.includes(bow) ? bow : "";
   const fits = (row: (typeof people)[number]) => (division === "" || row.division === division) && (bowOn === "" || row.bowType === bowOn);
   const podium = () => ranked.filter((row) => row.skill >= 0 && fits(row)).slice(0, 3);
-  // l'elenco va dal più bravo al meno bravo (stesso ordine del podio), senza dirlo
-  const inDivision = ranked.filter(fits);
+  // l'elenco: in ordine della media fra frecce tirate e podi vinti (ciascuno rispetto al migliore del gruppo)
+  const inDivision = (() => {
+    const list = ranked.filter(fits);
+    const maxA = Math.max(1, ...list.map((row) => row.arrows));
+    const maxP = Math.max(1, ...list.map((row) => row.podi ?? 0));
+    const score = (row: (typeof list)[number]) => (row.arrows / maxA + (row.podi ?? 0) / maxP) / 2;
+    return [...list].sort((x, y) => score(y) - score(x) || y.arrows - x.arrows || (y.podi ?? 0) - (x.podi ?? 0));
+  })();
 
   function toggle(userId: string) {
     setPick((current) => {
@@ -383,9 +357,10 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
               <h2 className="font-display text-2xl">Gli arcieri</h2>
               <span className="text-xs text-muted">{inDivision.length} {inDivision.length === 1 ? "iscritto" : "iscritti"}{division ? ` · ${division}` : ""}{bowOn ? ` · ${bowLabel(bowOn)}` : ""}</span>
             </div>
-            {me.role === "admin" ? <p className="px-1 text-xs text-muted">Tieni premuto su una persona per toglierla dall'app.</p> : null}
+            <p className="-mt-1 px-1 text-xs text-muted">In ordine fra frecce tirate e podi vinti.{me.role === "admin" ? " Tieni premuto su una persona per toglierla dall'app." : ""}</p>
+            <div className="grid grid-cols-2 gap-2">
             {inDivision.filter((row) => !removed.includes(row.id)).map((row, i) => {
-              const card = <ArcherCard row={row} look={looks[row.userId]} index={i} me={row.userId === me.userId} />;
+              const card = <ArcherCard row={row} look={looks[row.userId]} index={i} rank={i + 1} me={row.userId === me.userId} />;
               if (me.role !== "admin" || row.userId === me.userId || (row.admin && !me.isSuper)) return <div key={row.id}>{card}</div>;
               return (
                 <HoldDelete
@@ -398,6 +373,7 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
                 </HoldDelete>
               );
             })}
+            </div>
           </div>
 
         </>
@@ -501,6 +477,7 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
             company ? (
               <>
                 <CompanyTrophies companyId={company.id} companyName={company.name} />
+                {companies.data ? <CompanySeasonPodi board={companies.data} /> : null}
                 <GadgetShelf />
               </>
             ) : (
@@ -646,6 +623,14 @@ function CampionatoTab({ board, onJoin, busy }: { board: Awaited<ReturnType<type
       <FitastArchiveCard crestOf={league.crestOf} isOurs={isOurs} ourName={mine?.name ?? ""} ourTeams={ourTeams} />
     </>
   );
+}
+
+/** i podi della compagnia nel campionato FITAST, stagione per stagione (dall'albo d'oro) */
+function CompanySeasonPodi({ board }: { board: Awaited<ReturnType<typeof listCompanies>> }) {
+  const mine = board.companies.find((c) => c.id === board.mine);
+  const ourTeams = useMemo(() => [...new Set([mine?.fitastTeam, mine?.fitastName, mine?.name].filter((x): x is string => Boolean(x && x.trim())))], [mine]);
+  if (!ourTeams.length) return null;
+  return <SeasonPodiCard teams={ourTeams} name={mine?.name ?? ""} />;
 }
 
 const NO_COMPANIES: Awaited<ReturnType<typeof listCompanies>>["companies"] = [];

@@ -1,113 +1,206 @@
 import type { IconName } from "@/components/icons";
 
-/** Cento curiosità sul tiro con l'arco: storia, fisica, tecnica, attrezzatura e gare. Escono a caso. */
-export const CURIOSITA: { icon: IconName; text: string }[] = [
-  // storia
-  { icon: "book", text: "Le punte di freccia più antiche conosciute vengono dal Sudafrica e hanno circa 64.000 anni." },
-  { icon: "book", text: "Ötzi, l'uomo venuto dal ghiaccio (circa 5.300 anni fa), portava un arco di tasso non finito e una faretra con 14 frecce." },
-  { icon: "book", text: "Il tasso è il legno classico dei longbow: il durame resiste alla compressione, l'alburno alla trazione, come un arco composito naturale." },
-  { icon: "book", text: "Gli archi compositi delle steppe univano legno, corno e tendine: corti, potenti e adatti a tirare a cavallo." },
-  { icon: "book", text: "Nella battaglia di Agincourt (1415) gli arcieri inglesi con il longbow ebbero un ruolo decisivo." },
-  { icon: "book", text: "Sulla Mary Rose, nave inglese affondata nel 1545, sono stati recuperati oltre 130 longbow." },
-  { icon: "book", text: "Nel Kyūdō giapponese l'arco, lo yumi, supera i due metri e si impugna sotto il centro, non a metà." },
-  { icon: "book", text: "Il Kyūdō è considerato una disciplina dello spirito: conta la forma del tiro quanto colpire il bersaglio." },
-  { icon: "book", text: "Gli arcieri a cavallo mongoli tiravano con l'anello al pollice, non con le dita." },
-  { icon: "book", text: "Il tiro con l'arco è entrato alle Olimpiadi nel 1900 a Parigi, poi è uscito ed è rientrato stabilmente nel 1972." },
-  { icon: "book", text: "Alle Olimpiadi del 1904 e del 1908 gareggiarono anche le donne: fu tra i primi sport olimpici femminili." },
-  { icon: "book", text: "La World Archery, federazione mondiale, è nata nel 1931 a Leopoli con il nome di FITA." },
-  { icon: "book", text: "Robin Hood forse non è esistito davvero, ma le ballate su di lui circolano dal Quattrocento." },
-  { icon: "book", text: "Il Palio della Balestra di Gubbio e Sansepolcro tiene viva una tradizione di tiro che risale al Medioevo." },
-  { icon: "book", text: "In molte città italiane le compagnie di arcieri e balestrieri facevano parte della difesa cittadina." },
-  { icon: "book", text: "Il compound è nato negli Stati Uniti alla fine degli anni Sessanta: Holless Wilbur Allen lo brevettò nel 1969." },
-  // fisica
-  { icon: "ballistics", text: "Una freccia da gara olimpica parte a circa 60–70 m/s: più di 200 km/h." },
-  { icon: "ballistics", text: "Un compound moderno può lanciare frecce leggere oltre i 90 m/s." },
-  { icon: "ballistics", text: "A 70 metri una freccia olimpica vola per poco più di un secondo." },
-  { icon: "ballistics", text: "Per arrivare a 70 metri la freccia parte inclinata verso l'alto: tirata dritta, cadrebbe di diversi metri prima del bersaglio." },
-  { icon: "ballistics", text: "La freccia si piega in volo: è il «paradosso dell'arciere», scoperto bene solo con le riprese ad alta velocità." },
-  { icon: "ballistics", text: "Al rilascio la corda spinge la cocca di lato: la freccia flette e oscilla per girare attorno al riser." },
-  { icon: "ballistics", text: "Le penne fanno ruotare la freccia su sé stessa: la rotazione la stabilizza come un proiettile." },
-  { icon: "ballistics", text: "Una freccia di carbonio perde circa il 10–15% della velocità nei primi 70 metri." },
-  { icon: "ballistics", text: "Frecce più pesanti partono più piano ma conservano meglio la spinta e sentono meno il vento." },
-  { icon: "ballistics", text: "Il FOC indica quanto peso sta in punta: un valore intorno al 10–15% dà un volo stabile al tiro alla targa." },
-  { icon: "ballistics", text: "Il vento laterale sposta di più una freccia leggera e grossa: per questo all'aperto si usano aste sottili." },
-  { icon: "ballistics", text: "Un arco restituisce alla freccia solo una parte dell'energia accumulata: il resto va in vibrazioni e rumore." },
-  { icon: "ballistics", text: "Il rumore dell'arco è energia sprecata: archi silenziosi di solito sono anche più efficienti." },
-  { icon: "ballistics", text: "Tirare a vuoto, senza freccia, può rompere l'arco: tutta l'energia finisce nei flettenti." },
-  { icon: "ballistics", text: "In salita e in discesa conta la distanza orizzontale: è sempre più corta di quella che si vede." },
-  { icon: "ballistics", text: "La gravità agisce allo stesso modo su tutte le frecce: cambia solo quanto tempo restano in volo." },
-  // tecnica
-  { icon: "posture", text: "Nel tiro olimpico la forza viene dalla schiena: le scapole si avvicinano mentre il braccio resta rilassato." },
-  { icon: "breath", text: "Molti arcieri espirano a metà trazione e restano in apnea leggera durante la mira." },
-  { icon: "timer", text: "Tra ancoraggio e rilascio passano di solito 2–4 secondi: oltre, i muscoli iniziano a tremare." },
-  { icon: "follow", text: "Il braccio dell'arco resta puntato anche dopo il rilascio: si chiama accompagnamento." },
-  { icon: "hand", text: "La mano dell'arco spinge, non stringe: l'arco deve poter cadere in avanti, trattenuto dalla dragona." },
-  { icon: "hand", text: "Con tre dita sotto la cocca si tira «alla mediterranea» con l'indice sopra: è la presa più usata nella targa." },
-  { icon: "target", text: "Nel tiro istintivo si guarda solo il bersaglio: corpo e cervello stimano la traiettoria da soli." },
-  { icon: "steps", text: "La sequenza di tiro ha una decina di passi sempre uguali: la ripetizione è il vero segreto della precisione." },
-  { icon: "eye", text: "Si mira con l'occhio dominante: non è sempre dalla stessa parte della mano con cui scrivi." },
-  { icon: "eye", text: "Per scoprire l'occhio dominante forma un triangolo con le mani, guarda un punto lontano e chiudi un occhio alla volta." },
-  { icon: "steps", text: "Un buon arciere sa scaricare il tiro quando qualcosa non va: abbassare l'arco è una scelta da campioni." },
-  { icon: "level", text: "Una bolla sul mirino aiuta a non inclinare l'arco: anche pochi gradi spostano la freccia di lato." },
-  { icon: "posture", text: "Nella posizione aperta il piede avanti ruota verso il bersaglio: dà stabilità quando c'è vento." },
-  { icon: "breath", text: "Il cuore batte più forte in gara: i campioni allenano il respiro lento per calmarlo." },
-  { icon: "timer", text: "Gli arcieri d'élite ripetono il gesto centinaia di volte al giorno, anche con l'elastico." },
-  { icon: "follow", text: "Il clicker fa un piccolo clic quando la freccia arriva all'allungo giusto: è il segnale per rilasciare." },
-  // attrezzatura
-  { icon: "bow", text: "Il riser è la parte centrale dell'arco; i flettenti sono i due bracci che si piegano." },
-  { icon: "bow", text: "Il libbraggio scritto sui flettenti vale a 28 pollici di allungo: con allunghi diversi cambia." },
-  { icon: "bow", text: "Più o meno ogni pollice di allungo in più aggiunge 2 libbre su un ricurvo." },
-  { icon: "spine", text: "Lo spine è la rigidità della freccia: un numero più basso vuol dire un'asta più rigida." },
-  { icon: "spine", text: "Lo spine si misura appendendo un peso di 880 grammi al centro dell'asta e misurando di quanto si piega." },
-  { icon: "arrow", text: "Il grano è un'unità di peso antica: 1 grano vale circa 0,065 grammi, come un chicco d'orzo." },
-  { icon: "arrow", text: "Le penne naturali vengono quasi sempre dall'ala del tacchino: destre e sinistre non si mescolano." },
-  { icon: "arrow", text: "Le alette di plastica resistono alla pioggia, le penne naturali perdonano di più gli urti sul rest." },
-  { icon: "arrow", text: "La penna di colore diverso si chiama penna guida e va sempre lontana dall'arco." },
-  { icon: "arrow", text: "Le frecce in alluminio-carbonio uniscono un'anima di alluminio a una fibra di carbonio esterna: sono le più usate ai Giochi." },
-  { icon: "arrow", text: "Una freccia olimpica pesa circa 18–21 grammi: più o meno come due monete da due euro." },
-  { icon: "bow", text: "La corda moderna è fatta di fibre sintetiche che quasi non si allungano: per questo serve meno manutenzione." },
-  { icon: "bow", text: "Il brace height è la distanza tra corda e impugnatura: pochi millimetri cambiano rumore e rosate." },
-  { icon: "bow", text: "Il tiller misura la differenza di flessione tra flettente superiore e inferiore." },
-  { icon: "bow", text: "Gli stabilizzatori lunghi spostano il peso in avanti e frenano le oscillazioni dopo il rilascio." },
-  { icon: "bow", text: "Le carrucole del compound riducono il carico all'ancoraggio anche dell'80%: è il «let-off»." },
-  { icon: "bow", text: "Il bottone elastico (plunger) assorbe la spinta laterale della freccia e si regola con una molla." },
-  { icon: "bow", text: "La cera sulla corda la protegge dall'usura e dall'umidità: basta un velo ogni tanto." },
-  { icon: "bow", text: "Un arco ricurvo da gara si smonta in tre pezzi e sta in una valigetta." },
-  { icon: "bow", text: "Il longbow inglese poteva superare le 100 libbre: gli scheletri degli arcieri mostrano ossa del braccio più grosse." },
-  { icon: "bow", text: "La patella (tab) protegge le dita dalla corda e rende il rilascio più pulito." },
-  { icon: "bow", text: "Il parabraccio serve a proteggere l'avambraccio, ma anche a tenere la manica lontana dalla corda." },
-  // gare e bersagli
-  { icon: "target", text: "Il bersaglio olimpico è largo 122 cm; il 10 al centro ha un diametro di 12,2 cm." },
-  { icon: "target", text: "Visto da 70 metri, il 10 del bersaglio olimpico appare grande più o meno come la capocchia di uno spillo tenuta a braccio teso." },
-  { icon: "target", text: "La X è il 10 interno: serve a decidere gli spareggi quando i punti sono uguali." },
-  { icon: "target", text: "Ai Giochi si tira a 70 metri per il ricurvo; il compound gareggia a 50 metri." },
-  { icon: "target", text: "In sala la distanza classica è 18 metri, su un bersaglio da 40 cm o sul triplo verticale." },
-  { icon: "target", text: "Il triplo verticale mette tre piccoli bersagli uno sopra l'altro: una freccia per ciascuno, così non si rovinano le frecce." },
-  { icon: "trophy", text: "Negli scontri olimpici a set ogni set vale 2 punti: vince chi arriva per primo a 6." },
-  { icon: "trophy", text: "Quando si arriva a 5 pari si tira una sola freccia: vince chi va più vicino al centro." },
-  { icon: "timer", text: "Nelle finali a scontro diretto ogni arciere ha 20 secondi per tirare la sua freccia." },
-  { icon: "trophy", text: "Il punteggio massimo di una qualifica olimpica a 70 metri è 720: i migliori superano quota 700." },
-  { icon: "trophy", text: "La Corea del Sud domina da decenni il ricurvo femminile olimpico: ha vinto la gara a squadre a ogni Olimpiade dal 1988." },
-  { icon: "trophy", text: "Nel 2004 ad Atene la gara di tiro con l'arco si è svolta nello stadio Panathinaiko, quello dei primi Giochi moderni." },
-  { icon: "trophy", text: "Ai Giochi di Barcellona 1992 un arciere paralimpico accese il braciere olimpico con una freccia infuocata." },
-  { icon: "trophy", text: "L'Italia ha vinto l'oro olimpico nel tiro con l'arco con Marco Galiazzo ad Atene 2004 e con la squadra maschile a Londra 2012." },
-  { icon: "mountain", text: "Nel tiro di campagna si tira in salita e in discesa su distanze conosciute e sconosciute." },
-  { icon: "mountain", text: "Nel 3D le sagome sono animali in schiuma a grandezza naturale, nascosti tra alberi e rocce." },
-  { icon: "mountain", text: "Le zone di punteggio delle sagome 3D seguono cuore e polmoni dell'animale, non il centro del disegno." },
-  { icon: "flag", text: "Il tiro di volo cerca solo la distanza: con archi speciali tirati sdraiati, spingendo con i piedi, si è superato il chilometro e mezzo." },
-  { icon: "flag", text: "Esiste anche lo ski-archery, che unisce sci di fondo e tiro con l'arco come il biathlon." },
-  { icon: "flag", text: "Nel tiro alla bandiera (clout) si tira molto in alto verso una bandierina piantata a terra, fino a circa 165 metri." },
-  { icon: "flag", text: "Il tiro con l'arco paralimpico permette di gareggiare da seduti, con la bocca o con i piedi." },
-  // curiosità varie
-  { icon: "sparkle", text: "«Avere più frecce al proprio arco» viene proprio dal tiro: più frecce, più possibilità." },
-  { icon: "sparkle", text: "«Scoccare» viene da cocca: è la tacca della freccia dove entra la corda." },
-  { icon: "sparkle", text: "Il simbolo del Sagittario è un centauro arciere, spesso identificato con Chirone, il saggio maestro di eroi del mito greco." },
-  { icon: "sparkle", text: "La crestatura, le strisce colorate sull'asta vicino alle penne, serviva a riconoscere le frecce di ciascun arciere." },
-  { icon: "sparkle", text: "Un arciere attento riconosce le proprie frecce dai colori delle penne e dai numeri sull'asta." },
-  { icon: "sparkle", text: "Due frecce infilate una nell'altra si chiamano «Robin Hood»: capita quando il gruppo è davvero stretto." },
-  { icon: "sparkle", text: "Un'ora di tiro con l'arco fa sollevare in totale diverse centinaia di chili, una trazione alla volta." },
-  { icon: "sparkle", text: "Nel Medioevo in Inghilterra la legge chiedeva agli uomini di esercitarsi con l'arco la domenica." },
-  { icon: "sparkle", text: "Il tiro con l'arco è uno sport per tutte le età: si inizia da bambini e si gareggia anche oltre gli ottant'anni." },
+/**
+ * «Lo sapevi?»: una curiosità sulla storia dell'arco e, sotto, il consiglio pratico che se ne ricava per
+ * chi tira oggi (arco storico, tradizionale e istintivo soprattutto, come nel campionato FITAST).
+ */
+export type Curiosita = { icon: IconName; fact: string; tip: string };
+
+export const CURIOSITA: Curiosita[] = [
+  // dalla preistoria all'antichità
+  {
+    icon: "book",
+    fact: "Ötzi, l'uomo del Similaun (circa 5.300 anni fa), aveva con sé un arco di tasso non ancora finito e una faretra con 14 frecce, quasi tutte da completare.",
+    tip: "Anche lui si portava le frecce di scorta: in gara tienine sempre un paio in più, già provate, per quando se ne rompe o se ne perde una.",
+  },
+  {
+    icon: "book",
+    fact: "Gli archi compositi delle steppe univano legno, corno e tendine incollati: corti e potenti, ma sensibili a caldo e umidità.",
+    tip: "Vale per ogni arco di legno: mai in auto al sole né in cantina umida. Dopo la pioggia asciugalo a temperatura ambiente, lontano dal termosifone.",
+  },
+  {
+    icon: "book",
+    fact: "Gli arcieri mongoli e ottomani tiravano con l'anello al pollice: la corda era trattenuta solo dal pollice.",
+    tip: "Con qualunque presa, il rilascio buono è quello in cui le dita si rilassano e la corda scivola via da sola, senza aprirle di scatto.",
+  },
+  {
+    icon: "book",
+    fact: "A Istanbul gli arcieri ottomani avevano un campo tutto per il tiro, l'Ok Meydanı, con colonnine di pietra a ricordare i tiri più lunghi.",
+    tip: "Per andare lontano conta il rilascio pulito più della forza: allungo sempre uguale e accompagnamento fermo fino a quando la freccia è arrivata.",
+  },
+  {
+    icon: "book",
+    fact: "Nel Kyūdō giapponese l'arco, lo yumi, supera i due metri e si impugna sotto il centro; la forma del tiro conta quanto colpire.",
+    tip: "Ogni tanto tira senza bersaglio, a due o tre metri dal paglione e a occhi chiusi: senti solo il gesto, la mira la ritrovi dopo.",
+  },
+  // il longbow e il Medioevo
+  {
+    icon: "bow",
+    fact: "Il longbow inglese era di tasso: il durame, verso la pancia, regge la compressione; l'alburno, sul dorso, regge la trazione.",
+    tip: "Se il tuo arco è di legno, non scaricarlo sul pavimento e non lasciarlo incordato per giorni: si «siede» e perde potenza.",
+  },
+  {
+    icon: "bow",
+    fact: "Il tasso migliore per i longbow inglesi arrivava spesso dal continente, anche dalle Alpi e dall'Italia.",
+    tip: "Prima di tirare forte, scalda l'arco di legno: qualche trazione a metà allungo, poi sempre più piena. Lo stesso vale per spalle e schiena.",
+  },
+  {
+    icon: "bow",
+    fact: "Sulla Mary Rose, nave di Enrico VIII affondata nel 1545, sono stati recuperati oltre 130 longbow e migliaia di frecce.",
+    tip: "Quegli archi erano molto potenti, ma gli arcieri ci arrivavano in anni di pratica: scegli un libbraggio che tieni fermo all'ancoraggio senza tremare.",
+  },
+  {
+    icon: "bow",
+    fact: "Gli scheletri degli arcieri della Mary Rose hanno ossa della spalla e del braccio più robuste da un lato: anni di trazioni sempre uguali.",
+    tip: "Il tiro lavora un lato solo: in allenamento fai qualche trazione con l'elastico anche dall'altro lato e allunga le spalle a fine giornata.",
+  },
+  {
+    icon: "book",
+    fact: "Nel 1363 Edoardo III d'Inghilterra ordinò agli uomini di esercitarsi con l'arco nei giorni di festa, invece di giocare a palla.",
+    tip: "Poco e spesso batte tanto e raramente: tre allenamenti brevi a settimana fanno più di una giornata intera ogni tanto.",
+  },
+  {
+    icon: "target",
+    fact: "Una legge di Enrico VIII vietava agli adulti di allenarsi su bersagli più vicini di 220 iarde, circa 200 metri.",
+    tip: "Alterna distanze corte e lunghe: da vicino si pulisce il gesto, da lontano si impara la traiettoria.",
+  },
+  {
+    icon: "book",
+    fact: "Ad Agincourt, nel 1415, il tiro fitto degli arcieri inglesi con il longbow fu decisivo contro la cavalleria francese.",
+    tip: "La loro forza era la regolarità: conta le frecce e tira volée sempre uguali, con lo stesso ritmo, invece di frecce sparse.",
+  },
+  {
+    icon: "arrow",
+    fact: "Le frecce medievali avevano quasi sempre penne d'oca; quelle della Mary Rose sono in gran parte di pioppo.",
+    tip: "Le tre penne vengono dalla stessa ala: destre e sinistre non si mescolano. La penna guida, di colore diverso, va lontano dall'arco.",
+  },
+  {
+    icon: "arrow",
+    fact: "Le punte medievali cambiavano con il bersaglio: strette e lunghe per passare le maglie, larghe per la caccia.",
+    tip: "Il peso in punta conta: una punta più pesante fa comportare la freccia come più morbida. Cambiando punta, ricontrolla dove va il gruppo.",
+  },
+  {
+    icon: "bow",
+    fact: "Le corde antiche erano di lino, canapa o budello: con l'umidità si allungavano e perdevano forza.",
+    tip: "Cera la corda quando le fibre sembrano secche o pelose, scaldandola con le dita. E tieni una corda di ricambio già tirata nella faretra.",
+  },
+  {
+    icon: "bow",
+    fact: "Gli arcieri inglesi misuravano il brace height con il «fistmele»: il pugno chiuso con il pollice alzato.",
+    tip: "Controllalo ogni tanto così o con un righello: se cambia, la corda si sta allungando o attorcigliando, e cambiano rumore e rosata.",
+  },
+  {
+    icon: "sparkle",
+    fact: "«Scoccare» viene da cocca, la tacca della freccia dove entra la corda.",
+    tip: "Prima di incoccare guarda la cocca: una cocca incrinata può spezzarsi al rilascio. E controlla il punto d'incocco sulla corda.",
+  },
+  {
+    icon: "sparkle",
+    fact: "La crestatura, gli anelli colorati sull'asta vicino alle penne, serviva a riconoscere le frecce di ciascun arciere.",
+    tip: "Numera le tue frecce: se una va sempre fuori dal gruppo è la freccia, non tu. Mettila da parte o controllala.",
+  },
+  {
+    icon: "arrow",
+    fact: "Le frecce di legno si sono sempre raddrizzate scaldandole e piegandole a mano, controllandole a occhio lungo l'asta.",
+    tip: "Prima di tirare una freccia di legno, piegala appena e ascolta: se scricchiola o vedi una crepa, non usarla. Un'asta che si spezza può ferire la mano dell'arco.",
+  },
+  // il volo e la tecnica
+  {
+    icon: "ballistics",
+    fact: "La freccia si piega in volo attorno all'arco: è il «paradosso dell'arciere», capito davvero solo con le riprese ad alta velocità.",
+    tip: "Per un destro con arco non centrato, frecce troppo rigide vanno a sinistra, troppo morbide a destra (al contrario per un mancino). Lo spine si sceglie anche così.",
+  },
+  {
+    icon: "ballistics",
+    fact: "Le penne fanno ruotare la freccia su sé stessa e la raddrizzano dopo il rilascio, come la coda di un aquilone.",
+    tip: "Penne piegate o schiacciate frenano e deviano: dopo il paglione lisciale con il vapore di un bollitore e lasciale asciugare.",
+  },
+  {
+    icon: "target",
+    fact: "Il tiro istintivo è il più antico: cacciatori e guerrieri guardavano il bersaglio, non un mirino.",
+    tip: "Mira piccolo, sbagli piccolo: fissa un punto minuscolo (un filo di paglia, un pelo della sagoma), non tutto il bersaglio.",
+  },
+  {
+    icon: "mountain",
+    fact: "Per secoli si è tirato a caccia, su distanze mai uguali e spesso in salita o in discesa.",
+    tip: "In pendenza conta la distanza in orizzontale, sempre più corta di quella che vedi: in salita e in discesa mira un poco più basso.",
+  },
+  {
+    icon: "mountain",
+    fact: "Nei percorsi di caccia la distanza non si conosce: gli arcieri imparavano a stimarla a occhio.",
+    tip: "Allena la stima: a passeggio indovina i metri fino a un albero e poi contali a passi. In gara aiuta più di tante frecce.",
+  },
+  {
+    icon: "mountain",
+    fact: "Le sagome 3D di oggi riprendono la caccia: le zone che valgono di più seguono cuore e polmoni dell'animale.",
+    tip: "Non mirare al centro del disegno: immagina dove sta il cuore, dietro la spalla, e scegli lì il tuo punto piccolo.",
+  },
+  {
+    icon: "posture",
+    fact: "Nel 1549 il vescovo inglese Hugh Latimer raccontava che il padre gli aveva insegnato a «mettere il corpo nell'arco», non a tirare con la sola forza delle braccia.",
+    tip: "In trazione avvicina le scapole e tieni il braccio della corda rilassato come un gancio: la mano tira solo con le dita.",
+  },
+  {
+    icon: "hand",
+    fact: "Il «Toxophilus» di Roger Ascham, del 1545, è il primo libro sul tiro con l'arco scritto in inglese.",
+    tip: "La mano dell'arco spinge, non stringe: se dopo il tiro le nocche sono bianche, stai strozzando l'impugnatura e la freccia va di lato.",
+  },
+  {
+    icon: "hand",
+    fact: "La presa mediterranea, un dito sopra la cocca e due sotto, è usata in Europa da secoli.",
+    tip: "Ancora sempre nello stesso punto del viso (angolo della bocca o sotto il mento): un centimetro di differenza sposta la freccia di molto a 30 metri.",
+  },
+  {
+    icon: "eye",
+    fact: "L'occhio dominante non è sempre dalla stessa parte della mano con cui scrivi.",
+    tip: "Scopri il tuo occhio dominante: fai un triangolo con le mani, guarda un punto lontano e chiudi un occhio alla volta. Tira dal lato di quell'occhio.",
+  },
+  {
+    icon: "breath",
+    fact: "Nel Kyūdō il respiro accompagna ognuna delle otto fasi del tiro, dalla posizione dei piedi al rilascio.",
+    tip: "Respira con calma prima di alzare l'arco, poi espira a metà e resta fermo: il cuore rallenta e la mira trema meno.",
+  },
+  {
+    icon: "timer",
+    fact: "Negli scontri diretti delle gare moderne ogni arciere ha 20 secondi per tirare la sua freccia.",
+    tip: "Tra ancoraggio e rilascio bastano 2–4 secondi: se la mira non arriva, abbassa l'arco e ricomincia. Saper scaricare è da campioni.",
+  },
+  {
+    icon: "follow",
+    fact: "Nel Kyūdō l'ultima fase del tiro si chiama zanshin, «ciò che resta»: il gesto continua anche dopo che la freccia è partita.",
+    tip: "Accompagna: dopo il rilascio tieni l'arco puntato e la mano della corda vicino al viso finché non senti la freccia nel paglione.",
+  },
+  // tradizione italiana e curiosità
+  {
+    icon: "flag",
+    fact: "Nelle città italiane le compagnie di arcieri e balestrieri facevano parte della difesa cittadina; i palii di Gubbio e Sansepolcro ne tengono vivo il ricordo.",
+    tip: "La compagnia è anche sicurezza: nessuno va a recuperare finché tutti non hanno finito di tirare, e l'arco si incocca solo sulla linea.",
+  },
+  {
+    icon: "sparkle",
+    fact: "Due frecce infilate una nell'altra si chiamano «Robin Hood»: capita quando il gruppo è davvero stretto.",
+    tip: "Per non rovinare le frecce buone, quando il gruppo è stretto tira su più visuali o sposta la mira di una zona fra una volée e l'altra.",
+  },
+  {
+    icon: "sparkle",
+    fact: "«Avere più frecce al proprio arco» viene proprio dal tiro: più frecce, più possibilità.",
+    tip: "In gara, dopo una freccia storta, pensa alla prossima e non a quella: ogni tiro riparte da zero con la stessa sequenza.",
+  },
+  {
+    icon: "sparkle",
+    fact: "Il tiro con l'arco è tra i primi sport olimpici aperti alle donne, già ai Giochi del 1904 e del 1908.",
+    tip: "Il libbraggio giusto non dipende dall'età o dal sesso ma dal gesto: meglio un arco leggero tirato bene che uno pesante tirato male.",
+  },
+  {
+    icon: "arrow",
+    fact: "Il grano, unità di peso delle frecce, è antichissimo: un grano vale circa 0,065 grammi, il peso di un chicco d'orzo.",
+    tip: "Con l'arco di legno o tradizionale di solito si sta sopra gli 8–9 grani per libbra: frecce troppo leggere fanno vibrare l'arco e lo affaticano.",
+  },
+  {
+    icon: "bow",
+    fact: "Tirare a vuoto, senza freccia, era temuto già un tempo: tutta l'energia finisce nei flettenti.",
+    tip: "Non rilasciare mai la corda senza freccia, nemmeno per prova: può crepare i flettenti o spezzare l'arco in mano.",
+  },
 ];
 
 /** Una curiosità a caso, diversa da quella appena vista. */

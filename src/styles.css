@@ -2059,6 +2059,7 @@ svg .aa-fall { stroke-dasharray: 4 3; animation: aa-fall 0.8s linear infinite; }
    dove sono. Dentro un disegno SVG ogni movimento ridipinge tutto il disegno a ogni fotogramma, e lì non si distingue */
 .aa-still *, .aa-still *::before, .aa-still *::after { animation-play-state: paused !important; }
 /* fuori dallo schermo la scheda non si disegna; il margine in più contiene alone e ombra (il contenimento li taglierebbe) */
+.aa-archer-tile { content-visibility: auto; contain-intrinsic-size: auto 72px; }
 .aa-archer-row { content-visibility: auto; contain-intrinsic-size: auto 102px; padding-inline: 1rem; padding-bottom: 1.25rem; margin: 0 -1rem -1.25rem; }
 .aa-niche-halo::before { content: ""; position: absolute; left: 50%; top: 50%; width: 200%; aspect-ratio: 1; translate: -50% -50%; will-change: transform; background: conic-gradient(from 0deg, var(--halo-a), var(--halo-b), var(--halo-c), var(--halo-a), var(--halo-b), var(--halo-a)); animation: aa-halo-spin 5s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .aa-niche-halo, .aa-niche-halo::before, .aa-niche-glow { animation: none; } }

@@ -141,28 +141,41 @@ export function ShortcutEditor({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** "Lo sapevi?": una curiosità a caso (o, ogni tanto, un consiglio sul tuo arco); tocca per un'altra. */
+/** "Lo sapevi?": una curiosità sulla storia dell'arco e il consiglio pratico che ne viene (o, ogni tanto, un consiglio sul tuo arco); tocca per un'altra. */
 export function TipCard() {
   const archer = useArcherSetup();
   const [i, setI] = useState(() => randomCuriosita());
   // ogni tanto, se l'attrezzatura principale ha libbre e allungo, un consiglio sul tuo arco
   const [mine, setMine] = useState(() => Math.random() < 0.15);
   const personal = archer.has && mine;
+  const c = CURIOSITA[i];
   const tip = personal
-    ? { icon: "bow" as const, text: `Con il tuo ${archer.summary}: frecce da ${archer.grains ? `${archer.grains.min}–${archer.grains.max} grani` : "6–9 grani per libbra"}${archer.spineRange ? `, spine ${archer.spineRange}` : ""}, lunghe circa ${(archer.drawIn + 1).toFixed(1).replace(".", ",")}″.` }
-    : CURIOSITA[i];
+    ? { icon: "bow" as const, fact: `Il tuo arco: ${archer.summary}.`, tip: `Frecce da ${archer.grains ? `${archer.grains.min}–${archer.grains.max} grani` : "6–9 grani per libbra"}${archer.spineRange ? `, spine ${archer.spineRange}` : ""}, lunghe circa ${(archer.drawIn + 1).toFixed(1).replace(".", ",")}″.` }
+    : c;
   const next = () => {
     setMine(Math.random() < 0.1);
     setI((n) => randomCuriosita(n));
   };
   return (
-    <button type="button" onClick={next} className="mb-4 mt-8 flex w-full items-start gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.03] px-3 py-2.5 text-left transition hover:bg-white/[0.05]">
-      <span key={`e${i}${personal}`} className="aa-pop shrink-0 opacity-90"><AppIcon name={tip.icon} color="#2f9e6a" size={32} /></span>
-      <span key={`t${i}${personal}`} className="aa-rise min-w-0">
-        <span className="block text-[0.6rem] font-semibold uppercase tracking-[0.16em] aa-tone">{personal ? "Per il tuo arco" : "Lo sapevi?"}</span>
-        <span className="mt-0.5 block text-[0.78rem] leading-snug text-white/85">{tip.text}</span>
+    <button type="button" onClick={next} className="mb-4 mt-8 grid w-full gap-2 rounded-2xl border border-white/[0.07] bg-white/[0.03] px-3.5 py-3 text-left transition hover:bg-white/[0.05]" aria-label="Lo sapevi? Tocca per un'altra curiosità">
+      <span className="flex items-center gap-2.5">
+        <span key={`e${i}${personal}`} className="aa-pop shrink-0 opacity-90"><AppIcon name={tip.icon} color="#2f9e6a" size={28} /></span>
+        <span className="text-[0.62rem] font-semibold uppercase tracking-[0.16em] aa-tone">{personal ? "Per il tuo arco" : "Lo sapevi?"}</span>
+        <span className="ml-auto inline-flex items-center gap-1 text-[0.62rem] text-muted">
+          un'altra
+          <Glyph name="sparkle" size={12} />
+        </span>
       </span>
-      <Glyph name="sparkle" size={14} className="ml-auto mt-1 shrink-0 text-muted" />
+      <span key={`t${i}${personal}`} className="aa-rise grid gap-2">
+        <span className="block text-[0.82rem] leading-snug text-white/90">{tip.fact}</span>
+        <span className="flex gap-2 rounded-xl bg-[#2f9e6a]/[0.1] px-2.5 py-2">
+          <Glyph name="target" size={14} className="mt-0.5 shrink-0 text-[#5fd39a]" />
+          <span className="text-[0.78rem] leading-snug text-white/85">
+            <b className="font-semibold text-[#8fe3b6]">In pratica: </b>
+            {tip.tip}
+          </span>
+        </span>
+      </span>
     </button>
   );
 }

@@ -396,6 +396,8 @@ export const fitastArchiveTrend = createServerFn({ method: "POST" })
       } else if (r.kind === "gara-arcieri") {
         const ours = list.filter((x) => isOurs(x.team));
         if (ours.length) s._gare.add(r.gara_id);
+        // gli arcieri della stagione anche dalle gare: la generale delle stagioni passate spesso non conta
+        for (const x of ours) s._names.add(nameOf(x.name));
         s.podi += ours.filter((x) => x.place != null && x.place <= 3).length;
         s.vittorie += ours.filter((x) => x.place === 1).length;
       } else if (r.kind === "generale-arcieri") {

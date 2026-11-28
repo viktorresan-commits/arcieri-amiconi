@@ -8,6 +8,8 @@ Arco e frecce (assets/archery/bow.glb, arrow.glb): "Bow and Arrows" di signguy
 Samik Sage è anche quello della sagoma 3D dell'analisi del gesto.
 Paglione con cavalletto e bandierina (assets/archery/target.glb): "Archery Target
 with Cycle" di elevin, Blend Swap, licenza Creative Commons Attribuzione 3.0.
+Modificato per l'app: aggiunta la seconda zampa anteriore del cavalletto (copia
+speculare di quella del file).
 Arco tradizionale e freccia di legno (assets/archery/longbow.glb, wood-arrow.glb):
 "Pyramid bow and natural fletch arrows" di signguy, Blend Swap, licenza CC0.
 Convertiti da .blend a .glb per l'app; il visuale di carta è disegnato dall'app.

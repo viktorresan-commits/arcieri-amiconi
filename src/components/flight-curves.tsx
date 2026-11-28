@@ -120,7 +120,7 @@ export function FlightCurves({ hit, distance, replay = 0 }: { hit: FlightHit; di
         <text x={pad.l} y={10} fontSize="8.5" fill="rgba(244,241,234,0.4)">{meta.unit}</text>
         <g clipPath={`url(#${uid}c)`}>
           <path d={area} fill={`url(#${uid}a)`} />
-          <path d={path} fill="none" stroke={meta.color} strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
+          <path d={path} fill="none" stroke={meta.color} strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round" />
         </g>
         {drawn < 1 && pts.length ? (() => {
           const p = pts[Math.min(pts.length - 1, Math.floor(drawn * (pts.length - 1)))];
@@ -134,7 +134,7 @@ export function FlightCurves({ hit, distance, replay = 0 }: { hit: FlightHit; di
         {at ? (
           <g>
             <line x1={X(at.x)} x2={X(at.x)} y1={pad.t} y2={H - pad.b} stroke="#fff" strokeOpacity="0.5" />
-            <circle cx={X(at.x)} cy={Y(at.value)} r="3.5" fill={meta.color} stroke="#fff" strokeWidth="1.2" />
+            <circle cx={X(at.x)} cy={Y(at.value)} r="2.6" fill={meta.color} stroke="#fff" strokeWidth="0.8" />
             <g transform={`translate(${Math.min(W - pad.r - 96, Math.max(pad.l, X(at.x) - 48))} ${pad.t})`}>
               <rect width="96" height="34" rx="6" fill="rgba(10,16,14,0.88)" stroke="rgba(255,255,255,0.15)" />
               <text x="8" y="14" fontSize="10" fill="#fff" fontWeight="700">{fmt(at.value)} {meta.unit}</text>

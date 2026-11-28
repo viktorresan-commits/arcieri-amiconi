@@ -456,31 +456,6 @@ export function CompanyLeague({ board, onJoin, busy, onSynced, part, fitastBoard
         <h2 className="font-display text-2xl">Tutte le compagnie</h2>
         {board.isAdmin ? <p className="text-xs text-muted">Sei il fondatore: tocca una compagnia per vedere contatti e iscritti.</p> : <p className="text-xs text-muted">Tocca una compagnia per vedere i contatti.</p>}
         {board.companies.length > 8 ? <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Cerca per nome o città" aria-label="Cerca una compagnia" className="min-h-11 rounded-2xl border border-line bg-white/[0.04] px-3 text-sm" /> : null}
-        {board.isAdmin ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" disabled={sync.busy} onClick={() => void forceSync()} className="aa-chip">{sync.busy ? "Leggo l'elenco FITAST…" : "Aggiorna l'elenco delle compagnie"}</button>
-            <button type="button" disabled={logos.busy} onClick={() => void downloadLogos()} className="aa-chip">{logos.busy ? "Scarico i loghi…" : "Scarica e aggiorna i loghi"}</button>
-            <button type="button" aria-pressed={onlyMissing} onClick={() => setOnlyMissing((v) => !v)} className="aa-chip">Senza stemma ({board.companies.filter(noCrest).length})</button>
-            <button type="button" disabled={cutting.startsWith("Scontorno")} onClick={() => void cutoutLogos()} className="aa-chip">Scontorna gli stemmi</button>
-            {cutting ? <p className="w-full text-xs text-muted" aria-live="polite">{cutting}</p> : null}
-            {onlyMissing ? <p className="w-full text-xs text-muted">Tocca una compagnia, poi «Modifica logo, sito e contatti» e «Cerca lo stemma in rete»: scegli l'immagine giusta e salva.</p> : null}
-            {sync.text ? <p className="w-full break-words text-xs text-muted">{sync.text}</p> : null}
-            {logos.text ? <p className="w-full break-words text-xs text-muted" aria-live="polite">{logos.text}</p> : null}
-            {logos.list.length ? (
-              <details className="w-full rounded-xl bg-white/[0.03] px-3 py-2 text-xs">
-                <summary className="cursor-pointer font-semibold">Dettaglio per compagnia ({logos.list.filter((x) => x.found).length} trovati, {logos.list.filter((x) => !x.found).length} no)</summary>
-                <ul className="mt-2 grid gap-1">
-                  {logos.list.map((x, i) => (
-                    <li key={`${x.name}-${i}`} className="flex gap-2">
-                      <span className={x.found ? "text-primary" : "text-muted"}>{x.found ? "✓" : "–"}</span>
-                      <span className="min-w-0 flex-1"><b className="font-semibold">{x.name}</b> · {x.via}</span>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            ) : null}
-          </div>
-        ) : null}
         {(() => {
           const matching = board.companies.filter((co) => (!onlyMissing || noCrest(co)) && (!find.trim() || `${co.name} ${co.city}`.toLowerCase().includes(find.trim().toLowerCase())));
           // dalla compagnia più numerosa (arcieri nel campionato FITAST o iscritti all'app); ne bastano 10, le altre a richiesta
