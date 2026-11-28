@@ -23,6 +23,8 @@ import { bowLabel, memberLabel, DIVISIONS } from "@/lib/arcieri/labels";
 import type { AvatarLook } from "@/lib/arcieri/avatar";
 import { SceneBackdrop } from "@/components/scene-2d";
 import { ArcherFront } from "@/components/archer-front";
+import { SvgSnapshot } from "@/components/svg-snapshot";
+import { useCrests } from "@/lib/arcieri/crest";
 import { LevelCrest } from "@/components/level-crest";
 import { levelOf } from "@/lib/arcieri/xp";
 import type { Sky } from "@/lib/arcieri/sky3d";
@@ -120,8 +122,11 @@ const ArcherCard = memo(function ArcherCard({ row, look, index, me }: {
 }) {
   const lv = levelOf(Math.max(0, row.xp ?? 0));
   const tint = DIVISION_TINT[row.division] ?? "#9aa39c";
-  // senza separatori delle migliaia (su Android «4.012» non ci stava): fino a 9999 il numero intero, poi in migliaia
-  const n = (v: number) => (v >= 10000 ? `${Math.round(v / 1000)}k` : String(Math.round(v)));
+  // lo stemma sul petto viene dagli stemmi delle compagnie: la figura si fotografa quando sono arrivati
+  const crests = useCrests();
+  const crestSig = crests ? `${crests.mine ?? ""}:${Object.values(crests.byId).map((c) => `${c.id}.${c.logo?.length ?? 0}.${c.color}`).join(",")}` : "";
+  // senza separatori delle migliaia (su Android «4.012» non ci stava); da mille in su in migliaia con una cifra («6,6k»): con i caratteri grandi del telefono «6610» diventava «66…»
+  const n = (v: number) => (v >= 10000 ? `${Math.round(v / 1000)}k` : v >= 1000 ? `${(Math.floor(v / 100) / 10).toFixed(1).replace(".", ",")}k` : String(Math.round(v)));
   const stats: { icon: IconName; v: number; label: string; color: string }[] = [
     { icon: "flag", v: row.gare, label: "gare", color: "#e6b325" },
     { icon: "podium", v: row.podi ?? 0, label: "podi", color: "#f1cf8a" },
@@ -139,14 +144,15 @@ const ArcherCard = memo(function ArcherCard({ row, look, index, me }: {
           <div className="absolute inset-0 overflow-hidden rounded-[0.8rem] bg-[#16201b]">
             {look?.scene ? (
               <span className="aa-still absolute inset-x-[-60%] -bottom-[10%] top-[-60%] opacity-90">
-                <SceneBackdrop sky={MEMBER_SKY} scene={look.scene} id={`mb${row.id}`} lite />
+                {/* sfondo e figura come immagini: disegnate dal vivo erano migliaia di forme per scheda (si bloccava) */}
+                <SvgSnapshot id={`scena|${look.scene}`} render={() => <SceneBackdrop sky={MEMBER_SKY} scene={look.scene} id="mb" lite />} />
               </span>
             ) : null}
             <span className="absolute inset-0 bg-[radial-gradient(90%_70%_at_50%_30%,transparent,rgba(0,0,0,0.45))]" />
           </div>
           {look ? (
             <div className="absolute inset-x-0 bottom-0 h-[122%] overflow-hidden rounded-b-[0.8rem]">
-              <ArcherFront look={{ ...look, lefty: false }} fit crop="38 5 124 128" className="aa-bust h-full w-full" />
+              <SvgSnapshot id={`busto|${crestSig}|${JSON.stringify(look)}`} ready={crests != null} render={() => <ArcherFront look={{ ...look, lefty: false }} fit crop="38 5 124 128" className="aa-bust h-full w-full" />} />
             </div>
           ) : (
             <div className="absolute inset-0 grid place-items-center">
