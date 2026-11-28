@@ -375,6 +375,8 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
             })}
             </div>
           </div>
+          {/* la bacheca degli arcieri: i loro podi e i trofei di squadra */}
+          {company ? <CompanyTrophies companyId={company.id} companyName={company.name} /> : null}
 
         </>
       ) : null}
@@ -476,7 +478,7 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
           ) : rankScope === "podi" ? (
             company ? (
               <>
-                <CompanyTrophies companyId={company.id} companyName={company.name} />
+                {/* la bacheca con i podi degli arcieri sta in «Arcieri» */}
                 {companies.data ? <CompanySeasonPodi board={companies.data} /> : null}
                 <GadgetShelf />
               </>

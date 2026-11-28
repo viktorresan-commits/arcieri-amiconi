@@ -531,7 +531,8 @@ export function CompanyLeague({ board, onJoin, busy, onSynced, part, fitastBoard
                       ))}
                     </div>
                   ) : co.members > 0 && co.id !== board.mine ? <p className="text-xs text-muted">Gli iscritti li vedono il presidente e il fondatore.</p> : null}
-                  <CompanyTrophies companyId={co.id} companyName={co.name} />
+                  {/* la bacheca della propria compagnia sta in Compagnia > Arcieri */}
+                  {co.id !== board.mine ? <CompanyTrophies companyId={co.id} companyName={co.name} /> : null}
                   <TeamArchersInline team={co.fitastTeam || co.fitastName || co.name} canClaim={co.id === board.mine} />
                   <button type="button" onClick={() => setTeamOf({ team: co.fitastTeam || co.fitastName || co.name, crest: { name: co.name, logoUrl: co.logoUrl, color: co.color, fitastName: co.fitastName } })} className="aa-chip justify-self-start">
                     Classifica dei suoi arcieri
