@@ -109,12 +109,15 @@ const ArcherCard = memo(function ArcherCard({ row, look, index, me, rank }: {
   // senza separatori delle migliaia (su Android «4.012» non ci stava); da mille in su in migliaia con una cifra («6,6k»)
   const n = (v: number) => (v >= 10000 ? `${Math.round(v / 1000)}k` : v >= 1000 ? `${(Math.floor(v / 100) / 10).toFixed(1).replace(".", ",")}k` : String(Math.round(v)));
   const podi = row.podi ?? 0;
+  const halo = haloOfXp(row.xp ?? 0);
   return (
     // scheda compatta, due per riga: fuori dallo schermo non si disegna (vedi .aa-archer-tile)
-    <Link to="/arciere/$id" params={{ id: String(row.id) }} className="aa-archer-tile block h-full" aria-label={`${rank}° ${row.name}: ${podi} podi, ${row.arrows} frecce, ${row.gare} gare. Livello ${lv.level}`}>
+    <Link to="/arciere/$id" params={{ id: String(row.id) }} className="aa-archer-tile block h-full" aria-label={`${rank}° ${row.name}: ${podi} podi, ${row.arrows} frecce, ${row.gare} gare. Livello ${lv.level}${row.trendPct != null ? `. Ultima gara ${row.trendPct >= 0 ? "+" : "−"}${Math.abs(row.trendPct)}%` : ""}`}>
       <div className={`aa-menu-row aa-archer-card relative flex h-full items-center gap-2 rounded-[1.05rem] p-1.5 pr-2 ${me ? "is-me" : ""}`} style={{ animationDelay: `${Math.min(index, 10) * 25}ms`, ["--div" as string]: tint }}>
         <div className="relative h-[3.6rem] w-[3.1rem] shrink-0">
-          <span aria-hidden className="aa-niche-glow pointer-events-none absolute -inset-[2px] rounded-[0.9rem]" style={{ ["--halo-a" as string]: haloOfXp(row.xp ?? 0).a }} />
+          {/* cornice con i colori del livello, ferma */}
+          <span aria-hidden className="aa-niche-glow pointer-events-none absolute -inset-[2px] rounded-[0.9rem]" style={{ ["--halo-a" as string]: halo.a }} />
+          <span aria-hidden className="aa-niche-ring pointer-events-none absolute -inset-[2px] rounded-[0.9rem]" style={{ ["--halo-a" as string]: halo.a, ["--halo-b" as string]: halo.b, ["--halo-c" as string]: halo.c }} />
           <div className="absolute inset-0 overflow-hidden rounded-[0.75rem] bg-[#16201b]">
             {look?.scene ? (
               <span className="aa-still absolute inset-x-[-60%] -bottom-[10%] top-[-60%] opacity-90">
@@ -146,6 +149,7 @@ const ArcherCard = memo(function ArcherCard({ row, look, index, me, rank }: {
             <span className="flex items-center gap-0.5" title="frecce"><span style={{ color: "#e07a2f" }}><Glyph name="arrow" size={11} /></span><b className="font-display text-[0.95rem]">{n(row.arrows)}</b></span>
             {row.division ? <span className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: tint }} title={row.division} /> : null}
           </div>
+          <TrendLine values={row.trend ?? []} pct={row.trendPct ?? null} />
         </div>
       </div>
     </Link>
@@ -624,6 +628,28 @@ function CampionatoTab({ board, onJoin, busy }: { board: Awaited<ReturnType<type
       <FitastArchersCard league={league} />
       <FitastArchiveCard crestOf={league.crestOf} isOurs={isOurs} ourName={mine?.name ?? ""} ourTeams={ourTeams} />
     </>
+  );
+}
+
+/** mini grafico dell'andamento nelle ultime gare, con la percentuale dell'ultima rispetto alle precedenti */
+function TrendLine({ values, pct }: { values: number[]; pct: number | null }) {
+  if (values.length < 2 || pct == null) return <span className="block h-3.5 text-[0.62rem] leading-none text-muted">andamento: poche gare</span>;
+  const up = pct >= 0;
+  const color = up ? "#4fd08a" : "#ef6b6b";
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const W = 46;
+  const H = 14;
+  const pts = values.map((v, i) => `${((i / (values.length - 1)) * (W - 4) + 2).toFixed(1)},${(max === min ? H / 2 : H - 2 - ((v - min) / (max - min)) * (H - 4)).toFixed(1)}`);
+  const last = pts[pts.length - 1].split(",");
+  return (
+    <span className="flex items-center gap-1.5" aria-label={`Ultima gara ${up ? "+" : "−"}${Math.abs(pct)}% rispetto alle precedenti`}>
+      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} aria-hidden className="shrink-0">
+        <polyline points={pts.join(" ")} fill="none" stroke={color} strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx={last[0]} cy={last[1]} r="1.9" fill={color} />
+      </svg>
+      <b className="font-display text-[0.8rem] leading-none tabular-nums" style={{ color }}>{up ? "+" : "−"}{Math.abs(pct)}%</b>
+    </span>
   );
 }
 

@@ -2048,10 +2048,24 @@ export const refreshPrizes = createServerFn({ method: "GET" })
 export const listGadgets = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(prizeTarget)
-  .handler(async ({ context }) => {
+  .handler(async ({ context, data }) => {
     const sql = await db();
     await ensureMember(sql, context.userId);
-    // solo lettura: il ricalcolo è in refreshPrizes, in sottofondo
+    // di solito solo lettura (il ricalcolo è in refreshPrizes, in sottofondo). Ma chi non ha ancora nessun premio
+    // salvato (appena arrivato, o il giro di tutti non è ancora passato da lui) si calcola ora: altrimenti la sua
+    // scheda diceva «Ancora nessun premio» anche con decine di gare e podi
+    const wanted = [context.userId];
+    if (data.userId && data.userId !== context.userId) wanted.push(data.userId);
+    const empty = data.memberId
+      ? await sql<{ user_id: string }>`
+          select m.user_id from members m
+          where (m.user_id = any(${wanted}::text[]) or m.id = ${data.memberId}) and m.user_id is not null
+            and not exists (select 1 from user_achievements a where a.user_id = m.user_id)`
+      : await sql<{ user_id: string }>`
+          select m.user_id from members m
+          where m.user_id = any(${wanted}::text[])
+            and not exists (select 1 from user_achievements a where a.user_id = m.user_id)`;
+    for (const r of empty) await syncBadges(sql, r.user_id).catch(() => []);
     const rows = await sql<{ user_id: string; code: string; given_name: string; family_name: string; nickname: string; slug: string; unlocked_at: unknown }>`
       select u.user_id, u.code, m.given_name, m.family_name, m.nickname, m.slug, u.unlocked_at
       from user_achievements u

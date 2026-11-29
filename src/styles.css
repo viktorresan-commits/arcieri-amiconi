@@ -2036,30 +2036,33 @@ svg .aa-fall { stroke-dasharray: 4 3; animation: aa-fall 0.8s linear infinite; }
 .aa-menu-rail { background: color-mix(in srgb, var(--bg) 82%, black); }
 .aa-menu-item:active { transform: scale(0.95); }
 .aa-menu-item.is-here span:last-child { color: color-mix(in srgb, var(--cat) 60%, #fff); }
-/* alone del livello attorno al ritratto: anello di colore che gira e una luce che respira dietro */
+/* cornice del livello attorno al ritratto: anello con i colori del livello e una luce ferma dietro (niente
+   lampeggi né rotazioni: i livelli si riconoscono dal colore) */
 .aa-halo { isolation: isolate; padding: 3px; }
 .aa-halo.aa-halo-sm { padding: 2px; }
-.aa-halo::before { content: ""; position: absolute; inset: 0; z-index: 0; border-radius: 9999px; background: conic-gradient(from 0deg, var(--halo-a), var(--halo-b), var(--halo-c), var(--halo-a), var(--halo-b), var(--halo-a)); animation: aa-halo-spin 5s linear infinite; }
-.aa-halo::after { content: ""; position: absolute; inset: -6px; z-index: -1; border-radius: 9999px; background: radial-gradient(closest-side, color-mix(in srgb, var(--halo-a) 70%, transparent), color-mix(in srgb, var(--halo-b) 35%, transparent) 70%, transparent); filter: blur(3px); animation: aa-halo-breathe 2.8s ease-in-out infinite; }
+.aa-halo::before { content: ""; position: absolute; inset: 0; z-index: 0; border-radius: 9999px; background: conic-gradient(from 210deg, var(--halo-a), var(--halo-b), var(--halo-c), var(--halo-a)); }
+.aa-halo::after { content: ""; position: absolute; inset: -6px; z-index: -1; border-radius: 9999px; background: radial-gradient(closest-side, color-mix(in srgb, var(--halo-a) 70%, transparent), color-mix(in srgb, var(--halo-b) 35%, transparent) 70%, transparent); filter: blur(3px); opacity: 0.7; }
 .aa-halo-sm::after { inset: -4px; }
 .aa-halo > * { position: relative; z-index: 1; }
 @keyframes aa-halo-spin { to { transform: rotate(360deg); } }
 @keyframes aa-halo-breathe { 0%, 100% { opacity: 0.45; transform: scale(0.94); } 50% { opacity: 0.95; transform: scale(1.06); } }
 @media (prefers-reduced-motion: reduce) { .aa-halo::before, .aa-halo::after { animation: none; } }
 /* sul profilo la luce dietro l'arciere prende il colore del suo livello e respira */
-.aa-stage-glow-lv { background: radial-gradient(42% 48% at 50% 46%, color-mix(in srgb, var(--glow) 55%, transparent), color-mix(in srgb, var(--glow) 18%, transparent) 55%, transparent 75%); mix-blend-mode: screen; opacity: 0.55; animation: aa-halo-breathe 3.4s ease-in-out infinite; }
+.aa-stage-glow-lv { background: radial-gradient(42% 48% at 50% 46%, color-mix(in srgb, var(--glow) 55%, transparent), color-mix(in srgb, var(--glow) 18%, transparent) 55%, transparent 75%); mix-blend-mode: screen; opacity: 0.6; }
 @media (prefers-reduced-motion: reduce) { .aa-stage-glow-lv { animation: none; } }
 /* nicchia dell'arciere nell'elenco: lo stesso alone del livello, a forma di nicchia */
 /* il respiro dell'alone: l'ombra luminosa è fissa e cambia solo la sua trasparenza (prima si ridisegnava l'ombra
    di ogni scheda a ogni fotogramma e l'elenco degli arcieri andava a scatti) */
 .aa-niche-halo { overflow: hidden; isolation: isolate; }
-.aa-niche-glow { box-shadow: 0 0 18px 0 color-mix(in srgb, var(--halo-a) 80%, transparent); opacity: 0.45; animation: aa-niche-glow 2.8s ease-in-out infinite; will-change: opacity; }
+.aa-niche-glow { box-shadow: 0 0 14px 0 color-mix(in srgb, var(--halo-a) 80%, transparent); opacity: 0.55; }
+/* cornice della nicchia nell'elenco: ferma, con i tre colori del livello */
+.aa-niche-ring { background: conic-gradient(from 210deg, var(--halo-a), var(--halo-b), var(--halo-c), var(--halo-a)); }
 @keyframes aa-niche-glow { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
 /* sfondi in miniatura (nicchie degli elenchi, scelta dell'ambientazione): foglie, bandiere e nuvole restano ferme
    dove sono. Dentro un disegno SVG ogni movimento ridipinge tutto il disegno a ogni fotogramma, e lì non si distingue */
 .aa-still *, .aa-still *::before, .aa-still *::after { animation-play-state: paused !important; }
 /* fuori dallo schermo la scheda non si disegna; il margine in più contiene alone e ombra (il contenimento li taglierebbe) */
-.aa-archer-tile { content-visibility: auto; contain-intrinsic-size: auto 72px; }
+.aa-archer-tile { content-visibility: auto; contain-intrinsic-size: auto 88px; }
 .aa-archer-row { content-visibility: auto; contain-intrinsic-size: auto 102px; padding-inline: 1rem; padding-bottom: 1.25rem; margin: 0 -1rem -1.25rem; }
 .aa-niche-halo::before { content: ""; position: absolute; left: 50%; top: 50%; width: 200%; aspect-ratio: 1; translate: -50% -50%; will-change: transform; background: conic-gradient(from 0deg, var(--halo-a), var(--halo-b), var(--halo-c), var(--halo-a), var(--halo-b), var(--halo-a)); animation: aa-halo-spin 5s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .aa-niche-halo, .aa-niche-halo::before, .aa-niche-glow { animation: none; } }
