@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { authClient } from "@/lib/auth/client";
+import { authErrorText } from "@/lib/arcieri/auth-text";
 
 /**
  * Passaggio per l'app Android: si apre nel browser del telefono, fa l'accesso con Google
@@ -27,7 +28,7 @@ function Page() {
       if (!session?.data?.user) {
         setNote("Apro Google…");
         const res = await authClient.signIn.social({ provider: "google", callbackURL: "/accesso-google", errorCallbackURL: "/accesso-google" });
-        if (res?.error) setNote(res.error.message || "Accesso con Google non riuscito.");
+        if (res?.error) setNote(authErrorText(res.error, "Accesso con Google non riuscito."));
         return;
       }
       const res = await fetch("/api/auth/one-time-token/generate", { credentials: "include" });

@@ -32,6 +32,11 @@ export type CurrentUserState = {
   user: AppUser | null;
   /** True while the session is still resolving — don't treat `user: null` as signed out yet. */
   isPending: boolean;
+  /**
+   * The session check itself failed (server or database down, no network): `user` is `null` but the visitor
+   * is NOT known to be signed out — keep their data and don't send them to sign-in.
+   */
+  failed?: boolean;
 };
 
 const DEV_STATE: CurrentUserState = { user: DEV_USER, isPending: false };
@@ -64,7 +69,10 @@ export function useCurrentUserState(): CurrentUserState {
 }
 
 function useSessionUserState(): CurrentUserState {
-  const { data, isPending } = authClient.useSession();
+  const { data, isPending, error } = authClient.useSession();
+  // signed out = the server answered "no session"; an error (5xx, network) only means we don't know
+  const status = (error as { status?: number } | null)?.status ?? 0;
+  const failed = Boolean(error) && status !== 401 && status !== 403;
   const id = data?.user.id;
   const displayName = data?.user.name ?? null;
   const primaryEmail = data?.user.email ?? null;
@@ -73,7 +81,7 @@ function useSessionUserState(): CurrentUserState {
     () => (id ? { id, displayName, primaryEmail, profileImageUrl, isDevFallback: false } : null),
     [id, displayName, primaryEmail, profileImageUrl],
   );
-  return useMemo(() => ({ user, isPending }), [user, isPending]);
+  return useMemo(() => ({ user, isPending, failed: !user && failed }), [user, isPending, failed]);
 }
 
 /**

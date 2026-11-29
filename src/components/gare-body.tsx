@@ -102,8 +102,8 @@ export function GareBody({ embedded = false, league }: { embedded?: boolean; /**
   const { data, error, loading } = useLoad(`gare-${nonce}-${league?.data?.updatedAt ?? ""}`, () => listCompetitions());
   // cartellini rimasti sul telefono (server fermo quando si sono salvati): partono da soli all'apertura
   useEffect(() => {
-    if (!pendingCards()) return;
-    void flushPendingCards().then((r) => {
+    if (!pendingCards(me.userId ?? undefined)) return;
+    void flushPendingCards(me.userId ?? undefined).then((r) => {
       if (r.sent) setNonce((n) => n + 1);
     });
   }, []);

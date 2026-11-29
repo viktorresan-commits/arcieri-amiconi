@@ -60,7 +60,7 @@ function numberTemplates() {
  * (riaprendo il cartellino o la pagina Gare, o con «Invia ora»). Uno per gara e arciere: l'ultimo vince.
  */
 const PENDING_KEY = "aa-cartellini-in-attesa";
-type Pending = { id: string; label: string; entry: Record<string, unknown> | null; card: Record<string, unknown> };
+type Pending = { id: string; /** di chi è (sul telefono possono entrare più persone) */ uid?: string; label: string; entry: Record<string, unknown> | null; card: Record<string, unknown> };
 function readPending(): Pending[] {
   try {
     const v = JSON.parse(localStorage.getItem(PENDING_KEY) ?? "[]");
@@ -77,16 +77,16 @@ function writePending(list: Pending[]) {
     /* niente */
   }
 }
-export function pendingCards() {
-  return readPending().length;
+export function pendingCards(uid?: string) {
+  return readPending().filter((p) => !uid || !p.uid || p.uid === uid).length;
 }
 let flushing: Promise<{ sent: number; left: number }> | null = null;
-/** manda i cartellini rimasti sul telefono; si ferma al primo che non passa */
-export function flushPendingCards() {
+/** manda i cartellini rimasti sul telefono (solo quelli di chi è entrato); si ferma al primo che non passa */
+export function flushPendingCards(uid?: string) {
   flushing ??= (async () => {
     let list = readPending();
     let sent = 0;
-    for (const p of [...list]) {
+    for (const p of list.filter((x) => !uid || !x.uid || x.uid === uid)) {
       try {
         if (p.entry) await saveEntry({ data: p.entry as never });
         await saveScorecard({ data: p.card as never });
@@ -98,7 +98,7 @@ export function flushPendingCards() {
       }
     }
     if (sent) refreshActivity();
-    return { sent, left: list.length };
+    return { sent, left: list.filter((x) => !uid || !x.uid || x.uid === uid).length };
   })().finally(() => {
     flushing = null;
   });
@@ -136,19 +136,20 @@ export function ScorecardImport({ onClose, onSaved, compId }: { onClose: () => v
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const { me } = useMember();
   const [waiting, setWaiting] = useState(0);
   const [sending, setSending] = useState(false);
   const sendNow = async () => {
     setSending(true);
-    const r = await flushPendingCards();
+    const r = await flushPendingCards(me.userId ?? undefined);
     setWaiting(r.left);
     setSending(false);
     if (r.sent) onSaved?.();
   };
   // cartellini rimasti sul telefono: si provano a mandare appena si apre
   useEffect(() => {
-    setWaiting(pendingCards());
-    if (pendingCards()) void sendNow();
+    setWaiting(pendingCards(me.userId ?? undefined));
+    if (pendingCards(me.userId ?? undefined)) void sendNow();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -263,7 +264,7 @@ export function ScorecardImport({ onClose, onSaved, compId }: { onClose: () => v
           onRealign={() => setRead(null)}
           onNext={nextColumn}
           onSaved={onSaved}
-          onQueued={() => setWaiting(pendingCards())}
+          onQueued={() => setWaiting(pendingCards(me.userId ?? undefined))}
           compId={compId}
         />
       ) : null}
@@ -492,7 +493,7 @@ function Review({ read, vals, touched, onSet, onFit, onRealign, onNext, onSaved,
       if (card && transient(e)) {
         // il server non risponde: il cartellino resta sul telefono e parte appena si può
         const id = `${comp.id}|${nameKey(String(card.name))}|${who === "io" ? 1 : 0}`;
-        writePending([...readPending().filter((p) => p.id !== id), { id, label: `${titleName(String(card.name))} · ${comp.organizer || comp.name}`, entry, card }]);
+        writePending([...readPending().filter((p) => p.id !== id), { id, uid: me.userId ?? undefined, label: `${titleName(String(card.name))} · ${comp.organizer || comp.name}`, entry, card }]);
         onQueued?.();
         setDone(`${messageOf(e)} Il cartellino è salvato sul telefono: lo invio io appena il server torna.`);
       } else setErr(messageOf(e));

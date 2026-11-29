@@ -3,6 +3,8 @@ import { AppIcon, Glyph, type IconName } from "./icons";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { RedirectToSignIn } from "@/lib/auth/gates";
+import { authClient } from "@/lib/auth/client";
+import { SERVER_DOWN } from "@/lib/arcieri/auth-text";
 import { getMe } from "@/lib/arcieri/members.api";
 import type { PublicMember } from "@/lib/arcieri/access";
 import { memberLabel, initials } from "@/lib/arcieri/labels";
@@ -87,7 +89,7 @@ function ActingBanner({ name, memberId, onStop }: { name: string; memberId: numb
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { user, isPending } = useCurrentUserState();
+  const { user, isPending, failed } = useCurrentUserState();
   const [me, setMe] = useState<PublicMember | null>(null);
   const [error, setError] = useState("");
   const [nonce, setNonce] = useState(0);
@@ -290,6 +292,8 @@ export function Shell({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => {
     if (isPending) return;
+    // il server non ha risposto (database fermo, rete): non sei uscito, il profilo e i dati sul telefono restano
+    if (!user && failed) return;
     if (!user) {
       // uscito davvero: niente profilo né dati di qualcun altro sul telefono
       forgetLoadCache();
@@ -306,7 +310,20 @@ export function Shell({ children }: { children: ReactNode }) {
       setMe(null);
     }
     setLoadOwner(user.id);
-  }, [isPending, user?.id]);
+  }, [isPending, user?.id, failed]);
+  // server fermo: si riprova ogni tanto; appena risponde con la sessione, si riparte normalmente
+  useEffect(() => {
+    if (!failed || user) return;
+    const t = window.setInterval(() => {
+      void authClient
+        .getSession()
+        .then((r) => {
+          if (r?.data?.user) window.location.reload();
+        })
+        .catch(() => undefined);
+    }, 45_000);
+    return () => window.clearInterval(t);
+  }, [failed, user]);
   useEffect(() => {
     if (!user) return;
     let cancel = false;
@@ -354,7 +371,19 @@ export function Shell({ children }: { children: ReactNode }) {
 
   // con il profilo ricordato l'app parte subito, mentre la sessione si conferma
   if ((isPending && !me) || (user && !me && !error)) return <Loading />;
-  if ((!isPending && !user) || error === "Unauthorized") return <RedirectToSignIn />;
+  // server fermo e nessun profilo sul telefono: lo si dice, senza mandare all'accesso (che ora non funzionerebbe)
+  if (!isPending && !user && failed && !me) {
+    return (
+      <main className="grid min-h-dvh place-items-center px-6 text-center">
+        <div className="grid max-w-sm gap-4">
+          <p className="font-display text-2xl">Arcieri Amiconi</p>
+          <p className="text-sm text-muted">{SERVER_DOWN}</p>
+          <button type="button" className="aa-chip justify-self-center px-4 py-2" onClick={() => window.location.reload()}>Riprova</button>
+        </div>
+      </main>
+    );
+  }
+  if ((!isPending && !user && !failed) || error === "Unauthorized") return <RedirectToSignIn />;
   if (!me) return <main className="p-6 text-sm text-danger">{error || "Profilo non disponibile."}</main>;
 
   const label = memberLabel(me, [me]);
@@ -485,7 +514,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </button>
           ) : null}
           {me.acting ? <ActingBanner name={me.acting.name} memberId={me.acting.memberId} onStop={() => setNonce((n) => n + 1)} /> : null}
-          {offline ? <p className="bg-accent px-4 py-2 text-sm text-accent-fg">Sei offline. Il tiro resta sul telefono e si sincronizza al ritorno della rete.</p> : null}
+          {offline ? <p className="bg-accent px-4 py-2 text-sm text-accent-fg">Sei offline. Il tiro resta sul telefono e si sincronizza al ritorno della rete.</p> : !user && failed ? <p className="bg-accent px-4 py-2 text-sm text-accent-fg">Il server dei dati non risponde: vedi quello che è salvato sul telefono. Non sei uscito e i tuoi dati non sono persi.</p> : null}
           <main key={path} className="aa-page mx-auto w-full min-w-0 max-w-3xl overflow-x-clip px-4 py-6 pb-[calc(9rem+env(safe-area-inset-bottom))] md:pb-12">
             {children}
             <NextCard path={path} />

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { SERVER_DOWN, authErrorText } from "@/lib/arcieri/auth-text";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { authClient, authEnabled, signIn } from "@/lib/auth/client";
 import { useOauthProviders } from "@/lib/auth/use-oauth-providers";
@@ -32,7 +33,7 @@ export const Route = createFileRoute("/login")({
 
 function Login() {
   const { utente, modo, error: oauthError } = Route.useSearch();
-  const { user, isPending } = useCurrentUserState();
+  const { user, isPending, failed } = useCurrentUserState();
   const [mode, setMode] = useState<"in" | "up">(modo);
   const [name, setName] = useState("");
   const providers = useOauthProviders();
@@ -49,7 +50,7 @@ function Login() {
       return;
     }
     const res = await authClient.signIn.social({ provider: "google", callbackURL: "/", errorCallbackURL: "/login" });
-    if (res?.error) setError(res.error.message || "Accesso con Google non riuscito");
+    if (res?.error) setError(authErrorText(res.error, "Accesso con Google non riuscito"));
   }
   const [email, setEmail] = useState(utente);
   const [password, setPassword] = useState("");
@@ -69,12 +70,12 @@ function Login() {
       if (mode === "up") {
         const emailValue = accountEmail(email);
         const res = await authClient.signUp.email({ email: emailValue, password, name: name.trim() || email.trim() });
-        if (res.error) throw new Error(res.error.message || "Registrazione non riuscita");
+        if (res.error) throw new Error(authErrorText(res.error, "Registrazione non riuscita"));
         rememberAccount({ email: emailValue, name: name.trim() || email.trim() });
       } else {
         const emailValue = accountEmail(email);
         const res = await authClient.signIn.email({ email: emailValue, password });
-        if (res.error) throw new Error(res.error.message || "Accesso non riuscito");
+        if (res.error) throw new Error(authErrorText(res.error, "Accesso non riuscito"));
         rememberAccount({ email: emailValue, name: email.trim() });
       }
       window.location.assign("/");
@@ -116,7 +117,7 @@ function Login() {
           </Field>
           <p className="text-xs text-muted">Utente e password bastano, anche dall'app installata. Appena entri sei in squadra e nelle statistiche. Se hai già un'email, puoi usarla al posto del nome.</p>
           {mode === "up" ? <p className="text-xs text-muted">Creando l'account accetti l'<a href="/privacy" className="font-semibold underline">informativa sulla privacy</a>. Sotto i 14 anni serve un genitore.</p> : null}
-          {error ? <ErrorNote text={error} /> : null}
+          {error ? <ErrorNote text={error} /> : failed ? <ErrorNote text={SERVER_DOWN} /> : null}
           <Button disabled={busy || !authEnabled}>{busy ? "Attendi" : mode === "up" ? "Crea account" : "Entra"}</Button>
           {authEnabled ? (
             <div className="grid gap-2">
