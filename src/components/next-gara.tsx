@@ -29,7 +29,8 @@ function whenText(n: number) {
  * dei nostri; prima quella con l'elenco delle piazzole già uscito, se è la più vicina, poi quella in cui va qualcuno.
  */
 export function pickNextGara(comps: Comps, today: string): Comp | null {
-  const next = comps.filter((c) => c.startsOn >= today).sort((a, b) => a.startsOn.localeCompare(b.startsOn) || a.id - b.id);
+  // la gara di oggi resta «la prossima» finché il risultato non è uscito
+  const next = comps.filter((c) => c.startsOn > today || (c.startsOn === today && !c.fitast?.read)).sort((a, b) => a.startsOn.localeCompare(b.startsOn) || a.id - b.id);
   const ours = (c: Comp) => Boolean(c.ourPz?.length) || c.roster.some((r) => r.attended) || c.attended === true || Boolean(c.fitast);
   return next.find(ours) ?? next[0] ?? null;
 }

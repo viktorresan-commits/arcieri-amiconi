@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { asBool, asIso, asNum, asNumOrNull, canScore, clip, db, ensureMember, PRIZES, staffLevel, type MemberRow } from "./access";
 import { syncBadges } from "./badges";
+import { realCompetitionId } from "./portal-gara";
 import { companyPeers, myMembership } from "./compagnie.api";
 import { teamResultsOf } from "./palmares.api";
 import { challengeScores, gameScores, garaScores, metricInfo, ruleKind, rulesFair, teamMeans, type Metric, type Rule } from "./challenge";
@@ -956,6 +957,8 @@ export const saveEntry = createServerFn({ method: "POST" })
     }
     if (data.rank != null && !data.category) throw new Error("Per il posto scegli Madonne, Messeri, Pueri o Juniores.");
     if (score == null && laneCount == null && spot == null && data.championshipPoints == null) throw new Error("Metti almeno un numero: piazzole, punti, spot o punti campionato.");
+    // una gara solo del portale diventa qui una gara dell'app
+    data.competitionId = await realCompetitionId(sql, data.competitionId, context.userId);
     await sql`
       insert into competition_entries (competition_id, user_id, score, rank, category, notes, lane_count, spot, championship_points, target_kind, sagoma_max)
       values (${data.competitionId}, ${owner.userId}, ${score}, ${data.rank}, ${data.category}, ${data.notes}, ${laneCount}, ${spot}, ${data.championshipPoints}, ${data.targetKind}, ${data.sagomaMax})
@@ -995,6 +998,7 @@ export const setPresence = createServerFn({ method: "POST" })
     const sql = await db();
     const me = await ensureMember(sql, context.userId);
     if (!canScore(me.role)) throw new Error("Profilo in sola lettura.");
+    data.competitionId = await realCompetitionId(sql, data.competitionId, context.userId);
     if (!data.attended) {
       const rows = await sql<{ id: number }>`
         select id from competition_entries

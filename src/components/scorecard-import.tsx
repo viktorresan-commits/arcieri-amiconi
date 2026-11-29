@@ -306,7 +306,7 @@ function Review({ read, vals, touched, onSet, onFit, onRealign, onNext, onSaved,
   // gara e arciere
   const comps = useLoad("cartellino-gare", () => listCompetitions());
   const today = romeDayKey(new Date().toISOString());
-  const list = ((comps.data?.competitions ?? []) as Comp[]).filter((c) => c.id > 0 && c.startsOn <= today).sort((a, b) => b.startsOn.localeCompare(a.startsOn));
+  const list = ((comps.data?.competitions ?? []) as Comp[]).filter((c) => c.id !== 0 && c.startsOn <= today).sort((a, b) => b.startsOn.localeCompare(a.startsOn));
   const [compId, setCompId] = useState(initialComp);
   const comp = list.find((c) => c.id === compId) ?? list[0] ?? null;
   const garaId = comp?.fitast?.garaId ?? "";

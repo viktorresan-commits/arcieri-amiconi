@@ -101,7 +101,9 @@ export function GareBody({ embedded = false, league }: { embedded?: boolean; /**
   // quando le classifiche del portale si aggiornano, le gare si rileggono (posti e punti nuovi)
   const { data, error, loading } = useLoad(`gare-${nonce}-${league?.data?.updatedAt ?? ""}`, () => listCompetitions());
   const comps = (data?.competitions ?? []) as Comp[];
-  const pool = comps.filter((comp) => (tab === "past" ? comp.startsOn < today : comp.startsOn >= today));
+  // una gara è «fatta» dal giorno dopo, o già il giorno stesso se il risultato è uscito (punteggi o classifica)
+  const isDone = (comp: Comp) => comp.startsOn < today || (comp.startsOn === today && (Boolean(comp.fitast?.read) || comp.entries.some((entry) => hasResult(entry))));
+  const pool = comps.filter((comp) => (tab === "past" ? isDone(comp) : !isDone(comp)));
   const tookPart = (comp: Comp) => comp.attended === true || comp.entries.some((entry) => entry.userId === me.userId && hasResult(entry));
   // gare in arrivo a cui hai detto «Non ci vado»: non stanno più fra le altre, si rivedono a parte (e si può cambiare idea)
   const [showNo, setShowNo] = useState(false);
@@ -155,7 +157,7 @@ export function GareBody({ embedded = false, league }: { embedded?: boolean; /**
     if (!id || !comps.length) return;
     const comp = comps.find((item) => item.id === id);
     if (!comp) return;
-    setTab(comp.startsOn >= today ? "next" : "past");
+    setTab(isDone(comp) ? "past" : "next");
     const mine = comp.attended === true || comp.entries.some((entry) => entry.userId === me.userId && hasResult(entry));
     setScope(mine ? "mine" : "rest");
     setShowNo(comp.startsOn >= today && comp.attended === false);
@@ -253,7 +255,8 @@ export function GareBody({ embedded = false, league }: { embedded?: boolean; /**
           const comp = picked;
           const mine = comp.entries.find((entry) => entry.userId === me.userId) ?? null;
           const ownScore = mine ? hasResult(mine) && mine.portal !== "solo" : false;
-          const ask = scope === "mine" && comp.attended !== false && !comp.virtual;
+          // anche le gare solo del portale: alla prima cosa salvata il server le fa diventare gare dell'app
+          const ask = scope === "mine" && comp.attended !== false;
           const scored = comp.entries.filter((entry) => hasResult(entry)).sort((a, b) => Number(b.userId === me.userId) - Number(a.userId === me.userId) || (b.championshipPoints ?? -1) - (a.championshipPoints ?? -1) || (b.score ?? -1) - (a.score ?? -1));
           const fromPortal = scored.some((entry) => entry.portal);
           const f = comp.fitast ?? null;
@@ -261,6 +264,8 @@ export function GareBody({ embedded = false, league }: { embedded?: boolean; /**
           const others = (comp.roster ?? []).filter((person) => !scored.some((entry) => entry.userId === person.userId));
           const fold = (key: string, byDefault: boolean) => ({ open: folds[`${comp.id}:${key}`] ?? byDefault, onToggle: () => setFolds((cur) => ({ ...cur, [`${comp.id}:${key}`]: !(cur[`${comp.id}:${key}`] ?? byDefault) })) });
           const past = tab === "past";
+          // dal giorno della gara si possono segnare le piazzole, anche prima che esca il risultato
+          const played = past || comp.startsOn <= today;
           const mates = comp.group?.mates ?? [];
           const lanesSet = mine?.piazzole.length ?? 0;
           return (
@@ -301,27 +306,27 @@ export function GareBody({ embedded = false, league }: { embedded?: boolean; /**
               ) : (
                 <Roster tab={tab} people={comp.roster ?? []} />
               )}
-              {/* in arrivo: chi della compagnia parte da quale piazzola (elenco delle piazzole del portale) */}
-              {!past && comp.ourPz?.length ? (
-                <Fold icon="target" title="Piazzole della compagnia" sub={`${comp.ourPz.length} dei nostri · dal portale FITAST`} {...fold("ourpz", true)}>
+              {/* chi della compagnia parte (o è partito) da quale piazzola (elenco delle piazzole del portale) */}
+              {comp.ourPz?.length ? (
+                <Fold icon="target" title="Piazzole della compagnia" sub={`${comp.ourPz.length} dei nostri · ${played ? "da dove sono partiti" : "dal portale FITAST"}`} {...fold("ourpz", !past)}>
                   <CompanyLanes rows={comp.ourPz} meId={me.userId ?? ""} looks={looks} />
                 </Fold>
               ) : null}
               {/* le tue piazzole: con chi eri, i punti piazzola per piazzola, il cartellino in foto */}
-              {(past && ask) || mates.length ? (
+              {(played && ask) || mates.length ? (
                 <Fold
                   icon="target"
-                  title={past ? "Le tue piazzole" : "La tua piazzola"}
-                  sub={[comp.group?.piazzola ? `piazzola ${comp.group.piazzola}` : "", mates.length ? `${mates.length} ${past ? "con te" : "con cui tirerai"}` : "", past && lanesSet ? `${lanesSet} segnate` : ""].filter(Boolean).join(" · ") || "con chi eri, punti e cartellino"}
+                  title={played ? "Le tue piazzole" : "La tua piazzola"}
+                  sub={[comp.group?.piazzola ? `piazzola ${comp.group.piazzola}` : "", mates.length ? `${mates.length} ${played ? "con te" : "con cui tirerai"}` : "", played && lanesSet ? `${lanesSet} segnate` : ""].filter(Boolean).join(" · ") || "con chi eri, punti e cartellino"}
                   {...fold("piazzole", true)}
                 >
-                  <Fold icon="team" title={past ? "Con te in piazzola" : "Tirerai con"} sub={mates.length ? mates.map((m) => m.name.split(" ")[0]).slice(0, 4).join(", ") + (mates.length > 4 ? "…" : "") : "dagli iscritti o dal cartellino"} inner {...fold("mates", true)}>
+                  <Fold icon="team" title={played ? "Con te in piazzola" : "Tirerai con"} sub={mates.length ? mates.map((m) => m.name.split(" ")[0]).slice(0, 4).join(", ") + (mates.length > 4 ? "…" : "") : "dagli iscritti o dal cartellino"} inner {...fold("mates", true)}>
                     {mates.length ? (
-                      <PiazzolaMates group={comp.group as { piazzola: number; mates: Mate[] }} past={past} compId={comp.id} onChanged={() => setNonce((n) => n + 1)} />
+                      <PiazzolaMates group={comp.group as { piazzola: number; mates: Mate[] }} past={played} compId={comp.id} onChanged={() => setNonce((n) => n + 1)} />
                     ) : (
                       <p className="text-xs text-muted">{pzWhy(comp)}</p>
                     )}
-                    {past && ask && me.role !== "viewer" ? (
+                    {played && ask && me.role !== "viewer" ? (
                       mates.length && !folds[`${comp.id}:pick`] ? (
                         <button type="button" className="aa-chip mt-2 justify-self-start" onClick={() => setFolds((cur) => ({ ...cur, [`${comp.id}:pick`]: true }))}>
                           <Glyph name="plus" size={13} /> Aggiungi un compagno
@@ -333,12 +338,12 @@ export function GareBody({ embedded = false, league }: { embedded?: boolean; /**
                       )
                     ) : null}
                   </Fold>
-                  {past && ask ? (
+                  {played && ask ? (
                     <Fold icon="scorecard" title={ownScore ? "Punti piazzola per piazzola" : mine?.portal === "solo" ? "Aggiungi le piazzole" : "Metti il punteggio"} sub={lanesSet ? `${lanesSet} piazzole · tocca per modificare` : "a mano, freccia per freccia"} inner {...fold("lanes", false)}>
                       <LaneEditor compId={comp.id} mine={mine && mine.id > 0 ? mine : null} onSaved={() => setNonce((n) => n + 1)} onDone={() => { fold("lanes", false).onToggle(); setFocus(`${comp.id}:${me.userId}`); reload(); }} />
                     </Fold>
                   ) : null}
-                  {past && !comp.virtual && me.role !== "viewer" ? (
+                  {played && me.role !== "viewer" ? (
                     <Fold icon="camera" title="Cartellino dalla foto" sub="le tue piazzole e quelle dei compagni di piazzola" inner {...fold("foto", false)}>
                       <ScorecardImport compId={comp.id} onClose={() => fold("foto", false).onToggle()} onSaved={() => setNonce((n) => n + 1)} />
                     </Fold>
@@ -434,7 +439,7 @@ export function GareBody({ embedded = false, league }: { embedded?: boolean; /**
             onEditLanes={(id) => {
               // dal punteggio salvato alle piazzole: la gara tra le mie, con l'editor aperto
               const comp = comps.find((c) => c.id === id);
-              if (comp) setTab(comp.startsOn < today ? "past" : "next");
+              if (comp) setTab(isDone(comp) ? "past" : "next");
               setScope("mine");
               setPickId(id);
               setFolds((cur) => ({ ...cur, [`${id}:piazzole`]: true, [`${id}:lanes`]: true }));

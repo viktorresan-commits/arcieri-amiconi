@@ -9,6 +9,7 @@ import { nameKey } from "./fitast-rank";
 import { peopleOf, pzTablesFor, type GaraTable } from "./fitast-ours";
 import { titleName } from "./fitast-league";
 import type { Sql } from "@/lib/db";
+import { portalGaraOf, realCompetitionId } from "./portal-gara";
 
 export type CardLane = { p: number; arrows: number[] };
 
@@ -31,7 +32,8 @@ export const saveScorecard = createServerFn({ method: "POST" })
     const sql = await db();
     const me = await ensureMember(sql, context.userId);
     if (!canScore(me.role)) throw new Error("Profilo in sola lettura.");
-    if (!(data.competitionId > 0)) throw new Error("Scegli la gara.");
+    // una gara solo del portale diventa qui una gara dell'app
+    data.competitionId = await realCompetitionId(sql, data.competitionId, context.userId);
     const total = data.lanes.reduce((s, l) => s + l.arrows.reduce((a, b) => a + b, 0), 0);
     const spots = data.lanes.reduce((s, l) => s + l.arrows.filter((v) => v === 8 || v === 10 || v === 11).length, 0);
     const key = nameKey(data.name);
@@ -49,7 +51,11 @@ export const saveScorecard = createServerFn({ method: "POST" })
  * `names`: fra più gare dello stesso giorno, quella in cui c'è almeno uno di questi nomi.
  */
 async function portalLanesOf(sql: Sql, competitionId: number, names: string[] = []) {
-  const comp = (await sql<{ notes: string; starts_on: string }>`select notes, starts_on::text as starts_on from competitions where id = ${competitionId} limit 1`)[0];
+  // anche per una gara solo del portale (numero negativo), senza crearla
+  const pg = await portalGaraOf(sql, competitionId);
+  const comp = pg
+    ? { notes: `fitast:${pg.garaId}`, starts_on: pg.day }
+    : (await sql<{ notes: string; starts_on: string }>`select notes, starts_on::text as starts_on from competitions where id = ${competitionId} limit 1`)[0];
   if (!comp) return [];
   const garaId = /^fitast:(\d+)/.exec(comp.notes ?? "")?.[1] ?? "";
   const tables = await sql<GaraTable>`
@@ -70,7 +76,7 @@ export const garaPiazzole = createServerFn({ method: "GET" })
   .handler(async ({ context, data }) => {
     const sql = await db();
     await ensureMember(sql, context.userId);
-    if (!(data.competitionId > 0)) return { lanes: [] };
+    if (!data.competitionId) return { lanes: [] };
     return { lanes: await portalLanesOf(sql, data.competitionId) };
   });
 
@@ -92,7 +98,7 @@ export const savePiazzolaMates = createServerFn({ method: "POST" })
     const sql = await db();
     const me = await ensureMember(sql, context.userId);
     if (!canScore(me.role)) throw new Error("Profilo in sola lettura.");
-    if (!(data.competitionId > 0)) throw new Error("Scegli la gara.");
+    data.competitionId = await realCompetitionId(sql, data.competitionId, context.userId);
     // la piazzola del compagno dal portale vale più di quella scritta: ci si mette nel suo gruppo
     const lanes = await portalLanesOf(sql, data.competitionId, data.names);
     // stesso nome, oppure un nome scritto a mano che contiene nome e cognome dell'elenco («Mauro Maramonti istruttore»)
