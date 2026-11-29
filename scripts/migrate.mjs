@@ -88,6 +88,13 @@ async function main() {
 }
 
 main().catch((err) => {
+  // database fermo per quota esaurita (Neon, codice 53000): nessuna migrazione è partita. Il sito si pubblica
+  // lo stesso (senza database non funzionerebbe comunque, e così le correzioni dell'app arrivano); le
+  // migrazioni si applicano alla prossima pubblicazione con il database di nuovo attivo.
+  if (err?.code === "53000") {
+    console.warn("[migrate] SALTATE: il database ha superato la quota del piano (" + (err?.message || "53000") + ").");
+    process.exit(0);
+  }
   console.error("[migrate] failed:", err?.message || err);
   // pg errors carry the context needed to debug a bad SQL file.
   for (const key of ["code", "detail", "hint", "position", "where"]) {
