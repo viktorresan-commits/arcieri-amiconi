@@ -5,10 +5,11 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { asNum, db, ensureMember, type MemberRow } from "./access";
+import type { Sql } from "@/lib/db";
+import { asNum, clip, db, ensureMember, type MemberRow } from "./access";
 import { myMembership } from "./compagnie.api";
 import { cleanCompanyNames } from "./fitast-league";
-import { matchPerson, peopleOf, resultOf, type GaraTable, type Person, type Who } from "./fitast-ours";
+import { matchPerson, oursInGara, peopleOf, resultOf, type GaraTable, type Person, type Who } from "./fitast-ours";
 import { withRealCrest } from "./stemmi-veri";
 
 export type GeneralEntry = { category: string; place: number | null; size: number; score: number | null; camp: number | null };
@@ -26,6 +27,33 @@ export type GeneralOur = {
   /** tutte le classifiche (categoria intera e per tipologia) in cui compare */
   entries: GeneralEntry[];
 };
+
+/** i profili dell'app come li cerca il portale, e chi è nella compagnia di userId */
+async function whoAndMates(sql: Sql, userId: string, myCo: number) {
+  const members = await sql<MemberRow & { fitast_name?: string; fitast_team?: string }>`select * from members where user_id is not null`;
+  const homes = await sql<{ user_id: string; company_id: number; name: string; fitast_name: string | null }>`
+    select cm.user_id, cm.company_id, c.name, c.fitast_name from company_members cm join companies c on c.id = cm.company_id`.catch(() => []);
+  const homeOf = new Map(homes.map((h) => [h.user_id, h.fitast_name || h.name]));
+  const mates = new Set(homes.filter((h) => asNum(h.company_id) === myCo).map((h) => h.user_id));
+  mates.add(userId);
+  const who: Who[] = members.map((m) => ({
+    userId: m.user_id ?? "",
+    fitastName: String(m.fitast_name ?? ""),
+    fitastTeam: String(m.fitast_team ?? ""),
+    fullName: [m.given_name, m.family_name].filter(Boolean).join(" "),
+    givenName: m.given_name ?? "",
+    nickname: m.nickname ?? "",
+    team: homeOf.get(m.user_id ?? "") ?? "",
+  }));
+  return { who, mates };
+}
+
+/** la compagnia come la scrive il portale: quella scritta accanto ai nostri arcieri, la più frequente */
+function writtenTeam(rows: { team: string }[]) {
+  const count = new Map<string, number>();
+  for (const o of rows) if (o.team) count.set(o.team, (count.get(o.team) ?? 0) + 1);
+  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+}
 
 export const fitastGeneralOurs = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
@@ -49,20 +77,7 @@ export const fitastGeneralOurs = createServerFn({ method: "GET" })
     const tables = await sql<GaraTable>`
       select gara_id, gara_title, held_on::text as held_on, season, category, rows from fitast_standings
       where kind = 'generale-arcieri' and season = ${season}`.catch(() => [] as GaraTable[]);
-    const members = await sql<MemberRow & { fitast_name?: string; fitast_team?: string }>`select * from members where user_id is not null`;
-    const homes = await sql<{ user_id: string; company_id: number; name: string; fitast_name: string | null }>`
-      select cm.user_id, cm.company_id, c.name, c.fitast_name from company_members cm join companies c on c.id = cm.company_id`.catch(() => []);
-    const homeOf = new Map(homes.map((h) => [h.user_id, h.fitast_name || h.name]));
-    const mates = new Set(homes.filter((h) => asNum(h.company_id) === myCo).map((h) => h.user_id));
-    const who: Who[] = members.map((m) => ({
-      userId: m.user_id ?? "",
-      fitastName: String(m.fitast_name ?? ""),
-      fitastTeam: String(m.fitast_team ?? ""),
-      fullName: [m.given_name, m.family_name].filter(Boolean).join(" "),
-      givenName: m.given_name ?? "",
-      nickname: m.nickname ?? "",
-      team: homeOf.get(m.user_id ?? "") ?? "",
-    }));
+    const { who, mates } = await whoAndMates(sql, context.userId, myCo);
     // ogni persona del portale va a un solo profilo (prima a chi ha collegato il nome), come nelle gare
     const all = peopleOf(tables);
     const taken = new Set<Person>();
@@ -71,13 +86,31 @@ export const fitastGeneralOurs = createServerFn({ method: "GET" })
       const m = matchPerson(all.filter((p) => !taken.has(p)), w);
       if (!m) continue;
       taken.add(m.p);
-      if (w.userId !== context.userId && !mates.has(w.userId)) continue;
+      if (!mates.has(w.userId)) continue;
       const r = resultOf(m.p, m.linked);
       ours.push({ userId: w.userId, me: w.userId === context.userId, name: r.name, team: r.team, category: r.category, place: r.place, size: r.size, camp: r.camp ?? r.score, entries: m.p.entries });
     }
-    // la compagnia come la scrive il portale: quella scritta accanto ai nostri arcieri, la più frequente
-    const count = new Map<string, number>();
-    for (const o of ours) if (o.team) count.set(o.team, (count.get(o.team) ?? 0) + 1);
-    const written = [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
+    const written = writtenTeam(ours);
     return { season, ours, teams: written ? [written, ...teams] : teams, companies };
+  });
+
+/** in una gara del campionato: io e gli arcieri della mia compagnia (posto e categoria), e la compagnia scritta dal portale */
+export const fitastGaraOurs = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => ({ garaId: clip((input as { garaId?: unknown } | null)?.garaId, 10).replace(/\D/g, "") }))
+  .handler(async ({ context, data }) => {
+    const sql = await db();
+    await ensureMember(sql, context.userId);
+    const none = { me: context.userId, ours: [] as { userId: string; name: string; team: string; category: string; place: number | null }[], myTeam: "" };
+    if (!data.garaId) return none;
+    const tables = await sql<GaraTable>`
+      select gara_id, gara_title, held_on::text as held_on, season, category, rows from fitast_standings
+      where kind = 'gara-arcieri' and gara_id = ${data.garaId}`.catch(() => [] as GaraTable[]);
+    if (!tables.length) return none;
+    const myCo = (await myMembership(sql, context.userId)).companyId;
+    const { who, mates } = await whoAndMates(sql, context.userId, myCo);
+    const ours = [...oursInGara(tables, who)]
+      .filter(([id]) => mates.has(id))
+      .map(([userId, r]) => ({ userId, name: r.name, team: r.team, category: r.category, place: r.place }));
+    return { me: context.userId, ours, myTeam: writtenTeam(ours) };
   });

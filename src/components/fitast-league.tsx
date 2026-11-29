@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Glyph } from "@/components/icons";
-import { Card, ErrorNote, Loading, Segmented, cx } from "@/components/kit";
+import { Card, ErrorNote, Loading, Segmented, Select, cx } from "@/components/kit";
 import { Medal } from "@/components/palmares";
 import { CrestPodium } from "@/components/podium";
 import { Insignia } from "@/components/insignia";
@@ -13,7 +13,8 @@ import { realCrest, withRealCrest } from "@/lib/arcieri/stemmi-veri";
 import { syncStandings, type SyncProgress } from "@/lib/arcieri/fitast-sync";
 import { nameKey } from "@/lib/arcieri/fitast-rank";
 import { setFitastLink } from "@/lib/arcieri/fitast-link.api";
-import { fitastGeneralOurs } from "@/lib/arcieri/fitast-general.api";
+import { fitastGaraOurs, fitastGeneralOurs } from "@/lib/arcieri/fitast-general.api";
+import { stepsOf } from "@/lib/arcieri/fitast-ours";
 
 export type Crest = { name: string; logoUrl: string | null; color: string; fitastName?: string };
 
@@ -581,6 +582,49 @@ export function FitastLeague({ companies }: { companies: Crest[] }) {
 }
 
 const NO_CRESTS: Crest[] = [];
+
+/**
+ * Le gare del campionato una alla volta: si sceglie la gara (o si scorre con le frecce, dalla più recente) e
+ * se ne vedono tutte le classifiche, arcieri per categoria e tipo d'arco e squadre, aperte sulla propria.
+ */
+function ChampGare({ league, fallbackTeam }: { league: FitastLeagueState; fallbackTeam: string }) {
+  const { gare, crestOf, running } = league;
+  const [id, setId] = useState("");
+  const steps = useMemo(() => stepsOf(gare.map((g) => ({ gara_id: g.id, gara_title: g.title, held_on: g.day || null, season: league.data?.season ?? "", category: "", rows: [] }))), [gare, league.data?.season]);
+  const i = Math.max(0, gare.findIndex((g) => g.id === id));
+  const g = gare[i];
+  const { data: ours } = useLoad(`fitast-gara-ours-${g?.id ?? ""}`, () => (g ? fitastGaraOurs({ data: { garaId: g.id } }) : Promise.resolve(null)));
+  if (!g) return <Card><p className="text-sm text-muted">{running ? "In lettura…" : "Nessuna gara del campionato ancora letta: tocca Aggiorna."}</p></Card>;
+  const label = (x: (typeof gare)[number]) => {
+    const st = steps.get(x.id);
+    return [fmtDay(x.day), st?.n ? `${st.n}ª tappa` : "", st?.champ || titleName(x.title) || `Gara ${x.id}`].filter(Boolean).join(" · ");
+  };
+  const step = steps.get(g.id);
+  const arrow = "grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/[0.06] disabled:opacity-30";
+  return (
+    <Card className="grid gap-3">
+      <div className="flex items-center gap-2">
+        <button type="button" className={arrow} aria-label="Gara precedente" disabled={i >= gare.length - 1} onClick={() => setId(gare[i + 1].id)}>
+          <Glyph name="chevron" size={18} className="rotate-180" />
+        </button>
+        <Select value={g.id} onChange={(e) => setId(e.target.value)} aria-label="Gara del campionato" className="min-w-0 flex-1">
+          {gare.map((x) => <option key={x.id} value={x.id}>{label(x)}</option>)}
+        </Select>
+        <button type="button" className={arrow} aria-label="Gara successiva" disabled={i <= 0} onClick={() => setId(gare[i - 1].id)}>
+          <Glyph name="chevron" size={18} />
+        </button>
+      </div>
+      <div className="flex items-start gap-3">
+        <Insignia symbol="target" metal="gold" enamel="ruby" shape="shield" size={44} />
+        <div className="min-w-0 flex-1">
+          <p className="font-display text-lg leading-tight">{titleName(g.title) || `Gara ${g.id}`}</p>
+          <p className="text-xs text-muted">{[fmtDay(g.day), step?.n ? `${step.n}ª tappa${step.champ ? ` del ${step.champ}` : ""}` : `gara ${gare.length - i} di ${gare.length}`].filter(Boolean).join(" · ")}</p>
+        </div>
+      </div>
+      <GaraBoard key={g.id} garaId={g.id} ours={ours?.ours ?? []} me={ours?.me ?? ""} crestOf={crestOf} myTeam={ours?.myTeam || fallbackTeam} />
+    </Card>
+  );
+}
 /** gruppo e tipologia di una categoria, per riconoscere la stessa classifica scritta in due modi */
 const catKey = (c: string) => {
   const x = categoryGroup(c);
@@ -595,7 +639,7 @@ const catKey = (c: string) => {
 export function FitastGeneral() {
   const { data: who } = useLoad("fitast-general-ours", () => fitastGeneralOurs());
   const league = useFitastLeague(who?.companies ?? NO_CRESTS);
-  const [view, setView] = useState<"arcieri" | "compagnie">("arcieri");
+  const [view, setView] = useState<"arcieri" | "compagnie" | "gare">("arcieri");
   const [team, setTeam] = useState<string | null>(null);
   const ours = useMemo(() => who?.ours ?? [], [who]);
   const me = ours.find((o) => o.me) ?? null;
@@ -636,8 +680,10 @@ export function FitastGeneral() {
           </div>
         </Card>
       ) : null}
-      <Segmented value={view} onChange={setView} options={[{ id: "arcieri", label: "Arcieri" }, { id: "compagnie", label: "Compagnie" }]} />
-      {view === "arcieri" ? (
+      <Segmented value={view} onChange={setView} options={[{ id: "arcieri", label: "Arcieri" }, { id: "compagnie", label: "Compagnie" }, { id: "gare", label: "Gara per gara" }]} />
+      {view === "gare" ? (
+        <ChampGare league={league} fallbackTeam={myTeam} />
+      ) : view === "arcieri" ? (
         <Card className="grid gap-3">
           <div>
             <h3 className="font-display text-xl">Classifica generale arcieri</h3>
