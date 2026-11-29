@@ -2,7 +2,29 @@ import type { Sql } from "@/lib/db";
 import { BADGE_TITLES, asIso, asNum } from "./access";
 import { romeDayKey, ymdAdd } from "./time";
 import { garaLoads, sumLoads, type GaraLoad } from "./gara-volume";
-import { codesFor } from "./prize-ladders";
+import { codesFor, prizeList } from "./prize-ladders";
+
+/**
+ * Il catalogo dei premi nel database. I gradini aggiunti nel codice (i numeri alti di frecce, gare, piazzole…)
+ * non c'erano nella tabella dei premi: l'inserimento di tutti i premi nuovi di un arciere falliva intero
+ * (vincolo sul codice), così i premi non comparivano e il salvataggio di un punteggio dava errore.
+ * Una volta per avvio del server: i codici che mancano si aggiungono, quelli che ci sono restano come sono.
+ */
+let catalog: Promise<void> | null = null;
+function ensureCatalog(sql: Sql) {
+  if (!catalog) {
+    const list = prizeList();
+    catalog = sql`
+      insert into achievements (code, title, detail)
+      select c, t, d from unnest(${list.map((p) => p.code)}::text[], ${list.map((p) => p.title)}::text[], ${list.map((p) => p.hint)}::text[]) as x(c, t, d)
+      on conflict (code) do nothing`
+      .then(() => undefined)
+      .catch(() => {
+        catalog = null;
+      });
+  }
+  return catalog;
+}
 
 /**
  * I premi di un arciere, ricalcolati dai dati: allenamenti e frecce, gare (app, portale e archivio FITAST),
@@ -101,10 +123,13 @@ export async function syncBadges(sql: Sql, userId: string, loadsIn?: GaraLoad[])
   const missing = codes.filter((code) => !have.has(code));
   const fresh: string[] = [];
   if (missing.length) {
-    // tutti quelli nuovi con un solo inserimento
+    await ensureCatalog(sql);
+    // tutti quelli nuovi con un solo inserimento (solo i codici che il catalogo conosce: uno sconosciuto
+    // non deve far saltare gli altri)
     const ins = await sql<{ code: string }>`
       insert into user_achievements (user_id, code)
       select ${userId}, c from unnest(${missing}::text[]) as c
+      where exists (select 1 from achievements a where a.code = c)
       on conflict (user_id, code) do nothing
       returning code`;
     const got = new Set(ins.map((r) => r.code));

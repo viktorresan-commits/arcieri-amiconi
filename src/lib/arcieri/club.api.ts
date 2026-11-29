@@ -980,7 +980,8 @@ export const saveEntry = createServerFn({ method: "POST" })
     // il nome con cui il portale FITAST conosce l'arciere: serve per il suo posto in campionato
     if (data.fitastName) await sql`update members set fitast_name = ${data.fitastName} where user_id = ${owner.userId}`.catch(() => []);
     if (owner.by) await sql`update competition_entries set added_by = ${owner.by} where competition_id = ${data.competitionId} and user_id = ${owner.userId}`;
-    if (score != null) await syncBadges(sql, owner.userId);
+    // i premi non devono mai far fallire il salvataggio del punteggio
+    if (score != null) await syncBadges(sql, owner.userId).catch(() => []);
     await sql`
       insert into competition_presence (competition_id, user_id, attended)
       values (${data.competitionId}, ${owner.userId}, true)
@@ -1384,7 +1385,7 @@ export const listGoals = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const sql = await db();
     await ensureMember(sql, context.userId);
-    await syncBadges(sql, context.userId);
+    await syncBadges(sql, context.userId).catch(() => []);
     const goals = await sql<{
       id: number; user_id: string | null; title: string; metric: string; target: number; bow_type: string; distance_m: number | null; created_by: string;
     }>`select id, user_id, title, metric, target, bow_type, distance_m, created_by from goals where user_id is null or user_id = ${context.userId} order by id desc`;

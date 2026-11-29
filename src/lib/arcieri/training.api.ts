@@ -246,7 +246,7 @@ export const saveSession = createServerFn({ method: "POST" })
     const saved = await sql.query<{ id: number }>(textFixed, [...base, ...shotParams]);
     if (!saved[0]) throw new Error("Sessione non salvata. Se non è tua, non posso sovrascriverla.");
     if (owner.by) await sql`update sessions set added_by = ${owner.by} where id = ${asNum(saved[0].id)}`;
-    const badges = data.endedAt ? await syncBadges(sql, owner.userId) : [];
+    const badges = data.endedAt ? await syncBadges(sql, owner.userId).catch(() => []) : [];
     const tally = summarize(data.shots, data.maxArrow);
     return { id: asNum(saved[0].id), tally, badges };
   });
