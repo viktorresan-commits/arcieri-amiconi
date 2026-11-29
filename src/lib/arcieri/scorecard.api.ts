@@ -58,9 +58,14 @@ async function portalLanesOf(sql: Sql, competitionId: number, names: string[] = 
     : (await sql<{ notes: string; starts_on: string }>`select notes, starts_on::text as starts_on from competitions where id = ${competitionId} limit 1`)[0];
   if (!comp) return [];
   const garaId = /^fitast:(\d+)/.exec(comp.notes ?? "")?.[1] ?? "";
+  const raw = String(comp.starts_on ?? "").slice(0, 10);
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : null;
+  if (!garaId && !day) return [];
+  // solo gli elenchi di quella gara o di quei giorni (prima si leggevano tutti, ogni volta)
   const tables = await sql<GaraTable>`
     select gara_id, gara_title, held_on::text as held_on, season, category, rows from fitast_standings
-    where kind = 'gara-piazzole' and gara_id <> ''`.catch(() => [] as GaraTable[]);
+    where kind = 'gara-piazzole' and gara_id <> ''
+      and (gara_id = ${garaId} or (${day}::date is not null and held_on between ${day}::date - 3 and ${day}::date + 3))`.catch(() => [] as GaraTable[]);
   const keys = names.map((n) => new Set(nameKey(n).split(" ").filter(Boolean)));
   const named = (key: string) => keys.some((ws) => key.split(" ").length >= 2 && key.split(" ").every((w) => ws.has(w)));
   const list = pzTablesFor(tables, garaId, String(comp.starts_on ?? "").slice(0, 10), (l) => peopleOf(l).some((p) => named(p.key)));

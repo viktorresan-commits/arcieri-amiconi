@@ -18,7 +18,7 @@ import { KindEmblem } from "@/components/kind-emblem";
 import type { TeamResult } from "@/lib/arcieri/palmares.api";
 import { CrestMark, FitastLogo, GaraBoard, type Crest, type FitastLeagueState, type OurArcher } from "@/components/fitast-league";
 import { FitastLinkCard } from "@/components/fitast-link";
-import { ScorecardImport } from "@/components/scorecard-import";
+import { ScorecardImport, flushPendingCards, pendingCards } from "@/components/scorecard-import";
 import { PiazzolaPicker } from "@/components/piazzola-picker";
 import { removePiazzolaMate } from "@/lib/arcieri/scorecard.api";
 import { CompanyLanes } from "@/components/next-gara";
@@ -100,6 +100,13 @@ export function GareBody({ embedded = false, league }: { embedded?: boolean; /**
   const hash = useRouterState({ select: (state) => state.location.hash });
   // quando le classifiche del portale si aggiornano, le gare si rileggono (posti e punti nuovi)
   const { data, error, loading } = useLoad(`gare-${nonce}-${league?.data?.updatedAt ?? ""}`, () => listCompetitions());
+  // cartellini rimasti sul telefono (server fermo quando si sono salvati): partono da soli all'apertura
+  useEffect(() => {
+    if (!pendingCards()) return;
+    void flushPendingCards().then((r) => {
+      if (r.sent) setNonce((n) => n + 1);
+    });
+  }, []);
   const comps = (data?.competitions ?? []) as Comp[];
   // una gara è «fatta» dal giorno dopo, o già il giorno stesso se il risultato è uscito (punteggi o classifica)
   const isDone = (comp: Comp) => comp.startsOn < today || (comp.startsOn === today && (Boolean(comp.fitast?.read) || comp.entries.some((entry) => hasResult(entry))));

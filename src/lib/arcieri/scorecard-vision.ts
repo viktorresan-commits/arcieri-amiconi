@@ -13,7 +13,7 @@ export type Gray = { w: number; h: number; d: Float32Array };
 export type ArrowValue = 0 | 5 | 8;
 export const VALUES: ArrowValue[] = [0, 5, 8];
 export type CellRead = { v: ArrowValue; p: [number, number, number]; ink: number };
-export type BlockRead = { rows: CellRead[][]; xs: number[]; ys: number[]; rect: Gray };
+export type BlockRead = { rows: CellRead[][]; xs: number[]; ys: number[]; rect: Gray; /** i numeri stampati nella colonna P */ lanes: (Glyph | null)[] };
 
 /** confini delle colonne P | T1 | T2 | T3 | TOT | PROG | S del modulo (frazioni della larghezza) */
 export const COLS = [0, 0.107, 0.235, 0.363, 0.494, 0.662, 0.896, 1];
@@ -324,11 +324,111 @@ export function classify(f: number[], W: number[][] = WEIGHTS): [number, number,
   return [e[0] / t, e[1] / t, e[2] / t];
 }
 
-// pesi (classe 0, 5, 8; l'ultimo è il termine costante), da 5 colonne di cartellini veri trascritti a mano
-// (due scritture diverse, «/» e «0» per le frecce fuori): vedi scripts/cartellini/addestra.ts
-export let WEIGHTS: number[][] = [[0.0939,0.054,-0.0344,-0.1193,-0.1653,-0.1626,-0.2376,-0.1628,0.0477,0.0287,-0.01,-0.0905,-0.1887,-0.2367,-0.2067,-0.272,-0.1729,-0.1549,-0.0686,-0.1414,-0.0202,-0.172,-0.3008,-0.2406,-0.2628,-0.2404,-0.1556,-0.0661,-0.0054,-0.1026,-0.1973,-0.2648,-0.2302,-0.266,-0.2109,-0.2038,-0.098,-0.0137,0.2362,0.2149,-0.1339,-0.1971,-0.1873,-0.2916,-0.1891,-0.1065,-0.0873,-0.0983,0.066,0.2151,0.1528,0.0042,-0.1586,-0.1316,-0.1474,-0.1915,-0.2031,-0.2448,-0.043,-0.0587,0.4084,0.2392,0.0177,0.0085,-0.2551,-0.096,-0.1942,-0.1857,-0.1295,-0.2203,0.064,0.3033,0.0728,-0.1093,-0.1907,-0.2897,-0.2629,-0.1494,-0.1642,-0.2303,-0.0427,0.1119,-0.0053,-0.003,-0.185,-0.355,-0.2008,-0.1677,-0.1454,-0.099,0.0872,0.0675,-0.0793,-0.1083,-0.1854,-0.1605,-0.0869,-0.0757,-0.0447,-0.0258,0.4622,0.3232,-0.1606,-0.467,-0.0408,-0.0682,-0.262,-0.1722,-0.0372,0.0612,-0.3269,-0.0747,-0.0025,-0.1744,-0.1129,-0.3234,2.5009],[-0.0647,-0.0444,-0.004,0.1346,0.1505,0.1424,0.0744,0.0178,0.1135,0.1217,-0.0944,-0.1189,0.0477,0.148,0.1453,0.2844,0.1163,-0.1107,0.0655,0.2348,0.1232,0.1331,0.3415,0.2359,0.1194,0.2132,-0.0065,-0.121,-0.0586,0.2235,0.1871,0.3274,0.3529,0.2075,0.2213,0.0986,-0.0552,-0.1801,-0.3352,-0.0997,0.2096,0.2312,0.1658,0.2653,0.0909,-0.0781,-0.1158,-0.1317,-0.2119,-0.117,-0.1746,-0.1582,0.042,-0.0065,0.0097,0.0013,0.0384,0.2798,0.0872,0.0776,-0.4633,-0.4285,-0.3421,-0.2521,0.0569,0.0453,0.2242,0.3382,0.2156,0.1794,-0.0361,-0.1513,-0.1437,0.0451,0.0639,0.3598,0.3551,0.3014,0.1656,0.2635,0.1616,-0.0056,-0.0806,-0.0421,-0.0401,0.1458,0.1019,0.1176,0.0294,0.0644,0.012,-0.0005,0.0051,-0.0041,-0.048,-0.1371,-0.1036,-0.01,-0.0265,-0.019,-0.2913,-0.2624,0.0475,-0.772,-0.0676,-0.1802,-0.3491,0.0575,-0.2416,-0.0718,-0.2191,-0.1313,0.1443,0.0366,0.1958,0.1728,0.2598],[-0.0292,-0.0096,0.0385,-0.0154,0.0148,0.0202,0.1632,0.145,-0.1611,-0.1504,0.1044,0.2094,0.141,0.0888,0.0613,-0.0124,0.0566,0.2655,0.0031,-0.0933,-0.1029,0.0389,-0.0407,0.0047,0.1434,0.0273,0.1621,0.1871,0.064,-0.1209,0.0101,-0.0626,-0.1227,0.0585,-0.0104,0.1053,0.1532,0.1938,0.0991,-0.1152,-0.0757,-0.0341,0.0214,0.0262,0.0982,0.1846,0.2031,0.23,0.1459,-0.0981,0.0218,0.154,0.1165,0.1381,0.1378,0.1902,0.1647,-0.035,-0.0442,-0.0189,0.0548,0.1893,0.3244,0.2436,0.1982,0.0507,-0.0299,-0.1525,-0.086,0.0409,-0.0279,-0.152,0.071,0.0642,0.1268,-0.0701,-0.0922,-0.152,-0.0014,-0.0332,-0.1189,-0.1063,0.0858,0.045,0.225,0.2093,0.0989,0.0501,0.116,0.0345,-0.0992,-0.0669,0.0742,0.1124,0.2334,0.2975,0.1905,0.0858,0.0712,0.0448,-0.1709,-0.0608,0.1131,1.2389,0.1084,0.2484,0.6111,0.1147,0.2788,0.0106,0.546,0.206,-0.1418,0.1378,-0.0829,0.1507,-2.7606]];
+// pesi (classe 0, 5, 8; l'ultimo è il termine costante), da 7 colonne di cartellini veri trascritti a mano
+// (tre scritture diverse; le frecce fuori come «/», «0» piccolo o «0» grande e tondo, che prima si leggeva 8):
+// vedi scripts/cartellini/addestra.ts
+export let WEIGHTS: number[][] = [[0.0292,-0.0084,-0.0966,-0.0637,-0.068,-0.0256,-0.0095,-0.1738,-0.1217,-0.017,-0.0399,-0.1513,-0.1689,-0.1366,-0.2027,-0.3002,-0.1497,0.0417,0.0362,-0.1314,-0.0411,-0.2652,-0.3198,-0.1357,-0.2755,-0.2313,-0.206,0.0686,0.1745,-0.0713,-0.1356,-0.3101,-0.1607,-0.2884,-0.2088,-0.2352,-0.1468,0.1553,0.383,0.1829,-0.1649,-0.1225,-0.105,-0.4058,-0.2435,-0.2287,-0.2573,-0.0291,0.2325,0.1734,0.0697,0.1033,-0.0967,-0.214,-0.2599,-0.3049,-0.2839,-0.0595,0.0581,-0.1282,0.3153,0.3215,0.1798,0.0411,-0.2872,-0.1861,-0.1773,-0.0126,-0.0762,-0.2323,0.0112,0.342,0.1868,-0.031,-0.2064,-0.365,-0.1084,-0.0192,-0.1576,-0.2039,-0.069,0.138,0.1274,0.1252,-0.0448,-0.0926,0.0441,-0.0301,-0.1547,-0.1021,0.0799,0.0362,-0.0627,0.0691,0.0563,0.0587,-0.045,-0.0935,-0.0979,-0.0474,0.4796,0.3783,-0.1199,-0.25,0.1745,-0.0912,-0.1395,-0.1065,0.2101,0.2414,-0.2647,0.0618,-0.0113,-0.2951,-0.1974,-0.3784,1.8976],[-0.0248,-0.0196,0.007,0.1145,0.1258,0.1037,0.0105,-0.0009,0.144,0.1395,-0.0965,-0.1096,0.0424,0.1398,0.1451,0.2801,0.1828,-0.2155,-0.0543,0.202,0.1198,0.1642,0.3575,0.2231,0.179,0.1754,-0.0193,-0.1639,-0.1545,0.152,0.1781,0.3475,0.303,0.1681,0.1996,0.0949,-0.0612,-0.2508,-0.39,-0.0859,0.2521,0.2251,0.2099,0.2096,0.0387,-0.0434,-0.0516,-0.1454,-0.2688,-0.0614,-0.0938,-0.1847,0.0311,0.0464,-0.0009,0.0198,0.0887,0.2256,0.0516,0.1425,-0.3836,-0.4184,-0.4128,-0.2591,0.0048,0.0138,0.225,0.322,0.1911,0.1841,-0.0421,-0.188,-0.2662,0.0216,0.0513,0.3167,0.2693,0.2368,0.16,0.2336,0.1526,-0.0675,-0.1824,-0.0818,-0.0873,0.0661,-0.0145,0.0832,0.0333,0.0789,0.011,-0.0149,-0.0498,-0.1226,-0.1821,-0.2139,-0.0846,0.0368,0.0122,-0.0081,-0.2283,-0.3177,0.0274,-0.7484,-0.134,-0.1343,-0.413,-0.0685,-0.2955,-0.1067,-0.2487,-0.2115,0.097,0.0713,0.1658,0.1543,0.6991],[-0.0044,0.028,0.0896,-0.0508,-0.0578,-0.0781,-0.001,0.1747,-0.0223,-0.1224,0.1364,0.2609,0.1266,-0.0031,0.0575,0.0202,-0.0331,0.1738,0.0181,-0.0707,-0.0787,0.1011,-0.0377,-0.0873,0.0965,0.056,0.2253,0.0954,-0.0201,-0.0807,-0.0425,-0.0374,-0.1423,0.1202,0.0092,0.1403,0.208,0.0955,0.007,-0.097,-0.0872,-0.1026,-0.1049,0.1962,0.2048,0.2721,0.3089,0.1745,0.0363,-0.1121,0.024,0.0814,0.0656,0.1676,0.2608,0.2851,0.1952,-0.1661,-0.1096,-0.0143,0.0683,0.0968,0.233,0.2179,0.2823,0.1723,-0.0477,-0.3094,-0.115,0.0481,0.0309,-0.154,0.0794,0.0093,0.1551,0.0483,-0.1609,-0.2176,-0.0024,-0.0297,-0.0836,-0.0705,0.055,-0.0435,0.1321,0.0265,-0.0296,-0.0531,0.1214,0.0232,-0.0909,-0.0213,0.1125,0.0535,0.1259,0.1552,0.1295,0.0568,0.0857,0.0555,-0.2513,-0.0605,0.0925,0.9984,-0.0405,0.2254,0.5525,0.1751,0.0854,-0.1347,0.5134,0.1496,-0.0857,0.2237,0.0316,0.224,-2.5967]];
 export function setWeights(w: number[][]) {
   WEIGHTS = w;
+}
+
+/**
+ * La colonna S (gli spot della riga, cioè gli 8), quando chi scrive la usa: una riga con la S vuota non ha
+ * 8, una con la S scritta ne ha almeno uno. Conta solo se la colonna è netta: diverse righe senza
+ * inchiostro e le altre scritte bene (se la S non si usa, o è sporca di scritte vicine, non dice niente).
+ */
+export function spotRows(rect: Gray, xs: number[], ys: number[]): (boolean | null)[] | null {
+  const ink = Array.from({ length: ROWS }, (_, i) => cellFeatures(rect, xs[6], ys[i], xs[7], ys[i + 1]).ink);
+  const low = ink.filter((v) => v < 0.045).length;
+  const high = ink.filter((v) => v > 0.07).length;
+  if (low < 3 || high < 1 || low + high < ROWS - 2) return null;
+  return ink.map((v) => (v < 0.045 ? false : v > 0.07 ? true : null));
+}
+
+/** la S nella lettura: niente 8 dove è vuota; dove è scritta, l'8 più probabile se non ce n'era nessuno */
+export function applySpots(rows: CellRead[][], spots: (boolean | null)[]): CellRead[][] {
+  const norm = (p: number[]): [number, number, number] => {
+    const t = p[0] + p[1] + p[2] || 1;
+    return [p[0] / t, p[1] / t, p[2] / t];
+  };
+  const pick = (c: CellRead, p: [number, number, number]): CellRead => {
+    const best = p[0] >= p[1] && p[0] >= p[2] ? 0 : p[1] >= p[2] ? 1 : 2;
+    return { ...c, p, v: VALUES[best] };
+  };
+  return rows.map((row, i) => {
+    const s = spots[i];
+    if (s === false) return row.map((c) => pick(c, norm([c.p[0], c.p[1], c.p[2] * 0.02])));
+    if (s === true && !row.some((c) => c.v === 8)) {
+      const k = row.reduce((b, c, j) => (c.p[2] > row[b].p[2] ? j : b), 0);
+      if (row[k].p[2] < 0.08) return row;
+      return row.map((c, j) => (j === k ? pick(c, norm([c.p[0], c.p[1], c.p[2] * 8])) : c));
+    }
+    return row;
+  });
+}
+
+/** la sagoma di un numero in una casella: quanto inchiostro in ogni quadretto del suo ingombro, e larghezza/altezza */
+export type Glyph = { g: Float32Array; aspect: number };
+const GH = 10, GW = 14;
+
+/** sagoma da una maschera qualunque (casella della foto o numero disegnato nel telefono); null se vuota */
+export function glyphFrom(w: number, h: number, on: (x: number, y: number) => boolean): Glyph | null {
+  let x0 = w, y0 = h, x1 = -1, y1 = -1, n = 0;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++)
+      if (on(x, y)) {
+        n++;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+  if (n < 8 || x1 < 0) return null;
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+  const g = new Float32Array(GH * GW);
+  const cnt = new Float32Array(GH * GW);
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++) {
+      const k = Math.min(GH - 1, Math.floor(((y - y0) / bh) * GH)) * GW + Math.min(GW - 1, Math.floor(((x - x0) / bw) * GW));
+      cnt[k]++;
+      if (on(x, y)) g[k]++;
+    }
+  for (let k = 0; k < g.length; k++) g[k] = cnt[k] ? g[k] / cnt[k] : 0;
+  return { g, aspect: bw / bh };
+}
+
+/** la sagoma del numero di piazzola stampato nella casella P di una riga */
+export function laneGlyph(rect: Gray, xs: number[], ys: number[], i: number): Glyph | null {
+  const k = cellInk(rect, xs[0], ys[i], xs[1], ys[i + 1]);
+  return glyphFrom(k.w, k.h, (x, y) => k.m[y * k.w + x] === 1);
+}
+
+const glyphCost = (a: Glyph, b: Glyph) => {
+  let d = 0;
+  for (let k = 0; k < a.g.length; k++) d += (a.g[k] - b.g[k]) ** 2;
+  return d / a.g.length + 0.15 * Math.log(a.aspect / b.aspect) ** 2;
+};
+
+/**
+ * La piazzola di partenza dai numeri stampati nella colonna P: le righe vanno in fila (14, 15 … 20, 1 … 13),
+ * quindi vince la partenza la cui fila di numeri somiglia di più, riga per riga, ai numeri disegnati nel
+ * telefono. `sure` quando la seconda partenza possibile è nettamente peggiore.
+ */
+export function startFromGlyphs(glyphs: (Glyph | null)[], templates: Map<number, Glyph>): { start: number; sure: boolean } | null {
+  const seen = glyphs.filter(Boolean).length;
+  if (seen < 8 || templates.size < ROWS) return null;
+  const costs: { s: number; c: number }[] = [];
+  for (let s = 1; s <= ROWS; s++) {
+    const order = laneOrder(s);
+    let c = 0;
+    glyphs.forEach((gl, i) => {
+      const t = templates.get(order[i]);
+      if (gl && t) c += glyphCost(gl, t);
+    });
+    costs.push({ s, c: c / seen });
+  }
+  costs.sort((a, b) => a.c - b.c);
+  const [best, next] = costs;
+  // su cartellini veri: le partenze giuste staccano la seconda di 0,04 e oltre, quelle sbagliate (numeri
+  // minuscoli in foto piccole) di 0,012 al massimo
+  return { start: best.s, sure: next.c - best.c > 0.03 };
 }
 
 /** legge la colonna di un arciere: 20 righe x T1..T3 */
@@ -337,13 +437,16 @@ export function readBlock(g: Gray, q: Quad): BlockRead {
   const W = 480, H = 20 * 46;
   const rect = warp(g, q, W, H);
   const { xs, ys } = gridLines(rect);
-  const rows: CellRead[][] = [];
+  let rows: CellRead[][] = [];
   for (let i = 0; i < ROWS; i++) {
     const cells: CellRead[] = [];
     for (let c = 1; c <= 3; c++) cells.push(readCell(rect, xs[c], ys[i], xs[c + 1], ys[i + 1]));
     rows.push(cells);
   }
-  return { rows, xs, ys, rect };
+  const spots = spotRows(rect, xs, ys);
+  if (spots) rows = applySpots(rows, spots);
+  const lanes = Array.from({ length: ROWS }, (_, i) => laneGlyph(rect, xs, ys, i));
+  return { rows, xs, ys, rect, lanes };
 }
 
 /**

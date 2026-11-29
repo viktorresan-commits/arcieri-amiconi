@@ -9,11 +9,11 @@ import { Button, Card, ErrorNote, Select, TextInput, cx } from "@/components/kit
 import { Glyph } from "@/components/icons";
 import { useMember } from "@/components/shell";
 import { listCompetitions, saveEntry } from "@/lib/arcieri/club.api";
-import { saveScorecard } from "@/lib/arcieri/scorecard.api";
+import { garaPiazzole, saveScorecard } from "@/lib/arcieri/scorecard.api";
 import { fitastGaraBoard } from "@/lib/arcieri/fitast-league.api";
 import { categoryGroup, titleName } from "@/lib/arcieri/fitast-league";
 import { nameKey } from "@/lib/arcieri/fitast-rank";
-import { COLS, ROWS, fitTotal, laneOrder, quadPoint, readBlock, toGray, type ArrowValue, type BlockRead, type Gray, type Quad, type V2 } from "@/lib/arcieri/scorecard-vision";
+import { COLS, ROWS, fitTotal, glyphFrom, laneOrder, quadPoint, readBlock, startFromGlyphs, toGray, type ArrowValue, type BlockRead, type Glyph as LaneGlyph, type Gray, type Quad, type V2 } from "@/lib/arcieri/scorecard-vision";
 import { romeDayKey } from "@/lib/arcieri/time";
 import { messageOf, useLoad } from "@/lib/arcieri/use-load";
 import { refreshActivity } from "@/lib/arcieri/xp";
@@ -24,6 +24,88 @@ type Comp = { id: number; name: string; startsOn: string; organizer: string; not
 
 const START_KEY = "aa-cartellino-partenza";
 const NEXT: Record<ArrowValue, ArrowValue> = { 8: 5, 5: 0, 0: 8 };
+
+/** i numeri da 1 a 20 disegnati nel telefono, da confrontare con quelli stampati nella colonna P */
+let laneTemplates: Map<number, LaneGlyph> | null = null;
+function numberTemplates() {
+  if (laneTemplates) return laneTemplates;
+  const out = new Map<number, LaneGlyph>();
+  try {
+    const W = 200, H = 120;
+    const c = document.createElement("canvas");
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    if (ctx) {
+      for (let n = 1; n <= ROWS; n++) {
+        ctx.clearRect(0, 0, W, H);
+        ctx.fillStyle = "#000";
+        ctx.font = "64px Arial, Helvetica, Roboto, sans-serif";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(n), 20, H / 2);
+        const d = ctx.getImageData(0, 0, W, H).data;
+        const g = glyphFrom(W, H, (x, y) => d[(y * W + x) * 4 + 3] > 110);
+        if (g) out.set(n, g);
+      }
+    }
+  } catch {
+    /* senza disegno niente lettura della piazzola: resta la scelta a mano */
+  }
+  laneTemplates = out;
+  return out;
+}
+
+/**
+ * Cartellini non salvati perché il server non rispondeva: restano sul telefono e partono appena si può
+ * (riaprendo il cartellino o la pagina Gare, o con «Invia ora»). Uno per gara e arciere: l'ultimo vince.
+ */
+const PENDING_KEY = "aa-cartellini-in-attesa";
+type Pending = { id: string; label: string; entry: Record<string, unknown> | null; card: Record<string, unknown> };
+function readPending(): Pending[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(PENDING_KEY) ?? "[]");
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+function writePending(list: Pending[]) {
+  try {
+    if (list.length) localStorage.setItem(PENDING_KEY, JSON.stringify(list));
+    else localStorage.removeItem(PENDING_KEY);
+  } catch {
+    /* niente */
+  }
+}
+export function pendingCards() {
+  return readPending().length;
+}
+let flushing: Promise<{ sent: number; left: number }> | null = null;
+/** manda i cartellini rimasti sul telefono; si ferma al primo che non passa */
+export function flushPendingCards() {
+  flushing ??= (async () => {
+    let list = readPending();
+    let sent = 0;
+    for (const p of [...list]) {
+      try {
+        if (p.entry) await saveEntry({ data: p.entry as never });
+        await saveScorecard({ data: p.card as never });
+        list = list.filter((x) => x.id !== p.id);
+        writePending(list);
+        sent++;
+      } catch {
+        break;
+      }
+    }
+    if (sent) refreshActivity();
+    return { sent, left: list.length };
+  })().finally(() => {
+    flushing = null;
+  });
+  return flushing;
+}
+/** errori che passano da soli (server o rete fermi): il cartellino si tiene per dopo */
+const transient = (e: unknown) => /database|server dei dati|failed to get session|connessione|fetch|network|timeout|50[234]/i.test(e instanceof Error ? e.message : String(e));
 
 /** la foto ridotta (lato lungo al massimo 1800 punti) e il suo grigio per la lettura */
 async function loadPhoto(url: string): Promise<Loaded> {
@@ -54,6 +136,21 @@ export function ScorecardImport({ onClose, onSaved, compId }: { onClose: () => v
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const [waiting, setWaiting] = useState(0);
+  const [sending, setSending] = useState(false);
+  const sendNow = async () => {
+    setSending(true);
+    const r = await flushPendingCards();
+    setWaiting(r.left);
+    setSending(false);
+    if (r.sent) onSaved?.();
+  };
+  // cartellini rimasti sul telefono: si provano a mandare appena si apre
+  useEffect(() => {
+    setWaiting(pendingCards());
+    if (pendingCards()) void sendNow();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const pick = async (i: number) => {
     setActive(i);
@@ -134,6 +231,12 @@ export function ScorecardImport({ onClose, onSaved, compId }: { onClose: () => v
           <Glyph name="plus" size={20} />
         </button>
       </div>
+      {waiting ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[#e0b15a]/10 px-3 py-2 text-sm">
+          <span className="min-w-0 flex-1">{waiting === 1 ? "Un cartellino è salvato sul telefono" : `${waiting} cartellini sono salvati sul telefono`}: partono appena il server risponde.</span>
+          <button type="button" className="aa-chip" disabled={sending} onClick={() => void sendNow()}>{sending ? "Invio…" : "Invia ora"}</button>
+        </div>
+      ) : null}
       {!photos.length ? <Button onClick={() => input.current?.click()}><Glyph name="camera" size={16} /> Scatta o scegli le foto</Button> : null}
       {err ? <ErrorNote text={err} /> : null}
       {busy && !read ? <p className="text-sm text-muted">{loaded ? "Leggo il cartellino…" : "Apro la foto…"}</p> : null}
@@ -160,6 +263,7 @@ export function ScorecardImport({ onClose, onSaved, compId }: { onClose: () => v
           onRealign={() => setRead(null)}
           onNext={nextColumn}
           onSaved={onSaved}
+          onQueued={() => setWaiting(pendingCards())}
           compId={compId}
         />
       ) : null}
@@ -286,16 +390,19 @@ function RowStrip({ read, row }: { read: BlockRead; row: number }) {
   return <canvas ref={ref} className="h-9 w-full rounded-md object-fill" />;
 }
 
-function Review({ read, vals, touched, onSet, onFit, onRealign, onNext, onSaved, compId: initialComp = 0 }: { read: BlockRead; vals: ArrowValue[][]; touched: boolean[][]; onSet: (r: number, c: number, v: ArrowValue) => void; onFit: (v: ArrowValue[][]) => void; onRealign: () => void; onNext: () => void; onSaved?: () => void; compId?: number }) {
+function Review({ read, vals, touched, onSet, onFit, onRealign, onNext, onSaved, onQueued, compId: initialComp = 0 }: { read: BlockRead; vals: ArrowValue[][]; touched: boolean[][]; onSet: (r: number, c: number, v: ArrowValue) => void; onFit: (v: ArrowValue[][]) => void; onRealign: () => void; onNext: () => void; onSaved?: () => void; onQueued?: () => void; compId?: number }) {
   const { me } = useMember();
-  const [start, setStart] = useState(() => {
+  // piazzola di partenza: dai numeri stampati nella colonna P, se si leggono bene; poi dall'elenco delle
+  // piazzole del portale; altrimenti l'ultima usata. Scelta a mano, resta quella.
+  const fromPhoto = useMemo(() => startFromGlyphs(read.lanes, numberTemplates()), [read]);
+  const [manual, setManual] = useState<number | null>(null);
+  const last = useMemo(() => {
     try {
       return Number(localStorage.getItem(START_KEY)) || 1;
     } catch {
       return 1;
     }
-  });
-  const order = laneOrder(start);
+  }, []);
   const tot = vals.map((r) => r[0] + r[1] + r[2]);
   const total = tot.reduce((a, b) => a + b, 0);
   const spots = vals.flat().filter((v) => v === 8).length;
@@ -326,16 +433,28 @@ function Review({ read, vals, touched, onSet, onFit, onRealign, onNext, onSaved,
   const myPortal = comp?.fitast?.ours.find((o) => o.userId === me.userId) ?? null;
   const target = who === "io" ? (myPortal ? people.find((p) => nameKey(p.name) === nameKey(myPortal.name)) ?? null : null) : people.find((p) => p.name === who) ?? null;
   const portalTotal = target?.score ?? null;
+  const pz = useLoad(`cartellino-piazzole-${comp?.id ?? 0}`, () => (comp ? garaPiazzole({ data: { competitionId: comp.id } }) : Promise.resolve({ lanes: [] })));
+  const targetName = who === "io" ? myPortal?.name ?? [me.givenName, me.familyName].filter(Boolean).join(" ") : who;
+  const fromPortal = useMemo(() => {
+    const k = nameKey(targetName ?? "");
+    if (!k.includes(" ")) return null;
+    return (pz.data?.lanes ?? []).find((l) => l.key === k)?.piazzola ?? null;
+  }, [pz.data, targetName]);
+  const start = manual ?? (fromPhoto?.sure ? fromPhoto.start : fromPortal ?? (fromPhoto && fromPhoto.start === last ? fromPhoto.start : last));
+  const startFrom = manual != null ? "" : fromPhoto?.sure ? "letta dai numeri del cartellino" : fromPortal != null ? "dall'elenco delle piazzole del portale" : "non letta dal cartellino: controllala";
   const fit = portalTotal != null && portalTotal !== total ? fitTotal(read.rows, portalTotal) : null;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [done, setDone] = useState("");
 
+  const order = laneOrder(start);
   const lanes = order.map((p, i) => ({ p, arrows: [...vals[i]] }));
   const save = async () => {
     if (!comp) return setErr("Scegli la gara.");
     setBusy(true);
     setErr("");
+    let entry: Record<string, unknown> | null = null;
+    let card: Record<string, unknown> | null = null;
     try {
       try {
         localStorage.setItem(START_KEY, String(start));
@@ -345,8 +464,8 @@ function Review({ read, vals, touched, onSet, onFit, onRealign, onNext, onSaved,
       if (who === "io") {
         const old = comp.entries.find((e) => e.userId === me.userId);
         const division = old?.category ? categoryGroup(old.category).group : "";
-        await saveEntry({
-          data: {
+        const myName = myPortal?.name || [me.givenName, me.familyName].filter(Boolean).join(" ") || me.nickname || "Io";
+        entry = {
             competitionId: comp.id,
             score: total,
             rank: old?.rank != null && division ? old.rank : null,
@@ -358,18 +477,25 @@ function Review({ read, vals, touched, onSet, onFit, onRealign, onNext, onSaved,
             targetKind: "sagoma",
             sagomaMax: 8,
             piazzole: lanes.map((l) => ({ n: l.p, score: l.arrows.reduce((a: number, b) => a + b, 0), arrows: l.arrows, label: "", distanceM: null, note: "", aimAngle: "" })),
-          },
-        });
-        const myName = myPortal?.name || [me.givenName, me.familyName].filter(Boolean).join(" ") || me.nickname || "Io";
-        await saveScorecard({ data: { competitionId: comp.id, piazzola: start, name: myName, self: true, lanes } });
+        };
+        card = { competitionId: comp.id, piazzola: start, name: myName, self: true, lanes };
+        await saveEntry({ data: entry as never });
+        await saveScorecard({ data: card as never });
         refreshActivity();
       } else {
-        await saveScorecard({ data: { competitionId: comp.id, piazzola: start, name: who, self: false, lanes } });
+        card = { competitionId: comp.id, piazzola: start, name: who, self: false, lanes };
+        await saveScorecard({ data: card as never });
       }
       setDone(who === "io" ? "Salvato nel tuo punteggio della gara." : `Salvato il cartellino di ${titleName(who)}.`);
       onSaved?.();
     } catch (e) {
-      setErr(messageOf(e));
+      if (card && transient(e)) {
+        // il server non risponde: il cartellino resta sul telefono e parte appena si può
+        const id = `${comp.id}|${nameKey(String(card.name))}|${who === "io" ? 1 : 0}`;
+        writePending([...readPending().filter((p) => p.id !== id), { id, label: `${titleName(String(card.name))} · ${comp.organizer || comp.name}`, entry, card }]);
+        onQueued?.();
+        setDone(`${messageOf(e)} Il cartellino è salvato sul telefono: lo invio io appena il server torna.`);
+      } else setErr(messageOf(e));
     } finally {
       setBusy(false);
     }
@@ -379,11 +505,12 @@ function Review({ read, vals, touched, onSet, onFit, onRealign, onNext, onSaved,
     <div className="grid gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm">Piazzola di partenza</span>
-        <Select value={String(start)} onChange={(e) => setStart(Number(e.target.value))} aria-label="Piazzola di partenza" className="w-20">
+        <Select value={String(start)} onChange={(e) => setManual(Number(e.target.value))} aria-label="Piazzola di partenza" className="w-20">
           {Array.from({ length: ROWS }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
         </Select>
         <button type="button" className="aa-chip ml-auto" onClick={onRealign}>Sposta gli angoli</button>
       </div>
+      {startFrom ? <p className={cx("-mt-1 text-xs", fromPhoto?.sure || fromPortal != null ? "text-muted" : "text-[#f1cf8a]")}>Piazzola di partenza {startFrom}.</p> : null}
       <p className="text-xs text-muted">Tocca una freccia per cambiarla (8, 5, 0). {nUnsure ? `${nUnsure} ${nUnsure === 1 ? "casella incerta è segnata" : "caselle incerte sono segnate"} in oro: controllale con la foto.` : "Controlla le righe con la foto accanto."}</p>
       <ol className="grid gap-1.5">
         {vals.map((row, r) => {

@@ -65,9 +65,32 @@ export async function getSessionUser(
     headers = new Headers(request.headers);
     headers.set("Authorization", `Bearer ${bearerToken}`);
   }
-  const session = await auth.api.getSession({ headers });
+  let session: Awaited<ReturnType<typeof auth.api.getSession>>;
+  try {
+    session = await auth.api.getSession({ headers });
+  } catch (e) {
+    // «Failed to get session» nasconde la causa: se è il database fermo (ore gratuite del mese finite),
+    // lo si dice in chiaro invece di un errore tecnico in inglese
+    throw await databaseDown(e);
+  }
   if (!session?.user) return null;
   return { id: session.user.id, email: session.user.email ?? null };
+}
+
+/** l'errore da mostrare quando la lettura della sessione fallisce: il database fermo, detto in chiaro */
+async function databaseDown(e: unknown): Promise<unknown> {
+  try {
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    await sql`select 1`;
+    return e;
+  } catch (probe) {
+    const p = probe as { code?: string; message?: string };
+    if (p?.code === "53000" || /quota/i.test(p?.message ?? "")) {
+      return new Error("Il database dell'app ha finito le ore gratuite del mese: fino al rinnovo (o a un piano superiore) non si può né leggere né salvare.");
+    }
+    return new Error("Il database dell'app non risponde in questo momento. Riprova tra poco.");
+  }
 }
 
 /**

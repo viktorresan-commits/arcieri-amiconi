@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 export function messageOf(e: unknown) {
   if (e instanceof Error) {
     if (e.message === "Unauthorized") return "Sessione scaduta. Entra di nuovo.";
+    if (e.message === "Failed to get session") return "Il server dei dati non risponde in questo momento. Riprova tra poco.";
+    if (/failed to fetch|networkerror|load failed|network request failed/i.test(e.message)) return "Nessuna connessione: riprova quando c'è rete.";
     return e.message;
   }
   return "Qualcosa non ha funzionato.";
