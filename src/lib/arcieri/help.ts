@@ -44,8 +44,9 @@ export const PAGE_HELP: Record<string, string[]> = {
     "Tieni premuto un allenamento per eliminarlo.",
   ],
   "/classifiche": [
-    "Contano gli allenamenti e le piazzole di ogni gara; poi puoi filtrare.",
-    "Tieni premuta la tua riga per eliminarla.",
+    "Campionato: la classifica generale FITAST della stagione, aperta sulla tua categoria; tu e la tua compagnia siete evidenziati.",
+    "Tocca una riga per vedere tutti gli arcieri di quella compagnia; «Aggiorna» rilegge il portale.",
+    "Allenamenti dell'app: contano gli allenamenti e le piazzole di ogni gara; tieni premuta la tua riga per eliminarla.",
   ],
   "/sfide": [
     "Una sfida vale solo con stesse frecce, arco, distanza e bersaglio.",

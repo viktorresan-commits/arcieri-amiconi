@@ -330,7 +330,7 @@ function Home() {
             <header><h2>Progressi</h2></header>
             {prefs.home.journey ? <JourneyCard totalArrows={data.all.arrows} weekArrows={data.weekArrows} streak={data.streak} /> : null}
             {data.rank ? (
-              <Link to="/classifiche" className="block">
+              <Link to="/classifiche" search={{ vista: "allenamenti" }} className="block">
                 <Card className="flex items-center gap-3">
                   <AppIcon name="podium" size={46} />
                   <div className="min-w-0 flex-1">

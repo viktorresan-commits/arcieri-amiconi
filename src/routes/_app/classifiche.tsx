@@ -8,12 +8,18 @@ import type { PeriodKind } from "@/lib/arcieri/time";
 import type { RankMetric } from "@/lib/arcieri/rank";
 import { useLoad } from "@/lib/arcieri/use-load";
 import { useMember } from "@/components/shell";
-import { Empty, ErrorNote, HoldDelete, Loading, PageHead, Select } from "@/components/kit";
+import { Empty, ErrorNote, HoldDelete, Loading, PageHead, Segmented, Select } from "@/components/kit";
+import { FitastGeneral } from "@/components/fitast-league";
 import { RankRow } from "@/components/podium";
 import { useTeamAvatars } from "@/components/avatar-hero";
 import { AVATAR_DEFAULT } from "@/lib/arcieri/avatar";
 
-export const Route = createFileRoute("/_app/classifiche")({ component: Page });
+type Vista = "campionato" | "allenamenti";
+
+export const Route = createFileRoute("/_app/classifiche")({
+  component: Page,
+  validateSearch: (search: Record<string, unknown>): { vista?: Vista } => (search.vista === "allenamenti" ? { vista: "allenamenti" } : {}),
+});
 
 const METRICS: { id: RankMetric; label: string }[] = [
   { id: "avg", label: "Media" },
@@ -26,7 +32,24 @@ const METRICS: { id: RankMetric; label: string }[] = [
   { id: "points", label: "Totale punti" },
 ];
 
+/** la classifica generale del campionato FITAST; a fianco quella degli allenamenti dell'app */
 function Page() {
+  const wanted = Route.useSearch().vista;
+  const [vista, setVista] = useState<Vista>(wanted ?? "campionato");
+  return (
+    <div className="grid min-w-0 gap-3">
+      <PageHead
+        title={vista === "campionato" ? "Campionato" : "Allenamenti"}
+        lede={vista === "campionato" ? "La classifica generale FITAST della stagione: arcieri per categoria e compagnie." : "Conta gli allenamenti e le piazzole di ogni gara. Poi puoi filtrare."}
+      />
+      <Segmented value={vista} onChange={setVista} options={[{ id: "campionato", label: "Campionato" }, { id: "allenamenti", label: "Allenamenti dell'app" }]} />
+      {vista === "campionato" ? <FitastGeneral /> : <AppRanking />}
+    </div>
+  );
+}
+
+/** la classifica dei tiri registrati nell'app (allenamenti e piazzole di gara), con i filtri */
+function AppRanking() {
   const { me } = useMember();
   const [nonce, setNonce] = useState(0);
   const [period, setPeriod] = useState<PeriodKind>("all");
@@ -45,7 +68,6 @@ function Page() {
   const mine = rows.findIndex((row) => row.userId === me.userId);
   return (
     <div className="grid min-w-0 gap-3">
-      <PageHead title="Classifica" lede="Conta gli allenamenti e le piazzole di ogni gara. Poi puoi filtrare." />
       <div className="flex flex-wrap gap-2">
         {(["day", "week", "month", "year", "all"] as const).map((p) => (
           <button key={p} type="button" onClick={() => setPeriod(p)} className={`min-h-11 rounded-full border px-3 text-sm ${period === p ? "border-accent bg-accent text-accent-fg" : "border-line"}`}>

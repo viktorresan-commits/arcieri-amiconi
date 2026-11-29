@@ -31,7 +31,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "attrezzatura", group: "prepara", label: "Attrezzatura", hint: "Archi, frecce, assetti", icon: "quiver", color: "#8b6a3e", to: "/attrezzatura" },
   { id: "squadra", group: "squadra", label: "Compagnia", hint: "Arcieri, contatti e classifiche", icon: "team", color: "#3d8a4e", to: "/squadra" },
   { id: "calendario", group: "gareggia", label: "Calendario", hint: "Uscite in programma", icon: "calendar", color: "#4568d6", to: "/calendario" },
-  { id: "classifiche", group: "gareggia", label: "Classifiche", hint: "Chi è davanti", icon: "podium", color: "#c27d1c", to: "/classifiche" },
+  { id: "classifiche", group: "gareggia", label: "Classifiche", hint: "Campionato FITAST e allenamenti", icon: "podium", color: "#c27d1c", to: "/classifiche" },
   { id: "sfide", group: "gareggia", label: "Sfide", hint: "Sfida i compagni", icon: "duel", color: "#c4475a", to: "/sfide" },
   { id: "bacheca", group: "squadra", label: "Bacheca", hint: "News del gruppo", icon: "megaphone", color: "#b8508a", to: "/bacheca" },
   { id: "mercatino", group: "squadra", label: "Mercatino", hint: "Usato in vendita fra arcieri", icon: "bag", color: "#946f42", to: "/squadra", hash: "mercatino" },

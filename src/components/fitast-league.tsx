@@ -1,7 +1,7 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Glyph } from "@/components/icons";
-import { Card, ErrorNote, Loading, cx } from "@/components/kit";
+import { Card, ErrorNote, Loading, Segmented, cx } from "@/components/kit";
 import { Medal } from "@/components/palmares";
 import { CrestPodium } from "@/components/podium";
 import { Insignia } from "@/components/insignia";
@@ -13,6 +13,7 @@ import { realCrest, withRealCrest } from "@/lib/arcieri/stemmi-veri";
 import { syncStandings, type SyncProgress } from "@/lib/arcieri/fitast-sync";
 import { nameKey } from "@/lib/arcieri/fitast-rank";
 import { setFitastLink } from "@/lib/arcieri/fitast-link.api";
+import { fitastGeneralOurs } from "@/lib/arcieri/fitast-general.api";
 
 export type Crest = { name: string; logoUrl: string | null; color: string; fitastName?: string };
 
@@ -123,7 +124,7 @@ export function RankList({ rows, crestOf, team, limit, onTeam, mark, per }: { ro
 }
 
 /** i primi della classifica e, a richiesta, tutti gli altri arcieri (letti dal server solo quando servono) */
-function FullRanking({ it, crestOf, limit, onTeam }: { it: Standing; crestOf: (t: string) => Crest | null; limit: number; onTeam?: (name: string) => void }) {
+function FullRanking({ it, crestOf, limit, onTeam, mark, far = [] }: { it: Standing; crestOf: (t: string) => Crest | null; limit: number; onTeam?: (name: string) => void; mark?: (r: StandingRow) => "tu" | "nostro" | null; /** i nostri oltre i primi: sotto, dopo i puntini */ far?: StandingRow[] }) {
   const [all, setAll] = useState<StandingRow[] | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -145,9 +146,17 @@ function FullRanking({ it, crestOf, limit, onTeam }: { it: Standing; crestOf: (t
     }
   };
   const rows = open && all ? all : it.rows;
+  const shown = open && all ? rows.length : limit;
+  const after = open && all ? [] : far.filter((r) => (r.place ?? 0) > Math.min(limit, it.rows.length));
   return (
     <div className="grid gap-2">
-      <RankList rows={rows} crestOf={crestOf} limit={open && all ? rows.length : limit} onTeam={onTeam} per={10} />
+      <RankList rows={rows} crestOf={crestOf} limit={shown} onTeam={onTeam} per={10} mark={mark} />
+      {after.length ? (
+        <>
+          <p className="text-center text-xs leading-none text-muted" aria-hidden>· · ·</p>
+          <RankList rows={after} crestOf={crestOf} limit={after.length} onTeam={onTeam} mark={mark} />
+        </>
+      ) : null}
       {more > 0 ? (
         <button type="button" onClick={open ? () => setOpen(false) : expand} disabled={busy} className="aa-chip justify-self-center px-4 py-2 text-sm">
           {busy ? "Carico la classifica…" : open ? `Solo i primi ${limit}` : `Mostra tutti gli arcieri (${total})`}
@@ -169,14 +178,28 @@ function TeamPodium({ rows, crestOf, onTeam }: { rows: StandingRow[]; crestOf: (
   return <CrestPodium rows={top} onPick={onTeam ? (key) => onTeam(key) : undefined} />;
 }
 
-function SplitBoard({ items, crestOf, team, limit, empty }: { items: Standing[]; crestOf: (t: string) => Crest | null; team?: boolean; limit: number; empty: string }) {
+function SplitBoard({ items, crestOf, team, limit, empty, start, mark, far }: {
+  items: Standing[];
+  crestOf: (t: string) => Crest | null;
+  team?: boolean;
+  limit: number;
+  empty: string;
+  /** la categoria su cui aprire (quella di chi guarda) */
+  start?: { group: string; tipologia: string } | null;
+  /** i nostri (o la nostra compagnia), evidenziati */
+  mark?: (r: StandingRow) => "tu" | "nostro" | null;
+  /** le righe dei nostri in quella classifica, anche oltre i primi */
+  far?: (it: Standing) => StandingRow[];
+}) {
   const [shown, setShown] = useState<string | null>(null);
   const { groups, order } = useSplit(items);
   const [g, setG] = useState("");
-  const group = order.includes(g) ? g : order[0] ?? "";
+  const g0 = start?.group || "Tutti";
+  const group = order.includes(g) ? g : order.includes(g0) ? g0 : order[0] ?? "";
   const tips = [...(groups.get(group)?.keys() ?? [])];
   const [t, setT] = useState("");
-  const tip = tips.includes(t) ? t : tips[0] ?? "";
+  const t0 = start?.tipologia || "Tutte";
+  const tip = tips.includes(t) ? t : group === g0 && tips.includes(t0) ? t0 : tips[0] ?? "";
   const it = groups.get(group)?.get(tip);
   if (!items.length) return <p className="text-sm text-muted">{empty}</p>;
   return (
@@ -186,9 +209,9 @@ function SplitBoard({ items, crestOf, team, limit, empty }: { items: Standing[];
       {it && team && it.rows.length >= 3 ? (
         <>
           <TeamPodium rows={it.rows} crestOf={crestOf} onTeam={setShown} />
-          <RankList rows={it.rows.slice(3)} crestOf={crestOf} team={team} limit={limit - 3} onTeam={setShown} per={6} />
+          <RankList rows={it.rows.slice(3)} crestOf={crestOf} team={team} limit={limit - 3} onTeam={setShown} per={6} mark={mark} />
         </>
-      ) : it && !team ? <FullRanking key={`${it.kind}|${it.garaId}|${it.season}|${it.category}`} it={it} crestOf={crestOf} limit={limit} onTeam={setShown} /> : it ? <RankList rows={it.rows} crestOf={crestOf} team={team} limit={limit} onTeam={setShown} /> : null}
+      ) : it && !team ? <FullRanking key={`${it.kind}|${it.garaId}|${it.season}|${it.category}`} it={it} crestOf={crestOf} limit={limit} onTeam={setShown} mark={mark} far={far?.(it) ?? []} /> : it ? <RankList rows={it.rows} crestOf={crestOf} team={team} limit={limit} onTeam={setShown} mark={mark} /> : null}
       {team ? <p className="px-1 text-[0.7rem] text-muted">Tocca una compagnia per vedere tutti i suoi arcieri.</p> : null}
       {shown ? <TeamArchersSheet team={shown} crest={crestOf(shown)} onClose={() => setShown(null)} /> : null}
     </div>
@@ -553,6 +576,90 @@ export function FitastLeague({ companies }: { companies: Crest[] }) {
       </Card>
       <FitastArchersCard league={league} />
       <FitastGare league={league} />
+    </div>
+  );
+}
+
+const NO_CRESTS: Crest[] = [];
+/** gruppo e tipologia di una categoria, per riconoscere la stessa classifica scritta in due modi */
+const catKey = (c: string) => {
+  const x = categoryGroup(c);
+  return `${x.group || "Tutti"}|${x.tipologia || "Tutte"}`;
+};
+
+/**
+ * La classifica generale del campionato, per la pagina Classifiche: dove sei tu (posto, categoria, punti),
+ * poi gli arcieri per categoria o le compagnie. Si apre sulla tua categoria, con te e la tua compagnia
+ * evidenziati anche quando siete lontani dai primi.
+ */
+export function FitastGeneral() {
+  const { data: who } = useLoad("fitast-general-ours", () => fitastGeneralOurs());
+  const league = useFitastLeague(who?.companies ?? NO_CRESTS);
+  const [view, setView] = useState<"arcieri" | "compagnie">("arcieri");
+  const [team, setTeam] = useState<string | null>(null);
+  const ours = useMemo(() => who?.ours ?? [], [who]);
+  const me = ours.find((o) => o.me) ?? null;
+  const myTeam = who?.teams?.[0] ?? "";
+  const keys = useMemo(() => new Map(ours.map((o) => [`${nameKey(o.name)}|${teamKey(o.team)}`, o.me ? ("tu" as const) : ("nostro" as const)])), [ours]);
+  const mark = useCallback((r: StandingRow) => keys.get(`${nameKey(r.name)}|${teamKey(r.team ?? "")}`) ?? null, [keys]);
+  const teamKeys = useMemo(() => new Set((who?.teams ?? []).map((t) => teamKey(t)).filter((k) => k.length >= 3)), [who]);
+  const markTeam = useCallback((r: StandingRow) => (teamKeys.has(teamKey(r.name)) ? ("nostro" as const) : null), [teamKeys]);
+  // i nostri in quella classifica, con il posto che hanno lì (non quello della categoria più precisa)
+  const far = useCallback(
+    (it: Standing) => {
+      const k = catKey(it.category);
+      return ours
+        .flatMap((o) => {
+          const e = o.entries.find((x) => x.category === it.category) ?? o.entries.find((x) => catKey(x.category) === k);
+          return e ? [{ place: e.place, name: o.name, team: o.team, score: e.score, camp: e.camp }] : [];
+        })
+        .sort((a, b) => (a.place ?? 1e9) - (b.place ?? 1e9));
+    },
+    [ours],
+  );
+  const start = me ? categoryGroup(me.category) : null;
+  if (league.loading && !league.data) return <Loading />;
+  return (
+    <div className="grid gap-3">
+      <FitastHeader league={league} />
+      {me ? (
+        <Card className="flex items-center gap-3">
+          <CrestMark crest={league.crestOf(me.team)} team={me.team} size={46} />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs text-muted">La tua posizione</p>
+            <p className="font-display text-[1.7rem] leading-none tabular-nums">
+              {me.place ? `${me.place}°` : "—"}
+              {me.size ? <span className="ml-1.5 text-base text-muted">su {me.size}</span> : null}
+            </p>
+            <p className="mt-1 truncate text-xs text-muted">{[titleName(me.category), me.camp != null ? `${num(me.camp)} pt campionato` : ""].filter(Boolean).join(" · ")}</p>
+            <p className="truncate text-xs text-muted">{titleName(me.team)}</p>
+          </div>
+        </Card>
+      ) : null}
+      <Segmented value={view} onChange={setView} options={[{ id: "arcieri", label: "Arcieri" }, { id: "compagnie", label: "Compagnie" }]} />
+      {view === "arcieri" ? (
+        <Card className="grid gap-3">
+          <div>
+            <h3 className="font-display text-xl">Classifica generale arcieri</h3>
+            <p className="text-xs text-muted">Punti del campionato per categoria e tipo d'arco.{ours.length ? " In evidenza tu e gli arcieri della tua compagnia." : ""}</p>
+          </div>
+          <SplitBoard items={league.genAr} crestOf={league.crestOf} limit={10} empty={league.running ? "In lettura…" : "Ancora non letta: tocca Aggiorna."} start={start} mark={mark} far={far} />
+          {myTeam && league.genAr.length ? (
+            <button type="button" onClick={() => setTeam(myTeam)} className="aa-chip justify-self-center px-4 py-2 text-sm">
+              Tutti i nostri arcieri nel campionato
+            </button>
+          ) : null}
+        </Card>
+      ) : (
+        <Card className="grid gap-3">
+          <div>
+            <h3 className="font-display text-xl">Classifica generale compagnie</h3>
+            <p className="text-xs text-muted">I punti del campionato di ogni compagnia.</p>
+          </div>
+          <SplitBoard items={league.genSq} crestOf={league.crestOf} team limit={40} empty={league.running ? "In lettura…" : "Ancora non letta: tocca Aggiorna."} mark={markTeam} />
+        </Card>
+      )}
+      {team ? <TeamArchersSheet team={team} crest={league.crestOf(team)} onClose={() => setTeam(null)} /> : null}
     </div>
   );
 }
