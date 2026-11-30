@@ -25,7 +25,9 @@ import sys
 import numpy as np
 from matplotlib.path import Path as MPath
 from scipy.ndimage import gaussian_filter, map_coordinates
-from scipy.spatial import cKDTree
+from scipy.spatial import Delaunay, cKDTree
+
+from fibre_retto import evaluate, models, rectus
 
 H = 0.004  # m, passo della griglia
 X0, X1, Y0, Y1 = -0.15, 0.15, 0.74, 1.01
@@ -51,15 +53,41 @@ def verts(meta, raw, b):
     return p, blk
 
 
-def surface(meta, raw):
+def seg_d(P, A, B):
+    A, B = np.array(A), np.array(B)
+    ab = B - A
+    tt = np.clip(((P - A) @ ab) / (ab @ ab), 0, 1)
+    return np.linalg.norm(P - (A + tt[:, None] * ab), axis=1)
+
+
+def sm(e0, e1, x):
+    u = np.clip((x - e0) / (e1 - e0), 0, 1)
+    return u * u * (3 - 2 * u)
+
+
+def tend_of(P2):
+    """crema (fascia, tendine) dove serve: lungo i legamenti inguinali ai lati, sul pube in basso, la linea alba"""
+    side = np.minimum(seg_d(P2, OUTLINE[0], OUTLINE[5]), seg_d(P2, OUTLINE[2], OUTLINE[3]))
+    # bordi netti come le intersezioni del retto (una sfumatura larga 1 cm sembrava sfocata)
+    band = 1 - sm(0.0185, 0.0235, side)
+    pubis = 1 - sm(0.795, 0.806, P2[:, 1])
+    # linea alba: stretta, fino al pube (sotto il mezzo dei due retti, dove si incontrano le loro fibre)
+    alba = 1 - sm(0.0016, 0.0038, np.abs(P2[:, 0]))
+    return np.clip(np.maximum(np.maximum(band, pubis), alba), 0, 1)
+
+
+def surface(bodies):
+    """bodies: (meta, raw) di tutti i corpi; la fascia sta davanti a muscoli, ossa e nervi di ognuno (i corpi
+    semplificati non coincidono con quello fitto: con un corpo solo, negli altri i muscoli bucavano la fascia)"""
     pts = []
-    for b in meta['batches']:
-        # anche i nervi: la fascia li copre (quelli del triangolo femorale restano sotto)
-        if b['layer'] not in ('muscle', 'bone', 'nerve'):
-            continue
-        p, _ = verts(meta, raw, b)
-        m = (p[:, 1] > Y0 - BALL) & (p[:, 1] < Y1 + BALL) & (np.abs(p[:, 0]) < X1 + BALL) & (p[:, 2] > -0.05)
-        pts.append(p[m])
+    for meta, raw in bodies:
+        for b in meta['batches']:
+            # anche i nervi: la fascia li copre (quelli del triangolo femorale restano sotto)
+            if b['layer'] not in ('muscle', 'bone', 'nerve') or b.get('parte') == 'pube':
+                continue
+            p, _ = verts(meta, raw, b)
+            m = (p[:, 1] > Y0 - BALL) & (p[:, 1] < Y1 + BALL) & (np.abs(p[:, 0]) < X1 + BALL) & (p[:, 2] > -0.05)
+            pts.append(p[m])
     P = np.concatenate(pts)
     nx = int(round((X1 - X0) / H)) + 1
     ny = int(round((Y1 - Y0) / H)) + 1
@@ -89,66 +117,86 @@ def surface(meta, raw):
     # in basso, tra le cosce, la fascia si ripiega indietro (fino a 4 cm) e si arrotonda
     k = np.clip((0.805 - Y) / 0.043, 0, 1)
     S = S - 0.04 * k * k
-    inside = MPath(OUTLINE).contains_points(np.c_[X.ravel(), Y.ravel()]).reshape(X.shape)
-    # celle con i quattro angoli dentro il contorno
-    cell = inside[:-1, :-1] & inside[1:, :-1] & inside[:-1, 1:] & inside[1:, 1:]
-    used = np.zeros_like(inside)
-    used[:-1, :-1] |= cell
-    used[1:, :-1] |= cell
-    used[:-1, 1:] |= cell
-    used[1:, 1:] |= cell
-    idx = -np.ones(X.shape, np.int64)
-    idx[used] = np.arange(used.sum())
-    V = np.c_[X[used], Y[used], S[used]]
-    tris = []
-    for j, i in zip(*np.nonzero(cell)):
-        a, b_, c, d = idx[j, i], idx[j, i + 1], idx[j + 1, i + 1], idx[j + 1, i]
-        # visti da davanti (+z) in senso antiorario
-        tris += [(a, b_, c), (a, c, d)]
-    I = np.array(tris, np.int64)
-    # bordo liscio: i punti del bordo della griglia vanno sul contorno (niente gradini)
-    e = np.sort(np.r_[I[:, [0, 1]], I[:, [1, 2]], I[:, [2, 0]]], axis=1)
-    ue, cnt = np.unique(e, axis=0, return_counts=True)
-    border = np.unique(ue[cnt == 1].ravel())
+    # maglia: punti della griglia dentro il contorno (lontani dal bordo) e punti sul contorno ogni H, uniti con
+    # Delaunay; restano i triangoli con baricentro e lati dentro. Il bordo è il contorno stesso: niente gradini
+    # né triangoli rovesciati (la griglia tagliata e i punti del bordo spostati facevano denti lungo i lati)
+    path = MPath(OUTLINE)
     O = np.array(OUTLINE + OUTLINE[:1])
-    for v in border:
-        p = V[v, :2]
-        best, bd = p, 1e9
+
+    def dist_outline(Q):
+        d = np.full(len(Q), 1e9)
         for k_ in range(len(O) - 1):
             a_, b2 = O[k_], O[k_ + 1]
             ab = b2 - a_
-            tt = np.clip(np.dot(p - a_, ab) / np.dot(ab, ab), 0, 1)
-            c_ = a_ + ab * tt
-            dd = np.linalg.norm(c_ - p)
-            if dd < bd:
-                best, bd = c_, dd
-        if bd < 2.5 * H:
-            V[v, :2] = best
+            tt = np.clip(((Q - a_) @ ab) / (ab @ ab), 0, 1)
+            d = np.minimum(d, np.linalg.norm(Q - (a_ + tt[:, None] * ab), axis=1))
+        return d
+    # punti della griglia appena spostati a caso (sempre gli stessi): su una griglia regolare l'arrotondamento
+    # delle coordinate delle fibre (un byte) si ripeteva uguale e la luce sui fasci faceva un disegno a rombi
+    # (solo nel rosso lontano dai bordi crema: lì la griglia regolare tiene dritti i bordi)
+    G2 = np.c_[X.ravel(), Y.ravel()]
+    red = np.ones(len(G2), bool)
+    for dx, dy in ((0, 0), (1.5, 0), (-1.5, 0), (0, 1.5), (0, -1.5), (1, 1), (-1, -1), (1, -1), (-1, 1)):
+        red &= tend_of(G2 + np.array([dx, dy]) * H) < 0.002
+    G2 = G2 + np.random.default_rng(7).uniform(-0.3 * H, 0.3 * H, G2.shape) * red[:, None]
+    keep = path.contains_points(G2) & (dist_outline(G2) > 0.6 * H)
+    # punti anche sulle linee dove il crema comincia e finisce (lati, linea alba, pube): il passaggio dal rosso al
+    # crema segue quelle linee invece dei triangoli della griglia (bordi dritti, senza scalini)
+    feat = []
+    cen = np.array(OUTLINE).mean(0)
+    for a_, b2 in ((OUTLINE[0], OUTLINE[5]), (OUTLINE[2], OUTLINE[3])):
+        a_, b2 = np.array(a_), np.array(b2)
+        u = (b2 - a_) / np.linalg.norm(b2 - a_)
+        nrm = np.array([-u[1], u[0]])
+        if np.dot(cen - a_, nrm) < 0:
+            nrm = -nrm
+        n_ = int(np.ceil(np.linalg.norm(b2 - a_) / H)) + 1
+        for d in (0.0185, 0.021, 0.0235):
+            for j in range(-4, n_ + 4):
+                feat.append(a_ + u * (j * H) + nrm * d)
+    for xv in (-0.0038, -0.0016, 0.0, 0.0016, 0.0038):
+        for yv in np.arange(Y0, Y1, H):
+            feat.append((xv, yv))
+    for yv in (0.795, 0.8005, 0.806):
+        for xv in np.arange(X0, X1, H):
+            feat.append((xv, yv))
+    feat = np.array(feat)
+    feat = feat[path.contains_points(feat) & (dist_outline(feat) > 0.3 * H)]
+    # niente punti doppi sugli incroci delle linee
+    feat = feat[np.unique(np.round(feat / (0.3 * H)).astype(np.int64), axis=0, return_index=True)[1]]
+    near = cKDTree(feat).query(G2[keep])[0] < 0.45 * H
+    gk = G2[keep][~near]
+    edge = []
+    for k_ in range(len(O) - 1):
+        a_, b2 = O[k_], O[k_ + 1]
+        n_ = max(2, int(np.ceil(np.linalg.norm(b2 - a_) / H)))
+        for j in range(n_):
+            edge.append(a_ + (b2 - a_) * (j / n_))
+    P2 = np.r_[gk, feat, np.array(edge)]
+    tri = Delaunay(P2).simplices
+    A_, B_, C_ = P2[tri[:, 0]], P2[tri[:, 1]], P2[tri[:, 2]]
+    ok = path.contains_points((A_ + B_ + C_) / 3)
+    for M_ in ((A_ + B_) / 2, (B_ + C_) / 2, (C_ + A_) / 2):
+        ok &= path.contains_points(M_, radius=-1e-6) | (dist_outline(M_) < 1e-6)
+    tri = tri[ok]
+    # visti da davanti (+z) in senso antiorario
+    A_, B_, C_ = P2[tri[:, 0]], P2[tri[:, 1]], P2[tri[:, 2]]
+    cw = (B_[:, 0] - A_[:, 0]) * (C_[:, 1] - A_[:, 1]) - (B_[:, 1] - A_[:, 1]) * (C_[:, 0] - A_[:, 0]) < 0
+    tri[cw] = tri[cw][:, [0, 2, 1]]
+    used = np.unique(tri)
+    remap = -np.ones(len(P2), np.int64)
+    remap[used] = np.arange(len(used))
+    I = remap[tri]
+    V = np.c_[P2[used], np.zeros(len(used))]
     V[:, 2] = map_coordinates(S, [(V[:, 1] - Y0) / H, (V[:, 0] - X0) / H], order=1, mode='nearest')
     N = np.zeros_like(V)
     fn = np.cross(V[I[:, 1]] - V[I[:, 0]], V[I[:, 2]] - V[I[:, 0]])
     for k_ in range(3):
         np.add.at(N, I[:, k_], fn)
     N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
-    # fibre del basso ventre: scendono verso il pube e si stringono a «V» tra i due legamenti inguinali
-    xs = np.clip(0.034 + (V[:, 1] - 0.776) * (0.084 / 0.206), 0.02, 0.118)
-    t = np.clip((V[:, 1] - 0.77) / (0.985 - 0.77), 0, 1)
-    a = np.clip((V[:, 0] + xs) / (2 * xs), 0, 1)
-    # crema (fascia, tendine) dove serve: lungo i legamenti inguinali ai lati, sul pube in basso, la linea alba
-    def seg_d(P, A, B):
-        A, B = np.array(A), np.array(B)
-        ab = B - A
-        tt = np.clip(((P - A) @ ab) / (ab @ ab), 0, 1)
-        return np.linalg.norm(P - (A + tt[:, None] * ab), axis=1)
-    P2 = V[:, :2]
-    side = np.minimum(seg_d(P2, OUTLINE[0], OUTLINE[5]), seg_d(P2, OUTLINE[2], OUTLINE[3]))
-    sm = lambda e0, e1, x: np.clip((x - e0) / (e1 - e0), 0, 1) ** 2 * (3 - 2 * np.clip((x - e0) / (e1 - e0), 0, 1))
-    band = 1 - sm(0.016, 0.025, side)
-    pubis = 1 - sm(0.79, 0.812, V[:, 1])
-    alba = (1 - sm(0.0018, 0.0042, np.abs(V[:, 0]))) * sm(0.83, 0.86, V[:, 1]) * 0.85
-    tend = np.clip(np.maximum(np.maximum(band, pubis), alba), 0, 1)
+    tend = tend_of(V[:, :2])
     print('copertura del pube: vertici', len(V), 'triangoli', len(I), 'crema', round(float((tend > 0.5).mean()), 2))
-    return V, N, I, t, a, tend
+    return V, N, I, tend
 
 
 ADDOME = 38  # gruppo «addome» (retto dell'addome): colore e lavoro dei muscoli come il resto del ventre
@@ -173,7 +221,22 @@ def main(base, shape, redo=False):
             print(os.path.basename(base), 'ha già la copertura del pube')
             return
         raw = drop_old(meta, raw)
-    V, N, I, t, a, tend = shape
+    V, N, I, tend = shape
+    # fibre come quelle del retto dello stesso corpo, prolungate in basso (stessa distanza tra le righe e stessa
+    # scala dell'immagine dei fasci): la parte rossa sembra il retto che scende al pube, non un pezzo a sé.
+    # Lungo le fibre si aggiunge un giro intero dell'immagine (1/1,6): stesso disegno, valori dentro 0..1
+    _, rrec, rP, rsel = rectus(meta, raw)
+    t, a = evaluate(models(rP, rrec, rsel), V)
+    t = np.clip(t + 0.625, 0, 1)
+    # di traverso il retto parte da 0 sul suo bordo interno: verso la linea alba sarebbe sotto zero (tagliato,
+    # l'immagine si stirava). Mezzo valore in più è lo stesso disegno (due giri dell'immagine per 1, 17 righe
+    # per mezzo): per ogni lato si sceglie lo spostamento che non taglia la parte rossa
+    red = tend < 0.95
+    for side in (V[:, 0] > 0, V[:, 0] <= 0):
+        cut = [int((((a[side] + s_) < 0) | ((a[side] + s_) > 1))[red[side]].sum()) for s_ in (0.0, 0.5)]
+        a[side] += 0.5 if cut[1] < cut[0] else 0.0
+    a = np.clip(a, 0, 1)
+    print(os.path.basename(base), 'fibre del pube: lungo %.2f..%.2f traverso %.2f..%.2f' % (t.min(), t.max(), a.min(), a.max()))
     lo, hi = np.array(meta['lo']), np.array(meta['hi'])
     # segmenti e gruppo dal muscolo più vicino
     mp, mj = [], []
@@ -223,9 +286,12 @@ def main(base, shape, redo=False):
 if __name__ == '__main__':
     redo = '--rifai' in sys.argv
     bases = [x for x in sys.argv[1:] if x != '--rifai']
-    m0, r0 = load(bases[0])
-    if redo and 'pube' in m0.get('ritocchi', []):
-        r0 = drop_old(m0, r0)
-    shape = surface(m0, r0)
+    bodies = []
+    for b_ in bases:
+        m0, r0 = load(b_)
+        if 'pube' in m0.get('ritocchi', []):
+            r0 = drop_old(m0, r0)
+        bodies.append((m0, r0))
+    shape = surface(bodies)
     for base in bases:
         main(base, shape, redo)

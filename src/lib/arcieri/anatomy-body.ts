@@ -10,7 +10,7 @@ import { v3, type Build, type V3 } from "./anatomy-model";
 import type { Hand } from "./pose-analysis";
 import { sides } from "./pose-analysis";
 
-export type BodyBatch = { layer: "skin" | "bone" | "muscle" | "nerve"; vertices: number; indices: number; vOffset: number; iOffset: number };
+export type BodyBatch = { layer: "skin" | "bone" | "muscle" | "nerve"; vertices: number; indices: number; vOffset: number; iOffset: number; /** pezzo aggiunto ai dati (es. "pube": la copertura del pube) */ parte?: string };
 export type BodyMeta = {
   version: number;
   source: string;
@@ -115,7 +115,7 @@ export function loadBody(level: BodyLevel = "pieno"): Promise<BodyData | null> {
   return loading[level] ?? Promise.resolve(null);
 }
 /** versione dell'ombra nei solchi (scripts/anatomia/bake_ao.py): cambiandola il telefono la riscarica */
-const AO_VER = "1";
+const AO_VER = "2";
 /** ombra nei solchi (facoltativa: senza, il corpo si vede come prima) */
 async function loadAo(name: string, meta: BodyMeta): Promise<Uint8Array | null> {
   try {

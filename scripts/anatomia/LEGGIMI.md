@@ -42,11 +42,20 @@ Poi, nell'ordine:
     python3 add_pube.py ../../public/anatomia/corpo-hd ../../public/anatomia/corpo ../../public/anatomia/corpo-leggero
     python3 fix_nervi.py ../../public/anatomia/corpo ../../public/anatomia/corpo-leggero ../../public/anatomia/corpo-hd
     python3 sculpt_abs.py ../../public/anatomia/corpo-leggero ../../public/anatomia/corpo ../../public/anatomia/corpo-hd
+    python3 fibre_retto.py ../../public/anatomia/corpo-leggero ../../public/anatomia/corpo ../../public/anatomia/corpo-hd
+    python3 add_pube.py --rifai ../../public/anatomia/corpo-hd ../../public/anatomia/corpo ../../public/anatomia/corpo-leggero
     # per ultimo, dopo ogni modifica dei corpi:
     python3 bake_ao.py ../../public/anatomia/corpo-leggero ../../public/anatomia/corpo ../../public/anatomia/corpo-hd
 
 - `sculpt_abs.py`: retti dell'addome a blocchi in rilievo (faccia davanti levigata, cupole tra le tre intersezioni
   tendinee, solchi stretti alle intersezioni, strisce bianche più strette) e linea alba incassata di 2,5 mm;
+- `fibre_retto.py`: coordinate delle fibre del retto di nuovo lisce (lineari nella posizione: dopo la levigatura
+  di `sculpt_abs.py` erano mosse a caso e il retto sembrava fatto di schegge), normali della faccia davanti
+  levigate; le tre intersezioni tendinee non sono più nei vertici, le disegna la scheda grafica dalla coordinata
+  lungo le fibre (`uAbs` in `anatomy-render.ts`), strette e pulite anche sui corpi meno fitti;
+- `add_pube.py --rifai` (dopo `fibre_retto.py`): la copertura del pube si rifà davanti ai muscoli di tutti e tre i
+  corpi, con una maglia che segue il contorno e le linee dove comincia il crema (bordi dritti), e con le fibre del
+  retto dello stesso corpo prolungate fino al pube (stessa scala delle righe e dell'immagine dei fasci);
 - `bake_ao.py`: ombra nei solchi (occlusione ambientale vicina, entro 6 cm, solo tra parti che restano vicine anche
   in movimento) per ossa, muscoli e nervi, in `<corpo>-ao.bin` (un byte per vertice nell'ordine dei lotti). Va
   rifatta dopo ogni modifica dei corpi; cambiando il file aumentare `AO_VER` in `anatomy-body.ts`;

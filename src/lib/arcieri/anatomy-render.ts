@@ -146,6 +146,9 @@ uniform vec4 uIrisL; uniform vec4 uIrisR; uniform vec3 uIrisAx; uniform float uO
 uniform vec3 uSkin;
 // dettaglio del muscolo (immagine ripetuta lungo le fibre): R rilievo dei fasci, G chiaroscuro del tessuto, B fasce connettivali
 uniform sampler2D uFib; uniform float uFibOn;
+// retto dell'addome: gruppo (x, -1 se non c'è) e lotto della copertura del pube (y = 1); le tre intersezioni
+// tendinee si disegnano qui dalla coordinata lungo le fibre (strette e pulite anche sui corpi meno fitti)
+uniform vec2 uAbs;
 // taglio del braccio al polso della mano vera (normale verso la mano, distanza; normale nulla = niente)
 uniform vec4 uClipL; uniform vec4 uClipR;
 // visuale dall'occhio: la testa attorno alla camera non si disegna
@@ -290,6 +293,21 @@ void main(){
     // superficie bagnata dell'occhio: riflesso stretto e brillante della luce
     col += C1 * eyeK * (pow(max(dot(N, H), 0.0), 90.0) * 0.9 + pow(1.0 - ndv, 3.0) * 0.08);
   } else {
+    // canale dei tendini; sul retto dell'addome con le intersezioni tendinee (linea appena ondulata)
+    float td = vTend;
+    if (uAbs.y < 0.5 && abs(vGrp - uAbs.x) < 0.5 && vF.x > 0.4 && vF.x < 0.9) {
+#ifdef HAS_DERIV
+      float fx = fwidth(vF.x);
+#else
+      float fx = 0.002;
+#endif
+      float wv = 0.0025 * sin(vF.y * 31.0 + vF.x * 9.0);
+      float ib = 0.0;
+      ib = max(ib, 1.0 - smoothstep(0.0035, 0.0085 + fx, abs(vF.x - 0.46 + wv)));
+      ib = max(ib, 1.0 - smoothstep(0.0035, 0.0085 + fx, abs(vF.x - 0.66 + wv)));
+      ib = max(ib, 1.0 - smoothstep(0.0035, 0.0085 + fx, abs(vF.x - 0.84 + wv)));
+      td = max(td, ib * 0.65);
+    }
     // muscoli: rosso carne con piccole differenze da un muscolo all'altro, il ventre un po' più chiaro;
     // fasci appena accennati e la lucentezza a seta lungo le fibre (come nei preparati anatomici),
     // tendini e aponeurosi bianco perla e lucidi
@@ -323,7 +341,7 @@ void main(){
     // chiaroscuro del tessuto; le fasce connettivali tra i fasci appena più chiare
     float fascia = 0.0;
 #ifdef HAS_DERIV
-    if (uFibOn > 0.5 && vTend < 0.95) {
+    if (uFibOn > 0.5 && td < 0.95) {
       vec2 uv = vec2(vF.x * 1.6 + hash(vGrp + 11.0) * 7.0, vF.y * 2.0 + hash(vGrp + 5.0));
       vec2 du = dFdx(uv); vec2 dv = dFdy(uv);
       // vicino molti dettagli, lontano spariscono piano (niente sfarfallio)
@@ -336,12 +354,12 @@ void main(){
       vec3 sx = dFdx(sp); vec3 sy = dFdy(sp);
       vec3 r1 = cross(sy, N); vec3 r2 = cross(N, sx);
       float det = dot(sx, r1);
-      vec3 grad = sign(det) * (hx * r1 + hy * r2) * (0.09 * near * (1.0 - vTend));
+      vec3 grad = sign(det) * (hx * r1 + hy * r2) * (0.09 * near * (1.0 - td));
       N = normalize(abs(det) * N - grad);
       // il chiaroscuro del tessuto appena accennato (la trama a celle, forte, sembrava una rete);
       // restano le righe sottili delle fibre e il rilievo dei fasci
       fib *= mix(1.0, 0.9 + 0.2 * tx.g, 0.35 * near) * (1.0 - 0.06 * near * (0.5 - tx.r));
-      fascia = tx.b * 0.05 * near * (1.0 - vTend);
+      fascia = tx.b * 0.05 * near * (1.0 - td);
     }
 #endif
     float act = clamp(vAct, 0.0, 1.0);
@@ -354,7 +372,7 @@ void main(){
     // tendini e fasce: bianco avorio caldo (come nei preparati), lucidi
     vec3 tend = TEND;
     alb = mix(alb * fib, MUSC * vec3(1.6, 2.4, 2.6), clamp(fascia * 2.6 + streak * 0.16, 0.0, 1.0));
-    alb = mix(alb, tend, vTend * 0.9);
+    alb = mix(alb, tend, td * 0.9);
     // luce morbida (la carne lascia passare un po' di luce), bordi che si scuriscono tra un muscolo e l'altro
     ndv = clamp(dot(N, V), 0.0, 1.0);
     // ombra nei solchi tra un muscolo e l'altro (calcolata una volta sul corpo): tocca soprattutto la luce
@@ -381,13 +399,13 @@ void main(){
 #endif
     float wet = pow(max(dot(N, H), 0.0), 64.0) * 0.12;
     // riflessi della carne rossi (bianchi sembravano una patina rosata sul muscolo); bianchi solo sui tendini
-    vec3 sheen = mix(vec3(1.0, 0.55, 0.52), vec3(1.0), vTend);
-    col += C1 * sheen * (silk * (1.0 - 0.5 * vTend) + wet + vTend * pow(max(dot(N, H), 0.0), 24.0) * 0.12) * occ;
+    vec3 sheen = mix(vec3(1.0, 0.55, 0.52), vec3(1.0), td);
+    col += C1 * sheen * (silk * (1.0 - 0.5 * td) + wet + td * pow(max(dot(N, H), 0.0), 24.0) * 0.12) * occ;
     // controluce: stacca il corpo dallo sfondo
-    col += C3 * mix(vec3(1.0, 0.55, 0.52), vec3(1.0), vTend) * pow(1.0 - ndv, 3.0) * max(0.0, dot(N, L3) + 0.2) * 0.22;
+    col += C3 * mix(vec3(1.0, 0.55, 0.52), vec3(1.0), td) * pow(1.0 - ndv, 3.0) * max(0.0, dot(N, L3) + 0.2) * 0.22;
     // muscolo che lavora: si illumina dall'interno (come nelle tavole: il ventre acceso, i bordi più tenui)
     float pulse = 0.88 + 0.12 * sin(uTime * 4.4);
-    col += GLOW * on * (0.04 + 0.22 * pow(ndv, 1.6)) * pulse * (1.0 - vTend);
+    col += GLOW * on * (0.04 + 0.22 * pow(ndv, 1.6)) * pulse * (1.0 - td);
     // superficie stirata dove due segmenti tirano: più scura e senza luce (niente schegge luccicanti)
     col *= 1.0 - 0.4 * vStr;
   }
@@ -1054,6 +1072,7 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
     uCut: gl.getUniformLocation(bprog, "uCut"),
     uAOk: gl.getUniformLocation(bprog, "uAOk"),
     uFibOn: gl.getUniformLocation(bprog, "uFibOn"),
+    uAbs: gl.getUniformLocation(bprog, "uAbs"),
   };
   // ---- mani vere (pelle opaca) ----
   const hprog = gl.createProgram()!;
@@ -1482,7 +1501,7 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
     im.onerror = () => fibDone();
     im.src = "/anatomia/fibre.jpg";
   }
-  type GpuBody = { meta: BodyMeta; flex: FlexInfo; sample: SkinSample; batches: { layer: BodyBatch["layer"]; vb: WebGLBuffer; ob: WebGLBuffer; ib: WebGLBuffer; count: number }[]; eyes: ReturnType<typeof irisInfo> };
+  type GpuBody = { meta: BodyMeta; flex: FlexInfo; sample: SkinSample; batches: { layer: BodyBatch["layer"]; vb: WebGLBuffer; ob: WebGLBuffer; ib: WebGLBuffer; count: number; pube: boolean }[]; eyes: ReturnType<typeof irisInfo>; /** gruppo del retto dell'addome (-1: nessuno) */ abs: number };
   const bodies: Partial<Record<BodyLevel, GpuBody>> = {};
   /** il corpo usato per il disegno in corso */
   let body: GpuBody | null = null;
@@ -1495,6 +1514,7 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
     const st = body.meta.stride;
     for (const b of body.batches) {
       if (b.layer !== layer) continue;
+      gl.uniform2f(bl.uAbs, layer === "muscle" ? body.abs : -1, b.pube ? 1 : 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, b.vb);
       gl.vertexAttribPointer(bl.aP, 3, gl.UNSIGNED_SHORT, true, st, 0);
       gl.vertexAttribPointer(bl.aN, 3, gl.BYTE, true, st, 6);
@@ -1807,9 +1827,9 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
         const ib = gl.createBuffer()!;
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(data.buf, b.iOffset, b.indices), gl.STATIC_DRAW);
-        return { layer: b.layer, vb, ob, ib, count: b.indices };
+        return { layer: b.layer, vb, ob, ib, count: b.indices, pube: b.parte === "pube" };
       });
-      bodies[level] = { meta: data.meta, flex: flexOf(data), sample: skinSample(data), batches, eyes: irisInfo(data) };
+      bodies[level] = { meta: data.meta, flex: flexOf(data), sample: skinSample(data), batches, eyes: irisInfo(data), abs: data.meta.groups.indexOf("addome") };
       bound = "";
     },
     /** articolazioni del corpo appena disegnato (corpo vero adattato, mani sull'arco e sulla corda); null con la sagoma semplice */

@@ -348,7 +348,7 @@ export const sagomaView: { yaw: number; pitch: number; zoom: number; layers: Rec
   pitch: 0.06,
   zoom: 1,
   style: 0,
-  layers: { pelle: false, muscolo: true, osso: true, nervo: false, punti: true, quote: true },
+  layers: { pelle: false, muscolo: true, osso: true, nervo: true, punti: true, quote: true },
 };
 
 /**
@@ -617,7 +617,7 @@ export function Anatomy3D({
   const hudCanvas = useRef<HTMLCanvasElement>(null);
   /** sotto il corpo: fondo da studio, luce e ombre a terra */
   const stageCanvas = useRef<HTMLCanvasElement>(null);
-  const [layers, setLayers] = useState<Record<Layer, boolean>>({ pelle: false, muscolo: true, osso: true, nervo: false, punti: true, quote: true });
+  const [layers, setLayers] = useState<Record<Layer, boolean>>({ pelle: false, muscolo: true, osso: true, nervo: true, punti: true, quote: true });
   const layersRef = useRef(layers);
   layersRef.current = layers;
   // stile della tavola (studio scuro o tavola chiara), ricordato sul telefono
@@ -1441,7 +1441,14 @@ export function Anatomy3D({
   }, []);
 
   if (failed) return <p className="rounded-2xl bg-white/[0.04] p-3 text-sm text-muted">Il 3D non parte su questo telefono: le misure restano nell'analisi qui sopra.</p>;
-  const toggle = (k: Layer) => setLayers((l) => ({ ...l, [k]: !l[k] }));
+  /** accende o spegne insieme gli strati di una voce (come il primo: se era acceso si spengono tutti) */
+  const togglePair = (ks: readonly Layer[]) =>
+    setLayers((l) => {
+      const on = !l[ks[0]];
+      const n = { ...l };
+      for (const k of ks) n[k] = on;
+      return n;
+    });
   // comandi sobri, leggibili su tutti e due i fondi: grafite su chiaro, vetro scuro su scuro
   const pill = style ? "bg-[#22303a]/85" : "bg-black/45";
   const chipOn = style ? "bg-[#22303a] text-white ring-1 ring-[#22303a]" : "bg-white/20 text-white ring-1 ring-white/55";
@@ -1589,15 +1596,12 @@ export function Anatomy3D({
           <>
             {more ? (
               <div className="flex flex-wrap justify-center gap-1">
-                <button type="button" aria-pressed={layers.punti} onClick={() => toggle("punti")} className={cx(chip, layers.punti ? chipOn : chipOff)}>
-                  Punti
-                </button>
                 {/* la sagoma come nelle tavole di postura: le parti fuori misura si correggono e restano segnate in oro */}
                 <button type="button" aria-pressed={fixPose} onClick={() => setFixPose(!fixPose)} className={cx(chip, fixPose ? chipOn : chipOff)}>
                   Postura corretta
                 </button>
                 {/* lunghezza dell'arco: dal video (le punte trovate nei fotogrammi) o scelta a mano */}
-                <label className={cx(chip, "relative cursor-pointer", bowIn ? chipOn : chipOff)}>
+                <label className={cx(chip, "relative inline-flex cursor-pointer items-center", bowIn ? chipOn : chipOff)}>
                   {bowIn ? `Arco ${bowIn}″` : "Arco: dal video"}
                   <select aria-label="Lunghezza dell'arco nel 3D" value={bowIn ?? ""} onChange={(e) => chooseBow(e.target.value ? Number(e.target.value) : null)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
                     <option value="">Lunghezza dal video</option>
@@ -1614,12 +1618,13 @@ export function Anatomy3D({
               <button type="button" aria-pressed={real} onClick={() => setReal(!real)} className={cx(chip, real ? chipOn : chipOff)}>
                 Pelle
               </button>
-              {([["muscolo", "Muscoli"], ["osso", "Scheletro"], ["nervo", "Nervi"], ["quote", "Misure"]] as const).map(([k, label]) => (
-                <button key={k} type="button" aria-pressed={layers[k]} onClick={() => toggle(k)} className={cx(chip, layers[k] ? chipOn : chipOff)}>
+              {/* una voce per coppia: muscoli con i loro nervi, punti delle articolazioni con le misure */}
+              {([[["muscolo", "nervo"], "Muscoli e nervi"], [["osso"], "Scheletro"], [["punti", "quote"], "Punti e misure"]] as const).map(([ks, label]) => (
+                <button key={label} type="button" aria-pressed={layers[ks[0]]} onClick={() => togglePair(ks)} className={cx(chip, layers[ks[0]] ? chipOn : chipOff)}>
                   {label}
                 </button>
               ))}
-              <button type="button" aria-expanded={more} aria-label={more ? "Meno strati" : "Altri strati: punti, postura corretta, lunghezza dell'arco"} onClick={() => setMore(!more)} className={cx(chip, "px-2", more ? chipOn : chipOff)}>
+              <button type="button" aria-expanded={more} aria-label={more ? "Meno strati" : "Altri strati: postura corretta, lunghezza dell'arco"} onClick={() => setMore(!more)} className={cx(chip, "px-2", more ? chipOn : chipOff)}>
                 <svg viewBox="0 0 24 24" width={16} height={16} aria-hidden fill="currentColor"><circle cx="5" cy="12" r="1.9" /><circle cx="12" cy="12" r="1.9" /><circle cx="19" cy="12" r="1.9" /></svg>
               </button>
             </div>
