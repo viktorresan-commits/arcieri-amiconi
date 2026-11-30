@@ -312,6 +312,77 @@ export type Grips = {
  * vicino a quello del modello, soprattutto nel piano del video (la profondità è la misura meno sicura).
  */
 const ARM_TOL = 0.06;
+const DEG = Math.PI / 180;
+
+/** busto per i controlli delle pose: centro delle spalle e del bacino, su, davanti */
+function torsoOf(J: Record<number, V3>) {
+  const shM = lerp(J[11], J[12], 0.5);
+  const hipM = lerp(J[23], J[24], 0.5);
+  const up = norm(sub(shM, hipM));
+  const lrS = norm(sub(J[11], J[12]));
+  return { shM, hipM, up, lrS, fwd: norm(cross(lrS, up)) };
+}
+
+/** distanza del punto p dal tratto a-b */
+function segDist(p: V3, a: V3, b: V3) {
+  const ab = sub(b, a);
+  const t = Math.max(0, Math.min(1, dot(sub(p, a), ab) / Math.max(1e-9, dot(ab, ab))));
+  return len(sub(p, add(a, mul(ab, t))));
+}
+
+/**
+ * Quanto è impossibile la posizione del gomito E per il braccio con spalla S e polso W (0 = va bene). Tre limiti
+ * del corpo vero: il gomito non passa davanti al petto oltre 140° dal fianco (la spalla non si chiude di più),
+ * non entra nel busto, e l'avambraccio non attraversa la testa.
+ */
+function elbowStrain(J: Record<number, V3>, T: ReturnType<typeof torsoOf>, S: V3, E: V3, W: V3, lat: V3) {
+  let k = 0;
+  const u = sub(E, S);
+  const uh = sub(u, mul(T.up, dot(u, T.up)));
+  const hf = len(uh) / (len(u) || 1);
+  if (hf > 0.3) {
+    const th = Math.atan2(dot(uh, T.fwd), dot(uh, lat));
+    if (th > 140 * DEG) k += ((th - 140 * DEG) / (20 * DEG)) * Math.min(1, (hf - 0.3) / 0.3);
+  }
+  // dentro il busto: ellisse larga 15 cm di lato e 11 cm davanti, tra bacino e quattro quinti delle spalle
+  const ab = sub(T.shM, T.hipM);
+  const t = dot(sub(E, T.hipM), ab) / Math.max(1e-9, dot(ab, ab));
+  if (t > 0 && t < 0.85) {
+    const d = sub(E, add(T.hipM, mul(ab, t)));
+    const inside = 1 - Math.hypot(dot(d, T.lrS) / 0.15, dot(d, T.fwd) / 0.11);
+    if (inside > 0) k += inside * 3;
+  }
+  if (J[7] && J[8]) {
+    const hc = lerp(J[7], J[8], 0.5);
+    const dh = segDist(hc, E, W);
+    if (dh < 0.085) k += (0.085 - dh) / 0.02;
+  }
+  return k;
+}
+
+/**
+ * Il braccio può arrivare con il polso in W senza una posa impossibile? Lunghezze del corpo (al più l'8% in
+ * più), gomito sul cerchio delle due ossa nel punto meno impossibile e più vicino a quello del gesto.
+ */
+export function armPlausible(meta: BodyMeta, J: Record<number, V3>, side: "L" | "R", W: V3): boolean {
+  const [sh, el, wr, base] = side === "L" ? [11, 13, 15, 33] : [12, 14, 16, 54];
+  const rs = meta.rest[String(sh)], re = meta.rest[String(el)], rw = meta.rest[String(wr)];
+  if (!rs || !re || !rw || !J[sh] || !J[el] || !J[11] || !J[12] || !J[23] || !J[24]) return true;
+  const r11 = meta.rest["11"], r12 = meta.rest["12"], r23 = meta.rest["23"], r24 = meta.rest["24"];
+  const kT = Math.max(0.5, Math.min(2, len(sub(lerp(J[11], J[12], 0.5), lerp(J[23], J[24], 0.5))) / (len(sub(lerp(r11, r12, 0.5), lerp(r23, r24, 0.5))) || 1)));
+  const reachMax = (len(sub(re, rs)) + len(sub(rw, re))) * kT * 1.08;
+  if (len(sub(W, J[sh])) > reachMax) return false;
+  const Jt: Record<number, V3> = { ...J, [wr]: W };
+  if (J[base]) {
+    const dW = sub(W, J[base]);
+    for (let k = 0; k < 21; k++) if (J[base + k]) Jt[base + k] = add(J[base + k], dW);
+  }
+  const out = armLengths(meta, Jt);
+  const T = torsoOf(Jt);
+  const lat = side === "L" ? T.lrS : mul(T.lrS, -1);
+  return elbowStrain(Jt, T, J[sh], out[el], W, lat) < 0.25;
+}
+
 function armLengths(meta: BodyMeta, J: Record<number, V3>): Record<number, V3> {
   const rest = (i: number) => meta.rest[String(i)];
   const r11 = rest(11), r12 = rest(12), r23 = rest(23), r24 = rest(24);
@@ -345,9 +416,13 @@ function armLengths(meta: BodyMeta, J: Record<number, V3>): Record<number, V3> {
       const p1 = perpTo(un, sub(E0, C), [0, 1, 0]);
       const p2 = cross(un, p1);
       const at = (th: number): V3 => add(C, add(mul(p1, r * Math.cos(th)), mul(p2, r * Math.sin(th))));
+      // vicino al gomito del gesto (sullo schermo conta di più), ma mai in una posa impossibile
+      const T = torsoOf(J);
+      const lat = sh === 11 ? T.lrS : mul(T.lrS, -1);
       const cost = (th: number) => {
-        const q = sub(at(th), E0);
-        return q[0] * q[0] + q[1] * q[1] + 0.3 * q[2] * q[2];
+        const E1 = at(th);
+        const q = sub(E1, E0);
+        return q[0] * q[0] + q[1] * q[1] + 0.3 * q[2] * q[2] + 0.02 * elbowStrain(J, T, S, E1, W, lat);
       };
       let best = 0;
       let bc = cost(0);

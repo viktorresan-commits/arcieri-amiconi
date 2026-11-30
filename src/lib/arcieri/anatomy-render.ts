@@ -3,7 +3,7 @@
  * Usato dalla vista 3D dell'analisi e dalle immagini dei muscoli per le zone del corpo.
  */
 import { v3, type GearMesh, type Model, type Part, type V3 } from "./anatomy-model";
-import { bodyMatrices, curlFrame, gripHole, groupValues, type BodyBatch, type BodyData, type BodyLevel, type BodyMeta } from "./anatomy-body";
+import { armPlausible, bodyMatrices, curlFrame, gripHole, groupValues, type BodyBatch, type BodyData, type BodyLevel, type BodyMeta } from "./anatomy-body";
 import { flexInfo, flexValues, skinWithMuscles, type FlexInfo } from "./anatomy-flex";
 import { loadGlb } from "./glb-geo";
 import { sides } from "./pose-analysis";
@@ -2010,6 +2010,22 @@ function wristBend(h: RigHand, pl: Placement, elbow: V3) {
   return { w, fa, ha, deg: (Math.acos(Math.max(-1, Math.min(1, v3.dot(fa, ha)))) * 180) / Math.PI };
 }
 
+/**
+ * La mano messa sull'arco o sulla corda si usa se il polso del gesto è lì vicino (12 cm), o fino a 25 cm se il
+ * braccio ci arriva con una posa possibile. Altrimenti nel video la mano non è lì (preparazione, rilascio) o
+ * la cocca stimata è fuori posto: tirandoci il braccio il gomito girava attorno al petto o l'avambraccio si
+ * avvolgeva sulla testa, pose impossibili. Allora la mano resta libera, attaccata al braccio.
+ */
+const REACH = 0.12;
+const REACH_FAR = 0.25;
+function reachable(meta: BodyMeta, model: Model, side: "L" | "R", h: RigHand, pl: Placement, wrist: V3 | undefined) {
+  if (!wrist || !model.J) return true;
+  const w = placeApply(pl, h.W);
+  const d = v3.len(v3.sub(w, wrist));
+  // fino a 25 cm il braccio ci arriva solo se la posa resta possibile (gomito, busto, testa)
+  return d <= REACH || (d <= REACH_FAR && armPlausible(meta, model.J, side, w));
+}
+
 /** oltre questa piega il polso della mano dell'arco sembra rotto */
 const BOW_WRIST_MAX = 28;
 
@@ -2107,7 +2123,12 @@ function rigHands(meta: BodyMeta, model: Model, mats: Float32Array, rig: HandRig
         const m = riser.m;
         const rf = { o: [m[12], m[13], m[14]] as V3, x: [m[0], m[1], m[2]] as V3, y: [m[4], m[5], m[6]] as V3, z: [m[8], m[9], m[10]] as V3 };
         const g = bowGrip(rig, s, rf, k);
-        out.push({ side: s, bones: g.bones, pl: easeBowWrist(h, g.pl, model.J[sd.bow[1]], model.J[sd.bow[2]], rf), kind: "arco", wrist: sd.bow[2] });
+        const pl = easeBowWrist(h, g.pl, model.J[sd.bow[1]], model.J[sd.bow[2]], rf);
+        if (reachable(meta, model, s, h, pl, model.J[sd.bow[2]])) out.push({ side: s, bones: g.bones, pl, kind: "arco", wrist: sd.bow[2] });
+        else {
+          const f = freeHand(h, a.W, a.F, a.N, k);
+          out.push({ side: s, bones: f.bones, pl: f.pl, kind: "libera", wrist: -1 });
+        }
       } else {
         const g = freeHand(h, a.W, a.F, a.N, k);
         out.push({ side: s, bones: g.bones, pl: g.pl, kind: "libera", wrist: -1 });
@@ -2137,7 +2158,11 @@ function rigHands(meta: BodyMeta, model: Model, mats: Float32Array, rig: HandRig
         const fwd = v3.norm(v3.sub(model.arrow.dir, v3.mul(up, v3.dot(model.arrow.dir, up))));
         const outV = v3.mul(v3.norm(v3.cross(fwd, up)), mir);
         const g = drawHook(h, { o: nock, fwd, up, out: outV }, k, mir, model.J![sd.draw[1]]);
-        out.push({ side: s, bones: g.bones, pl: g.pl, kind: "corda", wrist: sd.draw[2] });
+        if (reachable(meta, model, s, h, g.pl, model.J[sd.draw[2]])) out.push({ side: s, bones: g.bones, pl: g.pl, kind: "corda", wrist: sd.draw[2] });
+        else {
+          const f = freeHand(h, a.W, a.F, a.N, k);
+          out.push({ side: s, bones: f.bones, pl: f.pl, kind: "libera", wrist: -1 });
+        }
       } else {
         const g = freeHand(h, a.W, a.F, a.N, k);
         out.push({ side: s, bones: g.bones, pl: g.pl, kind: "libera", wrist: -1 });
@@ -2187,9 +2212,8 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
       if (r.wrist < 0 || !J[r.wrist]) continue;
       const w = placeApply(r.pl, rig[r.side].W);
       const d = v3.sub(w, J[r.wrist]);
-      // anche lontano il braccio raggiunge la mano: prima oltre 12 cm restava staccato e l'avambraccio finiva
-      // a mezz'aria accanto alla mano; solo una mano messa del tutto fuori posto resta com'è
-      if (v3.len(d) > 0.25) continue;
+      // la mano sull'attrezzo è già raggiungibile dal braccio (altrimenti è libera, sul braccio)
+      if (v3.len(d) > REACH_FAR + 0.01) continue;
       // tutta la mano con il polso: anche i suoi 21 punti, da cui l'avambraccio prende il polso (prima restava
       // dov'era e tra avambraccio e mano vera i muscoli si stiravano in fili dritti fino alle dita)
       J = { ...J };
