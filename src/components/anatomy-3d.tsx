@@ -494,6 +494,8 @@ export async function sagomaPainter(W: number, H: number, quality: "hd" | "pieno
   const memo = depthMemo();
   return {
     canvas: out,
+    /** articolazioni del corpo dell'ultima immagine (per le prove e per chi disegna sopra) */
+    joints: () => R.joints(),
     /** disegna la posa; smooth: inquadratura che segue piano (video), altrimenti esatta (foto) */
     paint(o: { lm: Landmark[]; aspect: number; hand: Hand; gear: Gear | null; cal: BoneCal | null; time: number; smooth?: boolean; view?: typeof sagomaView; /** centro dell'inquadratura scelto dal modello (es. una mano), per i dettagli */ at?: (m: Model) => V3; /** inquadratura "come il video" (con l'eventuale ingrandimento, in frazioni del riquadro) */ frameView?: { z: number; nx: number; ny: number } | null; /** crediti scritti sull'immagine (no per i fotogrammi del play: sotto c'è già la riga) */ credit?: boolean; /** posa già risolta sull'intero video (motion-solve) */ pre?: PrePose | null; /** visuale dell'arciere con il paglione */ aim?: { setup: AimSetup; distanceM: number; cam?: AimCam; mode?: AimMode } | null }) {
       const view = o.view ?? sagomaView;

@@ -1602,12 +1602,14 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
   const segRows = new Float32Array(63 * 4);
   const curlBuf = new Float32Array(32);
   const fingBuf = new Float32Array(16);
+  /** spostamento del busto lontano dalla corda nel fotogramma disegnato prima */
+  const leanMemo: { t?: number; shift?: V3 } = {};
   const drawBody = (model: Model, VP: Float32Array, eye: V3, L: Layers, focus: Set<string> | null | undefined, time: number, sil = false) => {
     if (!body || !model.J || !model.hand) return;
     const meta = body.meta;
     // le mani vere (dita piegate sull'arco e sulla corda) danno la posa anche a ossa e muscoli delle mani
     const useRig = !sil && Boolean(rig);
-    const { J, mats, skinMats, hands } = poseBody(meta, model, curlBuf, fingBuf, body.sample, useRig ? rig : null)!;
+    const { J, mats, skinMats, hands } = poseBody(meta, model, curlBuf, fingBuf, body.sample, useRig ? rig : null, sil ? null : leanMemo, time)!;
     if (useRig && rig && hands.length) atlasHandsFromRig(meta, mats, hands, rig, curlBuf, fingBuf);
     // i punti da disegnare sopra: le articolazioni del corpo disegnato, non quelle stimate prima di adattarlo
     if (!sil) lastJoints = posedJoints(meta, J, mats, useRig ? hands : [], useRig ? rig : null);
@@ -2180,7 +2182,7 @@ function rigHands(meta: BodyMeta, model: Model, mats: Float32Array, rig: HandRig
   return out;
 }
 
-export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new Float32Array(32), fing: Float32Array = new Float32Array(16), sample?: SkinSample | null, rig?: HandRig | null) {
+export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new Float32Array(32), fing: Float32Array = new Float32Array(16), sample?: SkinSample | null, rig?: HandRig | null, /** spostamento del busto del fotogramma prima (per non farlo saltare) */ memo?: { t?: number; shift?: V3 } | null, time?: number) {
   if (!model.J || !model.hand) return null;
   const sd = sides(model.hand);
   const side = (i: number): "L" | "R" => (i === 15 ? "L" : "R");
@@ -2245,9 +2247,20 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
     }
   }
   // in trazione la corda passa davanti al petto e sfiora al più bocca e mandibola: se il corpo ricostruito
-  // (la profondità è la misura più incerta del video) la porta sul petto o sulla spalla dell'arco, il corpo
+  // (la profondità è la misura più incerta del video) la porta sul petto o sulla spalla dell'arco, il busto
   // si sposta un poco indietro, lontano dalla corda; testa (ancoraggio) e mani (arco e corda) restano dove
-  // sono, collo e braccia si adattano di qualche centimetro
+  // sono, collo e braccia si adattano di qualche centimetro. I piedi restano a terra dove sono: il busto si
+  // inclina (spalle tutto, anche più di metà, ginocchia poco), non scivola tutto il corpo sul pavimento
+  const lean: [number, number][] = [[11, 1], [12, 1], [13, 0.5], [14, 0.5], [23, 0.6], [24, 0.6], [25, 0.25], [26, 0.25]];
+  const J0 = J;
+  const mats0 = mats;
+  const neck = J0[11] && J0[12] ? v3.lerp(J0[11], J0[12], 0.5) : null;
+  const leanBy = (shift: V3) => {
+    const out = { ...J0 };
+    for (const [i, w] of lean) if (J0[i]) out[i] = v3.add(J0[i], v3.mul(shift, w));
+    return out;
+  };
+  let shift: V3 = [0, 0, 0];
   if (sample && sample.n && model.arrow && (model.grip?.draw ?? 0) > 0.3) {
     const real = model.parts.filter((p) => p.id === "corda" && p.alt === "real");
     const ends = (real.length ? real : model.parts.filter((p) => p.id === "corda")).map((p): [V3, V3] => {
@@ -2255,15 +2268,9 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
       const ax: V3 = [p.m[4], p.m[5], p.m[6]];
       return [v3.sub(c, ax), v3.add(c, ax)];
     });
-    const body = [11, 12, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32];
-    const half = [13, 14];
-    const J0 = J;
-    // la testa resta dov'era e dritta: parte sempre dalla base del collo di prima dello spostamento
-    const neck = J0[11] && J0[12] ? v3.lerp(J0[11], J0[12], 0.5) : null;
     // al più 7 cm: oltre, la ricostruzione è troppo lontana dal vero per correggerla così
     const cap = 0.07;
     let moved = 0;
-    let shift: V3 = [0, 0, 0];
     for (let it = 0; it < 6 && ends.length && J[11] && J[12]; it++) {
       const g = stringGap(sample, skinMats, ends);
       if (g.d >= STRING_GAP || moved >= cap) break;
@@ -2286,22 +2293,36 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
       const push = Math.min(cap - moved, STRING_GAP - g.d + 0.004);
       shift = v3.add(shift, v3.mul(away, push));
       moved += push;
-      J = { ...J0 };
-      for (const i of body) if (J0[i]) J[i] = v3.add(J0[i], shift);
-      for (const i of half) if (J0[i]) J[i] = v3.add(J0[i], v3.mul(shift, 0.5));
+      J = leanBy(shift);
       mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms, neck);
       skinMats = mats;
     }
     // entrando e uscendo dalla trazione lo spostamento cresce e cala piano (niente corpo che salta)
     const k = Math.min(1, Math.max(0, ((model.grip?.draw ?? 0) - 0.3) / 0.25));
-    if (moved > 0 && k < 1) {
-      const kk = k * k * (3 - 2 * k);
-      J = { ...J0 };
-      for (const i of body) if (J0[i]) J[i] = v3.add(J0[i], v3.mul(shift, kk));
-      for (const i of half) if (J0[i]) J[i] = v3.add(J0[i], v3.mul(shift, 0.5 * kk));
-      mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms, neck);
-      skinMats = mats;
-    }
+    shift = v3.mul(shift, k * k * (3 - 2 * k));
+  }
+  // nel tempo lo spostamento cambia al più di 25 cm al secondo: al rilascio (la corda torna all'arco in un
+  // fotogramma) e quando la mano cambia posto all'ancoraggio il busto torna o si sposta in qualche decimo di
+  // secondo invece di saltare. Solo tra fotogrammi vicini (play o fotogrammi in fila); dopo un salto nel video no
+  if (memo) {
+    const dt = time != null && memo.t != null ? time - memo.t : NaN;
+    if (dt > 0 && dt < 0.5 && memo.shift) {
+      const d = v3.sub(shift, memo.shift);
+      const dl = v3.len(d);
+      const step = 0.25 * dt;
+      if (dl > step) shift = v3.add(memo.shift, v3.mul(d, step / dl));
+    } else if (dt === 0 && memo.shift) shift = memo.shift;
+    memo.t = time;
+    memo.shift = shift;
+  }
+  if (v3.len(shift) > 1e-4) {
+    J = leanBy(shift);
+    mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms, neck);
+    skinMats = mats;
+  } else if (J !== J0) {
+    J = J0;
+    mats = mats0;
+    skinMats = mats0;
   }
   return { J, mats, skinMats, grips, look, hands };
 }

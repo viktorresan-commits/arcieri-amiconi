@@ -347,6 +347,23 @@ export function analyzeShots(samples: Sample[], hand: Hand, cues: Cues = {}): An
   };
   // mano al viso nella tenuta in corso (si misura per ogni tiro)
   let anchorHf = 0;
+  /**
+   * Dove la mano era ferma al viso subito prima di t. Alcuni arcieri si fermano al mento e poi portano la mano
+   * più indietro, al collo o sotto l'orecchio, e restano lì fino al rilascio: l'ancoraggio di quel momento è il
+   * nuovo posto, non la mediana di tutta la tenuta. Vale solo una tenuta vera (la mano quasi immobile per almeno
+   * 0,3 s, finita da poco): dopo un rilascio la mano vicino al viso galleggia, non sta ferma così.
+   */
+  const stillHf = (t: number) => {
+    let k1 = idxAt(t - 0.2);
+    if (k1 > 0 && valid[k1].t > t - 0.2) k1--;
+    while (k1 > 0 && valid[k1].t >= t - 0.6 && speed[k1] >= 0.2) k1--;
+    if (valid[k1].t < t - 0.6 || speed[k1] >= 0.2) return anchorHf;
+    let k0 = k1;
+    while (k0 > 0 && speed[k0 - 1] < 0.2 && valid[k0 - 1].t >= t - 2) k0--;
+    if (valid[k1].t - valid[k0].t < 0.3) return anchorHf;
+    const h = median(valid.slice(k0, k1 + 1).map((v) => v.m.handFace));
+    return h < 0.8 ? Math.max(anchorHf, h) : anchorHf;
+  };
   let faceSeen = anchored;
   let loudest = 0;
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -379,7 +396,7 @@ export function analyzeShots(samples: Sample[], hand: Hand, cues: Cues = {}): An
       const h0 = hfAt(t - 0.25, t - 0.05);
       const h1 = hfAt(t + 0.2, t + 0.4);
       score += 1.5 * clamp((h1 - h0 - 0.06) / 0.2, -0.3, 1);
-      score -= 1.5 * clamp((h0 - anchorHf - 0.08) / 0.12, 0, 1);
+      score -= 1.5 * clamp((h0 - stillHf(t) - 0.08) / 0.12, 0, 1);
     }
     // braccio dell'arco giù quasi subito: l'arciere abbassa l'arco
     let up = 0;
@@ -459,7 +476,7 @@ export function analyzeShots(samples: Sample[], hand: Hand, cues: Cues = {}): An
     for (let i = from; i <= to; i++) {
       const sc = evidence(i);
       // la mano era già lontana dal viso: dopo il rilascio, non il rilascio
-      const away0 = faceSeen && hfAt(valid[i].t - 0.25, valid[i].t - 0.05) > anchorHf + 0.2;
+      const away0 = faceSeen && hfAt(valid[i].t - 0.25, valid[i].t - 0.05) > stillHf(valid[i].t) + 0.2;
       scores.push(away0 ? Math.min(sc, 0) : sc);
     }
     const top = Math.max(...scores, -Infinity);

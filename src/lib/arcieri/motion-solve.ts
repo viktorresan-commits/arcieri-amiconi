@@ -1244,15 +1244,44 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
   }
 
   // ---- arco: corpo rigido filtrato ----
+  const heads: (V3 | null)[] = new Array(n).fill(null);
   const bows: (BowPose | null)[] = frames.map((f, i) => {
     const lm = lms[i];
     if (!lm || !keep[i] || !Object.keys(J[i]).length) return null;
     try {
-      return buildModel(lm, aspect, hand, f.gear, cal, null, f.t, { J: J[i] })?.bowPose ?? null;
+      const m = buildModel(lm, aspect, hand, f.gear, cal, null, f.t, { J: J[i] });
+      if (m?.headF) heads[i] = m.headF;
+      return m?.bowPose ?? null;
     } catch {
       return null;
     }
   });
+  // dove guarda la testa, filtrato nel tempo: quando la mano passa davanti al viso i punti del viso saltano e la
+  // testa girava di 25° in un fotogramma. Una testa vera si gira in qualche decimo di secondo
+  const headFs: (V3 | undefined)[] = (() => {
+    const out: (V3 | undefined)[] = new Array(n).fill(undefined);
+    if (!heads.some(Boolean)) return out;
+    const comps = [0, 1, 2].map((c) => {
+      const y = new Float64Array(n);
+      const w = new Float64Array(n);
+      let last = 0;
+      for (let i = 0; i < n; i++) {
+        const h = heads[i];
+        if (h) {
+          y[i] = h[c];
+          w[i] = 1;
+          last = y[i];
+        } else y[i] = last;
+      }
+      return robustSmooth(y, w, lamFor(2.5, fs), 0.02);
+    });
+    for (let i = 0; i < n; i++) {
+      if (!heads[i]) continue;
+      const v: V3 = [comps[0][i], comps[1][i], comps[2][i]];
+      if (v3.len(v) > 0.3) out[i] = v3.norm(v);
+    }
+    return out;
+  })();
   const bowOk = bows.map(Boolean);
   const comp = (get: (b: BowPose) => number, fc: number) => {
     const y = new Float64Array(n);
@@ -1281,6 +1310,10 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
   const meas = okB.filter((b) => b.meas).map((b) => b.half).sort((a, b) => a - b);
   const halves = okB.map((b) => b.half).sort((a, b) => a - b);
   const half = meas.length >= 8 ? meas[Math.floor(meas.length * 0.6)] : halves.length ? halves[Math.floor(halves.length / 2)] : 0.8;
+  // una freccia sola per tutto il video: lunga quanto la trazione più lunga (tolti i salti) più la punta oltre il rest.
+  // Senza un tetto basso: se la trazione del modello è più lunga della freccia, la freccia si allungherebbe in tenuta
+  const draws = okB.filter((b) => b.nocked && b.draw != null).map((b) => b.draw as number).sort((a, b) => a - b);
+  const arrowLen = draws.length >= 5 ? Math.max(0.66, Math.min(1.1, draws[Math.floor(draws.length * 0.95)] + 0.05)) : undefined;
   // freccia sulla corda: dentro un tiro sempre; fuori solo se lo stato dura (niente sfarfallio)
   const nockRaw = bows.map((b, i) => Boolean(frames[i].armed) || Boolean(b?.nocked));
   const nocked = nockRaw.slice();
@@ -1310,6 +1343,6 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
     const fr = lm ? imageFrame(lm, aspect, fixes[i]) : null;
     // il fotogramma segue lo spostamento dei piedi a terra: "come il video" resta allineato
     const frame = fr ? { ...fr, yTop: fr.yTop + shiftOf[i], yBot: fr.yBot + shiftOf[i] } : undefined;
-    return { J: J[i], bow, palms: palms[i], frame, anchor: lowAnchor ? "mento" : "bocca" };
+    return { J: J[i], bow, palms: palms[i], frame, anchor: lowAnchor ? "mento" : "bocca", arrowLen, headF: headFs[i] };
   });
 }

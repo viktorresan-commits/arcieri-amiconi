@@ -304,14 +304,16 @@ export type Grips = {
 };
 
 /**
- * Braccia con la lunghezza dell'atlante (al più il 6% in più o in meno). In trazione il modello del gesto mette il
+ * Braccia con la lunghezza dell'atlante (al più il 15% in più o in meno: con il 6% in ancoraggio il gomito della corda
+ * finiva sopra la testa, con l'avambraccio davanti al viso, perché lì il video dà un omero corto e un avambraccio
+ * lungo; oltre il 20% i segmenti si deformano, vedi segMatrix). In trazione il modello del gesto mette il
  * gomito della corda dove l'avambraccio ha la sua lunghezza e l'omero restava corto anche del 30%; il segmento
  * dell'omero non scende sotto l'80% (vedi segMatrix), quindi la sua pelle passava il gomito di qualche centimetro e
  * l'avambraccio ripartiva più in qua: tra gomito e polso il braccio si piegava e si deformava. Spalla e polso (la
  * mano sulla corda o sull'arco) restano dove sono; il gomito va sul cerchio delle due lunghezze, nel punto più
  * vicino a quello del modello, soprattutto nel piano del video (la profondità è la misura meno sicura).
  */
-const ARM_TOL = 0.06;
+const ARM_TOL = 0.15;
 const DEG = Math.PI / 180;
 
 /** busto per i controlli delle pose: centro delle spalle e del bacino, su, davanti */
@@ -383,7 +385,13 @@ export function armPlausible(meta: BodyMeta, J: Record<number, V3>, side: "L" | 
   return elbowStrain(Jt, T, J[sh], out[el], W, lat) < 0.25;
 }
 
-function armLengths(meta: BodyMeta, J: Record<number, V3>): Record<number, V3> {
+/**
+ * Braccia con la lunghezza vera di omero e avambraccio. drawLine: in trazione (mano della corda in presa sulla
+ * corda) il gomito sta sul prolungamento della freccia dietro la cocca, come insegnano i manuali; quando i punti
+ * del video non tornano con le lunghezze vere (in ancoraggio il punto del polso cade sulla mano) è lì che va,
+ * invece di salire sopra la testa con l'avambraccio davanti al viso.
+ */
+function armLengths(meta: BodyMeta, J: Record<number, V3>, drawLine?: { side: 11 | 12; nock: V3; dir: V3; w: number } | null): Record<number, V3> {
   const rest = (i: number) => meta.rest[String(i)];
   const r11 = rest(11), r12 = rest(12), r23 = rest(23), r24 = rest(24);
   if (!r11 || !r12 || !r23 || !r24 || !J[11] || !J[12] || !J[23] || !J[24]) return J;
@@ -416,13 +424,28 @@ function armLengths(meta: BodyMeta, J: Record<number, V3>): Record<number, V3> {
       const p1 = perpTo(un, sub(E0, C), [0, 1, 0]);
       const p2 = cross(un, p1);
       const at = (th: number): V3 => add(C, add(mul(p1, r * Math.cos(th)), mul(p2, r * Math.sin(th))));
-      // vicino al gomito del gesto (sullo schermo conta di più), ma mai in una posa impossibile
+      // vicino al gomito del gesto (sullo schermo conta di più), ma mai in una posa impossibile. Il gomito di
+      // riferimento è nella direzione dell'omero del video alla lunghezza dell'omero del corpo: quando nel video il
+      // braccio non torna (in ancoraggio il punto del polso cade sulla mano e l'avambraccio sembra lungo il 20% in
+      // più) il gomito resta dalla sua parte (indietro e di lato, all'altezza della spalla) invece di salire sopra la
+      // testa con l'avambraccio davanti al viso
       const T = torsoOf(J);
       const lat = sh === 11 ? T.lrS : mul(T.lrS, -1);
+      const hd = sub(E0, S);
+      const hl = len(hd);
+      const Et = hl > 1e-4 ? add(S, mul(hd, a / hl)) : E0;
+      const line = drawLine && drawLine.side === sh && drawLine.w > 0 ? drawLine : null;
       const cost = (th: number) => {
         const E1 = at(th);
-        const q = sub(E1, E0);
-        return q[0] * q[0] + q[1] * q[1] + 0.3 * q[2] * q[2] + 0.02 * elbowStrain(J, T, S, E1, W, lat);
+        const q = sub(E1, Et);
+        let c = q[0] * q[0] + q[1] * q[1] + 0.3 * q[2] * q[2] + 0.02 * elbowStrain(J, T, S, E1, W, lat);
+        if (line) {
+          const v = sub(E1, line.nock);
+          const t = Math.max(0, dot(v, line.dir));
+          const off = sub(v, mul(line.dir, t));
+          c += 2 * line.w * dot(off, off);
+        }
+        return c;
       };
       let best = 0;
       let bc = cost(0);
@@ -453,7 +476,11 @@ function armLengths(meta: BodyMeta, J: Record<number, V3>): Record<number, V3> {
 }
 
 export function bodyMatrices(meta: BodyMeta, J0: Record<number, V3>, look?: V3, grips?: Grips, /** 32 numeri: la piega delle dita in presa per la scheda grafica (mano S, poi D) */ curl?: Float32Array, /** 16 numeri: piega di ogni dito dai punti della mano (nocca e falangi; mano S, poi D) */ fing?: Float32Array, /** corporatura dall'aura dell'arciere: spessore di busto, braccia, gambe e testa */ build?: Build, /** verso del palmo per mano, filtrato sull'intero video */ palms?: { L?: V3; R?: V3 } | null, /** base del collo della testa quando il busto è stato spostato senza la testa */ neck?: V3 | null): Float32Array {
-  const J = armLengths(meta, J0);
+  // in trazione: il prolungamento della freccia (dall'impugnatura alla cocca, oltre la cocca) per il gomito della corda
+  const hk = grips?.hook;
+  const wr = grips?.wrap;
+  const drawLine = hk && wr && hk.k > 0.3 && len(sub(hk.toward, wr.toward)) > 0.2 ? { side: (hk.side === "L" ? 11 : 12) as 11 | 12, nock: hk.toward, dir: norm(sub(hk.toward, wr.toward)), w: Math.min(1, (hk.k - 0.3) / 0.4) } : null;
+  const J = armLengths(meta, J0, drawLine);
   const rest = (i: number | string) => meta.rest[String(i)];
   const hasHand = (base: number) => Boolean(J[base] && J[base + 5] && J[base + 17]);
   // le mani da 21 punti hanno nocche vere: con quelle si usano le teste dei metacarpi del modello
