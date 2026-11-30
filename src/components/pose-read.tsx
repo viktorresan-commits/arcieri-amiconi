@@ -13,6 +13,8 @@ import { archeryKit } from "@/lib/arcieri/pose-kit";
 import { buildRecord } from "@/lib/arcieri/gesture-record";
 import { placeLabel, resetLabels } from "@/lib/arcieri/overlay-labels";
 import { audioOnsets, videoAudio } from "@/lib/arcieri/audio-onsets";
+import { rtmEngine, type Box as RtmBox, type RtmEngine } from "@/lib/arcieri/rtm-pose";
+import { fillRtm, fuseRtm, type RtmRead } from "@/lib/arcieri/rtm-fuse";
 export { archeryKit };
 import {
   PHASE_COLORS,
@@ -265,6 +267,10 @@ export function PoseRead() {
   };
   /** 100 punti in più (mani e viso): più preciso su ancoraggio, presa e dita, un po' più lento */
   const [detail, setDetail] = useState(true);
+  /** seconda lettura con RTMW (OpenMMLab) nell'analisi completa e nelle foto: corregge i punti che MediaPipe perde */
+  const [precise, setPreciseState] = useState(true);
+  const preciseRef = useRef(true);
+  const [rtmNote, setRtmNote] = useState("");
   const detailRef = useRef(detail);
   detailRef.current = detail;
   const [quality, setQualityState] = useState<Quality>("full");
@@ -347,6 +353,10 @@ export function PoseRead() {
       const q = localStorage.getItem("aa-pose-quality");
       if (q === "lite" || q === "full" || q === "heavy") setQualityState(q);
       if (localStorage.getItem("aa-pose-pro") === "0") setProState(false);
+      if (localStorage.getItem("aa-pose-rtmw") === "0") {
+        setPreciseState(false);
+        preciseRef.current = false;
+      }
     } catch {
       /* niente */
     }
@@ -359,6 +369,32 @@ export function PoseRead() {
       localStorage.setItem("aa-hand", next === "mancino" ? "left" : "right");
     } catch {
       /* niente */
+    }
+  }
+
+  function setPrecise(on: boolean) {
+    setPreciseState(on);
+    preciseRef.current = on;
+    try {
+      localStorage.setItem("aa-pose-rtmw", on ? "1" : "0");
+    } catch {
+      /* niente */
+    }
+  }
+
+  /** il motore RTMW, con l'avanzamento del download la prima volta; null se il telefono non ce la fa */
+  async function preciseEngine(): Promise<RtmEngine | null> {
+    if (!preciseRef.current) return null;
+    try {
+      setBusy("Preparo la lettura precisa (RTMW)…");
+      const e = await rtmEngine((done, total) => setBusy(`Scarico il modello della lettura precisa: ${Math.round((done / total) * 100)}% di 60 MB (solo la prima volta)`));
+      setRtmNote(`Lettura doppia: MediaPipe + RTMW${e.ep === "webgpu" ? " (scheda grafica)" : ""}.`);
+      return e;
+    } catch {
+      setRtmNote("Lettura precisa non disponibile su questo dispositivo: analisi con MediaPipe.");
+      return null;
+    } finally {
+      setBusy("");
     }
   }
 
@@ -848,6 +884,16 @@ export function PoseRead() {
       let lm = await detectOn(image, W, H);
       // seconda passata con lo zoom sulla persona trovata: più precisa se è lontana
       if (lm && !cropRef.current && followRef.current) lm = (await detectOn(image, W, H)) ?? lm;
+      const rtm = await preciseEngine();
+      if (rtm) {
+        setBusy("Ricontrollo i punti (RTMW)…");
+        try {
+          const got = await rtm.read(image, W, H, { mp: lm ? personBox(lm, 0) : null, prev: null, crop: cropRef.current });
+          if (got) lm = fuseRtm(lm, got.read, W / H);
+        } catch {
+          /* resta la lettura di MediaPipe */
+        }
+      }
       lastLm.current = lm;
       const g = lm ? safeGear(image, W, H, lm, handRef.current) : null;
       setGear(g);
@@ -930,6 +976,18 @@ export function PoseRead() {
       }
       const W = video.videoWidth;
       const H = video.videoHeight;
+      // seconda lettura (RTMW): ogni fotogramma se il telefono è veloce, altrimenti uno ogni tanto e
+      // nei fotogrammi in mezzo la sua correzione applicata a MediaPipe (fillRtm)
+      let rtm = await preciseEngine();
+      let rtmBox: RtmBox | null = null;
+      let rtmMs = 0;
+      let rtmStride = 1;
+      let rtmFails = 0;
+      const rawMp: (Landmark[] | null)[] = [];
+      const rtmReads: (RtmRead | null)[] = [];
+      let lastRead: RtmRead | null = null;
+      let lastRawMp: Landmark[] | null = null;
+      let lastReadAt = -99;
       // ogni fotogramma (30 al secondo, fino a 600 fotogrammi) e il modello più preciso: l'analisi
       // dura di più ma la sagoma segue il video senza buchi e con la profondità più affidabile
       const step = Math.max(1 / 30, (to - from) / 600);
@@ -947,6 +1005,35 @@ export function PoseRead() {
         wantAura.current = false;
         if (lastAura.current) auras.set(Math.round(video.currentTime * 1000), lastAura.current);
         if (sideSwap.current === null) undecided = out.length + 1;
+        let rr: RtmRead | null = null;
+        if (rtm && (out.length % rtmStride === 0 || !lm)) {
+          const t0 = performance.now();
+          try {
+            const got = await rtm.read(video, W, H, { mp: lm ? personBox(lm, 0) : null, prev: rtmBox, crop: cropRef.current });
+            if (got) {
+              rr = got.read;
+              rtmBox = got.box;
+            }
+          } catch {
+            // il modello si è fermato (memoria, scheda grafica): si continua con MediaPipe
+            rtmFails += 1;
+            if (rtmFails > 3) rtm = null;
+          }
+          const dt = performance.now() - t0;
+          rtmMs = rtmMs ? rtmMs * 0.8 + dt * 0.2 : dt;
+          // al massimo un terzo di secondo in più per fotogramma
+          rtmStride = Math.max(1, Math.min(6, Math.ceil(rtmMs / 350)));
+        }
+        rawMp.push(lm);
+        rtmReads.push(rr);
+        // tra una lettura RTMW e l'altra: la sua ultima correzione su MediaPipe (anche nell'anteprima)
+        const use = rr ?? (lastRead && out.length - lastReadAt <= 6 ? fillRtm([lastRawMp, lm], [lastRead, null])[1] : null);
+        if (rr) {
+          lastRead = rr;
+          lastRawMp = lm;
+          lastReadAt = out.length;
+        }
+        if (use) lm = fuseRtm(lm, use, W / H);
         if (lm) lm = smoothLm(prev, lm);
         prev = lm;
         // arco e freccia di ogni fotogramma: servono alle misure e alla sagoma mentre il video scorre
@@ -962,6 +1049,17 @@ export function PoseRead() {
         for (let i = 0; i < Math.min(undecided, out.length); i++) {
           const lm = out[i].lm;
           if (lm) out[i] = { ...out[i], m: metricsOf(lm, handRef.current, W / H, H) };
+        }
+      }
+      if (!cancel.current && rtmReads.some(Boolean) && rawMp.length === out.length) {
+        // lettura doppia su tutto il video: i fotogrammi senza RTMW prendono la correzione dei vicini
+        const filled = fillRtm(rawMp, rtmReads);
+        let prevF: Landmark[] | null = null;
+        for (let i = 0; i < out.length; i++) {
+          let l = fuseRtm(rawMp[i], filled[i], W / H);
+          if (l) l = smoothLm(prevF, l);
+          prevF = l;
+          out[i] = { ...out[i], lm: l, m: l ? metricsOf(l, handRef.current, W / H, H) : null };
         }
       }
       if (!cancel.current) {
@@ -1386,6 +1484,11 @@ export function PoseRead() {
         <input type="checkbox" checked={detail} onChange={(e) => setDetail(e.target.checked)} />
         <span><b className="text-text">Mani e viso (+100 punti)</b>: dita, presa dell'arco, bocca, naso e mento per un ancoraggio preciso. Cercati nell'analisi e a video fermo.</span>
       </label>
+      <label className="flex min-h-10 items-center gap-2 text-xs text-muted">
+        <input type="checkbox" checked={precise} onChange={(e) => setPrecise(e.target.checked)} />
+        <span><b className="text-text">Lettura precisa (RTMW)</b>: un secondo modello ricontrolla i punti nell'analisi completa e nelle foto. Corregge braccia e gambe che MediaPipe perde (arciere di schiena, mano della corda al viso) e trova sempre le dita. Scarica 60 MB la prima volta. Modello RTMW di OpenMMLab, licenza Apache-2.0.</span>
+      </label>
+      {rtmNote ? <p className="text-xs text-muted">{rtmNote}</p> : null}
       <div className="grid grid-cols-2 gap-1 rounded-2xl bg-white/[0.05] p-1">
         <button type="button" onClick={() => setLive(false)} className={`min-h-11 rounded-xl text-sm font-semibold transition ${!live ? "bg-primary text-primary-fg" : "text-muted"}`}>Video o foto</button>
         <button type="button" onClick={() => { setLive(true); resetMedia(); setKind("none"); }} className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl text-sm font-semibold transition ${live ? "bg-primary text-primary-fg" : "text-muted"}`}><span className="h-2 w-2 rounded-full bg-red-500" />Dal vivo</button>

@@ -1,0 +1,19 @@
+Modelli della "Lettura precisa" dell'Analisi del gesto (src/lib/arcieri/rtm-pose.ts)
+
+rtmw-l-v1.rtm.1 + rtmw-l-v1.rtm.2
+  RTMW-l (rtmw-dw-x-l_simcc-cocktail14_270e-256x192_20231122), 133 punti COCO-WholeBody.
+  Autori: OpenMMLab, progetto MMPose (https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose).
+  Origine: end2end.onnx da
+  https://download.openmmlab.com/mmpose/v1/projects/rtmw/onnx_sdk/rtmw-dw-x-l_simcc-cocktail14_270e-256x192_20231122.zip
+  (SHA-256 del file ONNX: 9a9bc17c13ff0a1e37507f45a037a21bc410cd08374b0e664c57d0080843aa58).
+  Licenza: Apache License 2.0 (LICENSE-Apache-2.0.txt).
+
+rtmdet-nano-v1.rtm
+  RTMDet-nano, rilevatore di persone del progetto RTMPose (OpenMMLab, MMPose), esportazione ONNX di
+  OpenMMLab Deploee. Licenza: Apache License 2.0 (LICENSE-Apache-2.0.txt).
+
+Modifiche: i file ONNX originali sono stati ricompressi nel formato "RTMQ" (scripts/rtm/pack.py): i pesi float32
+sono salvati come interi a 8 bit a blocchi di 64 valori, ciascuno con la sua scala (float16); il resto del file
+è identico. Il browser ricostruisce il file ONNX (stessa struttura e lunghezza) prima di aprirlo con
+onnxruntime-web (Microsoft, licenza MIT). Sui video di prova la differenza rispetto ai pesi originali è di
+circa 1 pixel (mediana) su 960.
