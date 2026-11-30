@@ -18,3 +18,5 @@ apk/*.keystore
 *.apk
 .env
 .env.*
+
+__pycache__/
