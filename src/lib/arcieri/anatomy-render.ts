@@ -71,13 +71,13 @@ void main(){
 
 /* corpo anatomico vero: ogni vertice segue due segmenti (deformazione sulla scheda grafica) */
 const BVS = `
-attribute vec3 aP; attribute vec3 aN; attribute vec2 aJ; attribute vec4 aM; attribute float aT;
+attribute vec3 aP; attribute vec3 aN; attribute vec2 aJ; attribute vec4 aM; attribute float aT; attribute float aO;
 uniform mat4 uVP; uniform vec4 uSeg[63]; uniform vec3 uLo; uniform vec3 uHi;
 uniform vec4 uAct[16]; uniform vec4 uBul[16]; uniform float uLayerV;
 uniform vec4 uCurl[8]; uniform vec2 uDita; uniform vec4 uFa[4];
 // mani vere al posto di quelle dell'atlante: segmenti del braccio (avambraccio, mano, dita, pollice; -9 = nessuno)
 uniform vec4 uArmL; uniform vec4 uArmR;
-varying vec3 vW; varying vec3 vN; varying vec2 vF; varying float vAct; varying float vFoc; varying float vTend; varying float vStr; varying float vGrp; varying vec3 vR; varying float vHide;
+varying vec3 vW; varying vec3 vN; varying vec2 vF; varying float vAct; varying float vFoc; varying float vTend; varying float vStr; varying float vGrp; varying vec3 vR; varying float vHide; varying float vAO;
 float pick(vec4 v, int k){ return k == 0 ? v.x : k == 1 ? v.y : k == 2 ? v.z : v.w; }
 vec3 rotA(vec3 v, vec3 ax, float a){ float c = cos(a); float s = sin(a); return v * c + cross(ax, v) * s + ax * dot(ax, v) * (1.0 - c); }
 // dita piegate in presa (prima di seguire i segmenti): terza falange, seconda, allargamento dell'indice, nocca
@@ -129,15 +129,17 @@ void main(){
   // lavoro e messa in evidenza nello stesso numero (meno uniformi: alcuni telefoni ne hanno poche)
   float pv = pick(uAct[gi], gk); float fc = floor(pv / 2.0) - 1.0;
   vAct = pv - (fc + 1.0) * 2.0; vFoc = fc;
-  vF = vec2(aM.z, aM.w) / 255.0; vTend = aT; vGrp = float(g);
+  vF = vec2(aM.z, aM.w) / 255.0; vTend = aT; vGrp = float(g); vAO = aO;
   float sg = w >= 0.5 ? aJ.x : aJ.y;
   vec4 dl = abs(vec4(sg) - uArmL); vec4 dr = abs(vec4(sg) - uArmR);
   vHide = min(min(dl.x, dl.y), min(dl.z, dl.w)) < 0.5 ? 1.0 : (min(min(dr.x, dr.y), min(dr.z, dr.w)) < 0.5 ? 2.0 : 0.0);
   vW = wp.xyz; vR = p; gl_Position = uVP * wp;
 }`;
 const BFS = `${PREC}
-varying vec3 vW; varying vec3 vN; varying vec2 vF; varying float vAct; varying float vFoc; varying float vTend; varying float vStr; varying float vGrp; varying vec3 vR; varying float vHide;
+varying vec3 vW; varying vec3 vN; varying vec2 vF; varying float vAct; varying float vFoc; varying float vTend; varying float vStr; varying float vGrp; varying vec3 vR; varying float vHide; varying float vAO;
 uniform vec3 uEye; uniform float uLayer; uniform float uAlpha; uniform float uDim; uniform float uTime; uniform float uStyle;
+// quanto si vede l'ombra nei solchi (0 = niente)
+uniform float uAOk;
 // occhi (a riposo): centro dell'iride e raggio, asse dello sguardo; uOnlyEyes: delle ossa solo gli occhi
 uniform vec4 uIrisL; uniform vec4 uIrisR; uniform vec3 uIrisAx; uniform float uOnlyEyes;
 // tono della pelle vera (lineare): quello del personaggio della prova 3D o quello scelto nell'avatar
@@ -277,7 +279,8 @@ void main(){
       }
     } else if (uOnlyEyes > 0.5) discard;
     float dif = wrapL(N, L1, 0.25);
-    vec3 light = C1 * dif + C2 * wrapL(N, L2, 0.3) + amb;
+    float occB = mix(1.0, 0.4 + 0.6 * vAO, uAOk * 0.8);
+    vec3 light = C1 * dif * mix(1.0, occB, 0.5) + (C2 * wrapL(N, L2, 0.3) + amb) * occB;
     // luce che passa nell'osso sottile: un tepore nelle ombre
     vec3 sss = vec3(0.16, 0.08, 0.04) * (1.0 - dif) * (0.6 + 0.4 * blot);
     float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.09 * (1.0 - poreA);
@@ -354,7 +357,11 @@ void main(){
     alb = mix(alb, tend, vTend * 0.9);
     // luce morbida (la carne lascia passare un po' di luce), bordi che si scuriscono tra un muscolo e l'altro
     ndv = clamp(dot(N, V), 0.0, 1.0);
-    vec3 light = C1 * wrapL(N, L1, 0.45) + C2 * wrapL(N, L2, 0.5) + amb;
+    // ombra nei solchi tra un muscolo e l'altro (calcolata una volta sul corpo): tocca soprattutto la luce
+    // diffusa e quella di riempimento, meno la principale; così i ventri restano pieni e i solchi si scavano
+    // mai sotto il 40% (nei solchi più stretti diventava una riga nera)
+    float occ = mix(1.0, 0.4 + 0.6 * vAO, uAOk);
+    vec3 light = C1 * wrapL(N, L1, 0.45) * mix(1.0, occ, 0.55) + (C2 * wrapL(N, L2, 0.5) + amb) * occ;
     float edge = mix(1.0, 0.5, pow(1.0 - ndv, 1.6));
     col = alb * light * edge;
     // lucentezza a seta lungo le fibre: la riga di luce corre di traverso al fascio
@@ -375,7 +382,7 @@ void main(){
     float wet = pow(max(dot(N, H), 0.0), 64.0) * 0.12;
     // riflessi della carne rossi (bianchi sembravano una patina rosata sul muscolo); bianchi solo sui tendini
     vec3 sheen = mix(vec3(1.0, 0.55, 0.52), vec3(1.0), vTend);
-    col += C1 * sheen * (silk * (1.0 - 0.5 * vTend) + wet + vTend * pow(max(dot(N, H), 0.0), 24.0) * 0.12);
+    col += C1 * sheen * (silk * (1.0 - 0.5 * vTend) + wet + vTend * pow(max(dot(N, H), 0.0), 24.0) * 0.12) * occ;
     // controluce: stacca il corpo dallo sfondo
     col += C3 * mix(vec3(1.0, 0.55, 0.52), vec3(1.0), vTend) * pow(1.0 - ndv, 3.0) * max(0.0, dot(N, L3) + 0.2) * 0.22;
     // muscolo che lavora: si illumina dall'interno (come nelle tavole: il ventre acceso, i bordi più tenui)
@@ -1017,6 +1024,7 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
     aJ: gl.getAttribLocation(bprog, "aJ"),
     aM: gl.getAttribLocation(bprog, "aM"),
     aT: gl.getAttribLocation(bprog, "aT"),
+    aO: gl.getAttribLocation(bprog, "aO"),
     uVP: gl.getUniformLocation(bprog, "uVP"),
     uSeg: gl.getUniformLocation(bprog, "uSeg"),
     uLo: gl.getUniformLocation(bprog, "uLo"),
@@ -1044,6 +1052,7 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
     uClipR: gl.getUniformLocation(bprog, "uClipR"),
     uFib: gl.getUniformLocation(bprog, "uFib"),
     uCut: gl.getUniformLocation(bprog, "uCut"),
+    uAOk: gl.getUniformLocation(bprog, "uAOk"),
     uFibOn: gl.getUniformLocation(bprog, "uFibOn"),
   };
   // ---- mani vere (pelle opaca) ----
@@ -1473,11 +1482,11 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
     im.onerror = () => fibDone();
     im.src = "/anatomia/fibre.jpg";
   }
-  type GpuBody = { meta: BodyMeta; flex: FlexInfo; sample: SkinSample; batches: { layer: BodyBatch["layer"]; vb: WebGLBuffer; ib: WebGLBuffer; count: number }[]; eyes: ReturnType<typeof irisInfo> };
+  type GpuBody = { meta: BodyMeta; flex: FlexInfo; sample: SkinSample; batches: { layer: BodyBatch["layer"]; vb: WebGLBuffer; ob: WebGLBuffer; ib: WebGLBuffer; count: number }[]; eyes: ReturnType<typeof irisInfo> };
   const bodies: Partial<Record<BodyLevel, GpuBody>> = {};
   /** il corpo usato per il disegno in corso */
   let body: GpuBody | null = null;
-  const bodyAttribs = [bl.aP, bl.aN, bl.aJ, bl.aM, bl.aT];
+  const bodyAttribs = [bl.aP, bl.aN, bl.aJ, bl.aM, bl.aT, bl.aO];
   const drawBodyLayer = (layer: BodyBatch["layer"], code: number, alpha: number) => {
     if (!body) return;
     gl.uniform1f(bl.uLayer, code);
@@ -1492,6 +1501,10 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
       gl.vertexAttribPointer(bl.aJ, 2, gl.UNSIGNED_BYTE, false, st, 9);
       gl.vertexAttribPointer(bl.aM, 4, gl.UNSIGNED_BYTE, false, st, 11);
       gl.vertexAttribPointer(bl.aT, 1, gl.UNSIGNED_BYTE, true, st, 15);
+      if (bl.aO >= 0) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, b.ob);
+        gl.vertexAttribPointer(bl.aO, 1, gl.UNSIGNED_BYTE, true, 0, 0);
+      }
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.ib);
       gl.drawElements(gl.TRIANGLES, b.count, gl.UNSIGNED_SHORT, 0);
     }
@@ -1658,6 +1671,7 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
     gl.uniform1i(bl.uFib, 1);
     gl.uniform1f(bl.uFibOn, fibReady && deriv ? 1 : 0);
     gl.uniform4fv(bl.uCut, cutNow);
+    gl.uniform1f(bl.uAOk, (globalThis as { __aoK?: number }).__aoK ?? 1);
     gl.activeTexture(gl.TEXTURE0);
     // le superfici del corpo sono chiuse e orientate verso l'esterno: le facce interne non si disegnano
     // (niente pieghe luccicanti dentro la pelle)
@@ -1773,15 +1787,21 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
     /** carica il corpo vero nella scheda grafica; da quel momento sostituisce la sagoma semplice */
     setBody(data: BodyData, level: BodyLevel = "pieno") {
       if (!bodyOk || bodies[level]) return;
+      let first = 0;
       const batches = data.meta.batches.map((b) => {
         const vb = gl.createBuffer()!;
         gl.bindBuffer(gl.ARRAY_BUFFER, vb);
         // la pelle sa quale muscolo ha sotto: si gonfia con lui
         gl.bufferData(gl.ARRAY_BUFFER, b.layer === "skin" ? skinWithMuscles(data, b) : new Uint8Array(data.buf, b.vOffset, b.vertices * data.meta.stride), gl.STATIC_DRAW);
+        // ombra nei solchi del lotto (senza il file: piena luce)
+        const ob = gl.createBuffer()!;
+        gl.bindBuffer(gl.ARRAY_BUFFER, ob);
+        gl.bufferData(gl.ARRAY_BUFFER, data.ao ? data.ao.subarray(first, first + b.vertices) : new Uint8Array(b.vertices).fill(255), gl.STATIC_DRAW);
+        first += b.vertices;
         const ib = gl.createBuffer()!;
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(data.buf, b.iOffset, b.indices), gl.STATIC_DRAW);
-        return { layer: b.layer, vb, ib, count: b.indices };
+        return { layer: b.layer, vb, ob, ib, count: b.indices };
       });
       bodies[level] = { meta: data.meta, flex: flexOf(data), sample: skinSample(data), batches, eyes: irisInfo(data) };
       bound = "";

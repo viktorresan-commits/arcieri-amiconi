@@ -41,7 +41,15 @@ Poi, nell'ordine:
     python3 fix_dita.py ../../public/anatomia/corpo ../../public/anatomia/corpo-leggero ../../public/anatomia/corpo-hd
     python3 add_pube.py ../../public/anatomia/corpo-hd ../../public/anatomia/corpo ../../public/anatomia/corpo-leggero
     python3 fix_nervi.py ../../public/anatomia/corpo ../../public/anatomia/corpo-leggero ../../public/anatomia/corpo-hd
+    python3 sculpt_abs.py ../../public/anatomia/corpo-leggero ../../public/anatomia/corpo ../../public/anatomia/corpo-hd
+    # per ultimo, dopo ogni modifica dei corpi:
+    python3 bake_ao.py ../../public/anatomia/corpo-leggero ../../public/anatomia/corpo ../../public/anatomia/corpo-hd
 
+- `sculpt_abs.py`: retti dell'addome a blocchi in rilievo (faccia davanti levigata, cupole tra le tre intersezioni
+  tendinee, solchi stretti alle intersezioni, strisce bianche più strette) e linea alba incassata di 2,5 mm;
+- `bake_ao.py`: ombra nei solchi (occlusione ambientale vicina, entro 6 cm, solo tra parti che restano vicine anche
+  in movimento) per ossa, muscoli e nervi, in `<corpo>-ao.bin` (un byte per vertice nell'ordine dei lotti). Va
+  rifatta dopo ogni modifica dei corpi; cambiando il file aumentare `AO_VER` in `anatomy-body.ts`;
 - `fix_abs.py`: la parete dell'addome (retti, linea alba, obliqui, erettori) passa dal bacino al torace con un peso
   che dipende solo dall'altezza, uguale per tutti: torcendo il busto si torce tutta insieme;
 - `add_face.py`: muscoli del viso, della masticazione e dell'occhio, galea e platisma (Z-Anatomy) in un blocco di

@@ -23,7 +23,8 @@ export type BodyMeta = {
   batches: BodyBatch[];
   bytes: number;
 };
-export type BodyData = { meta: BodyMeta; buf: ArrayBuffer };
+/** ao: ombra nei solchi, un byte per vertice nell'ordine dei lotti (255 = piena luce); null se non c'è */
+export type BodyData = { meta: BodyMeta; buf: ArrayBuffer; ao?: Uint8Array | null };
 
 export const BODY_CREDIT = "Anatomia: BodyParts3D © DBCLS (CC BY 4.0) · Z-Anatomy (CC BY-SA 4.0) · Pelle e mani: Quaternius (CC0) · Arco Samik Sage: signguy (CC BY 3.0) · Grana della pelle: britdawgmasterfunk (CC BY 4.0)";
 
@@ -100,10 +101,10 @@ export function loadBody(level: BodyLevel = "pieno"): Promise<BodyData | null> {
         const meta = JSON.parse(text) as BodyMeta;
         let h = 0;
         for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
-        const buf = await cachedBody(FILES[level], `${meta.bytes}-${(h >>> 0).toString(36)}`, () => fetchBody(FILES[level], level === "hd"));
+        const [buf, ao] = await Promise.all([cachedBody(FILES[level], `${meta.bytes}-${(h >>> 0).toString(36)}`, () => fetchBody(FILES[level], level === "hd")), loadAo(FILES[level], meta)]);
         if (buf.byteLength < meta.bytes) return null;
         rigFingers(meta, buf);
-        loaded[level] = { meta, buf };
+        loaded[level] = { meta, buf, ao };
         return loaded[level] ?? null;
       } catch {
         delete loading[level];
@@ -113,6 +114,23 @@ export function loadBody(level: BodyLevel = "pieno"): Promise<BodyData | null> {
   }
   return loading[level] ?? Promise.resolve(null);
 }
+/** versione dell'ombra nei solchi (scripts/anatomia/bake_ao.py): cambiandola il telefono la riscarica */
+const AO_VER = "1";
+/** ombra nei solchi (facoltativa: senza, il corpo si vede come prima) */
+async function loadAo(name: string, meta: BodyMeta): Promise<Uint8Array | null> {
+  try {
+    const n = meta.batches.reduce((a, b) => a + b.vertices, 0);
+    const buf = await cachedBody(`${name}-ao`, `${AO_VER}-${n}`, async () => {
+      const r = await fetch(`/anatomia/${name}-ao.bin?v=${AO_VER}`);
+      if (!r.ok) throw new Error("ao");
+      return r.arrayBuffer();
+    });
+    return buf.byteLength === n ? new Uint8Array(buf) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Tendini delle dita. Nel file i tendini che corrono sul dorso e sul palmo delle dita (estensori e
  * flessori) seguono solo la mano: con le dita piegate restavano dritti e uscivano come fili. Qui,
