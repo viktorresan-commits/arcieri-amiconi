@@ -1963,8 +1963,9 @@ export function skinSample(data: BodyData, every = 4): SkinSample {
 }
 
 /** la corda (puntali -> cocca) più vicina alla pelle del campione: distanza, punto della pelle e della corda */
-function stringGap(sample: SkinSample, mats: Float32Array, ends: [V3, V3][]) {
+function stringGap(sample: SkinSample, mats: Float32Array, ends: [V3, V3][], /** la cocca: la pelle a meno di 12 cm (dove la mano ancora) non conta */ nock?: V3 | null) {
   let bd = Infinity;
+  const SKIP2 = 0.12 * 0.12;
   const P = sample.p;
   const segs = ends.map(([e0, e1]) => {
     const ab = v3.sub(e1, e0);
@@ -1981,6 +1982,7 @@ function stringGap(sample: SkinSample, mats: Float32Array, ends: [V3, V3][]) {
     const px = (mats[oa] * x + mats[oa + 4] * y + mats[oa + 8] * z + mats[oa + 12]) * w + (mats[ob] * x + mats[ob + 4] * y + mats[ob + 8] * z + mats[ob + 12]) * w1;
     const py = (mats[oa + 1] * x + mats[oa + 5] * y + mats[oa + 9] * z + mats[oa + 13]) * w + (mats[ob + 1] * x + mats[ob + 5] * y + mats[ob + 9] * z + mats[ob + 13]) * w1;
     const pz = (mats[oa + 2] * x + mats[oa + 6] * y + mats[oa + 10] * z + mats[oa + 14]) * w + (mats[ob + 2] * x + mats[ob + 6] * y + mats[ob + 10] * z + mats[ob + 14]) * w1;
+    if (nock && (px - nock[0]) ** 2 + (py - nock[1]) ** 2 + (pz - nock[2]) ** 2 < SKIP2) continue;
     for (const sg of segs) {
       const dx = px - sg.e0[0];
       const dy = py - sg.e0[1];
@@ -2246,15 +2248,18 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
       skinMats = mats;
     }
   }
-  // in trazione la corda passa davanti al petto e sfiora al più bocca e mandibola: se il corpo ricostruito
-  // (la profondità è la misura più incerta del video) la porta sul petto o sulla spalla dell'arco, il busto
-  // si sposta un poco indietro, lontano dalla corda; testa (ancoraggio) e mani (arco e corda) restano dove
-  // sono, collo e braccia si adattano di qualche centimetro. I piedi restano a terra dove sono: il busto si
-  // inclina (spalle tutto, anche più di metà, ginocchia poco), non scivola tutto il corpo sul pavimento
+  // in trazione la corda passa davanti al petto: se il corpo ricostruito (la profondità è la misura più incerta
+  // del video) la porta sul petto o sulla spalla dell'arco, la parte alta del corpo va un poco indietro, solo in
+  // profondità (verso la camera o lontano), e la testa va con lei: dalla camera del video non cambia niente e il
+  // corpo resta tutto d'un pezzo. Prima busto e testa si separavano: la testa restava ferma e le spalle le
+  // scivolavano sotto, anche di 14 cm di lato passando dall'ancoraggio al mento a quello al collo.
+  // La pelle vicino alla cocca non conta (all'ancoraggio la corda tocca mento o collo, è giusto così); le mani
+  // (arco e corda) restano dove sono, i piedi a terra: busto e testa tutto, gomiti metà, bacino poco più di metà
   const lean: [number, number][] = [[11, 1], [12, 1], [13, 0.5], [14, 0.5], [23, 0.6], [24, 0.6], [25, 0.25], [26, 0.25]];
+  for (let i = 0; i <= 10; i++) lean.push([i, 1]);
+  for (let i = 75; i < 133; i++) if (J[i]) lean.push([i, 1]);
   const J0 = J;
   const mats0 = mats;
-  const neck = J0[11] && J0[12] ? v3.lerp(J0[11], J0[12], 0.5) : null;
   const leanBy = (shift: V3) => {
     const out = { ...J0 };
     for (const [i, w] of lean) if (J0[i]) out[i] = v3.add(J0[i], v3.mul(shift, w));
@@ -2268,11 +2273,12 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
       const ax: V3 = [p.m[4], p.m[5], p.m[6]];
       return [v3.sub(c, ax), v3.add(c, ax)];
     });
-    // al più 7 cm: oltre, la ricostruzione è troppo lontana dal vero per correggerla così
-    const cap = 0.07;
+    // al più 5 cm: oltre, la ricostruzione è troppo lontana dal vero per correggerla così
+    const cap = 0.05;
+    const nock = model.arrow.nock;
     let moved = 0;
     for (let it = 0; it < 6 && ends.length && J[11] && J[12]; it++) {
-      const g = stringGap(sample, skinMats, ends);
+      const g = stringGap(sample, skinMats, ends, nock);
       if (g.d >= STRING_GAP || moved >= cap) break;
       // via dalla corda, in orizzontale: dal punto della corda più vicino alle spalle verso le spalle
       const sh = v3.lerp(J[11], J[12], 0.5);
@@ -2289,12 +2295,13 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
         }
       }
       const a = v3.sub(sh, q);
-      const away = v3.norm([a[0], 0, a[2]]);
+      if (Math.abs(a[2]) < 1e-4) break;
+      const away: V3 = [0, 0, Math.sign(a[2])];
       const push = Math.min(cap - moved, STRING_GAP - g.d + 0.004);
       shift = v3.add(shift, v3.mul(away, push));
       moved += push;
       J = leanBy(shift);
-      mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms, neck);
+      mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms);
       skinMats = mats;
     }
     // entrando e uscendo dalla trazione lo spostamento cresce e cala piano (niente corpo che salta)
@@ -2317,7 +2324,7 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
   }
   if (v3.len(shift) > 1e-4) {
     J = leanBy(shift);
-    mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms, neck);
+    mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms);
     skinMats = mats;
   } else if (J !== J0) {
     J = J0;

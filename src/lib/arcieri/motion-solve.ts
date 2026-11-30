@@ -1244,12 +1244,26 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
   }
 
   // ---- arco: corpo rigido filtrato ----
+  // dentro il tiro (dall'alzata al rilascio) l'arciere guarda il bersaglio; 0,3 s prima e dopo si passa piano al
+  // video. Senza tiri riconosciuti resta la regola del braccio dell'arco alzato
+  const anyArmed = frames.some((f) => f.armed);
+  const aimLock: (number | undefined)[] = frames.map((f) => {
+    if (!anyArmed) return undefined;
+    if (f.armed) return 1;
+    let best = 0;
+    for (let j = 0; j < n; j++) {
+      if (!frames[j].armed) continue;
+      const d = Math.abs(frames[j].t - f.t);
+      if (d < 0.3) best = Math.max(best, 1 - d / 0.3);
+    }
+    return best;
+  });
   const heads: (V3 | null)[] = new Array(n).fill(null);
   const bows: (BowPose | null)[] = frames.map((f, i) => {
     const lm = lms[i];
     if (!lm || !keep[i] || !Object.keys(J[i]).length) return null;
     try {
-      const m = buildModel(lm, aspect, hand, f.gear, cal, null, f.t, { J: J[i] });
+      const m = buildModel(lm, aspect, hand, f.gear, cal, null, f.t, { J: J[i], aimLock: aimLock[i] });
       if (m?.headF) heads[i] = m.headF;
       return m?.bowPose ?? null;
     } catch {
@@ -1343,6 +1357,6 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
     const fr = lm ? imageFrame(lm, aspect, fixes[i]) : null;
     // il fotogramma segue lo spostamento dei piedi a terra: "come il video" resta allineato
     const frame = fr ? { ...fr, yTop: fr.yTop + shiftOf[i], yBot: fr.yBot + shiftOf[i] } : undefined;
-    return { J: J[i], bow, palms: palms[i], frame, anchor: lowAnchor ? "mento" : "bocca", arrowLen, headF: headFs[i] };
+    return { J: J[i], bow, palms: palms[i], frame, anchor: lowAnchor ? "mento" : "bocca", arrowLen, headF: headFs[i], aimLock: aimLock[i] };
   });
 }

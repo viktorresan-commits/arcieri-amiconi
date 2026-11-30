@@ -62,7 +62,7 @@ const halfFromInches = (inch: number) => (inch * 0.0254 * 0.94) / 2;
  * Posa già risolta sull'intero video (motion-solve): punti del corpo con ossa di lunghezza costante,
  * niente scatti né compenetrazioni, e arco rigido filtrato. Se c'è, il fotogramma non si ricalcola da solo.
  */
-export type PrePose = { J: Record<number, V3>; bow?: BowPose | null; /** lunghezza della freccia (m), una sola per tutto il video */ arrowLen?: number; /** dove guarda la testa, filtrato sull'intero video */ headF?: V3; /** verso del palmo per mano (sinistra, destra della persona), continuo nel tempo */ palms?: { L?: V3; R?: V3 }; /** il fotogramma nello spazio della sagoma con la scala e il pavimento dell'intero video */ frame?: ImageFrame; /** ancoraggio dell'arciere visto nel video: alla bocca o sotto il mento */ anchor?: "bocca" | "mento" };
+export type PrePose = { J: Record<number, V3>; bow?: BowPose | null; /** lunghezza della freccia (m), una sola per tutto il video */ arrowLen?: number; /** dove guarda la testa, filtrato sull'intero video */ headF?: V3; /** 0..1: dentro il tiro (dall'alzata al rilascio, con un passaggio morbido) l'arciere guarda il bersaglio; fuori, la testa segue il video */ aimLock?: number; /** verso del palmo per mano (sinistra, destra della persona), continuo nel tempo */ palms?: { L?: V3; R?: V3 }; /** il fotogramma nello spazio della sagoma con la scala e il pavimento dell'intero video */ frame?: ImageFrame; /** ancoraggio dell'arciere visto nel video: alla bocca o sotto il mento */ anchor?: "bocca" | "mento" };
 /** scala (unità d'immagine per metro) e pavimento decisi sull'intero video: valgono per ogni fotogramma */
 export type PlanarFix = { s: number; floorY: number };
 export type Model = { parts: Part[]; /** posa dell'arco usata (per il filtro sull'intero video) */ bowPose?: BowPose; hud: Hud; center: V3; height: number; J?: Record<number, V3>; hand?: Hand; /** dove guarda il viso (orizzontale): segue il bersaglio durante il tiro */ headF?: V3; /** testa in giù (+) o in su (-), radianti: dal naso rispetto alle orecchie nel fotogramma */ headPitch?: number; /** quanto la mano della corda è in presa sulla corda (0..1) e quanto quella dell'arco stringe l'impugnatura */ grip?: { draw: number; bow: number }; /** il fotogramma del video nel piano del corpo (z = 0), in metri: sinistra, destra, sopra, sotto */ frame?: ImageFrame; /** corporatura trovata con l'aura (silhouette) dell'arciere */ build?: Build; /** asse dell'arco all'impugnatura (verso il flettente alto): la mano dell'arco ci si chiude attorno */ bowAxis?: V3; /** verso del palmo filtrato sull'intero video (vedi PrePose) */ palms?: { L?: V3; R?: V3 }; /** la freccia incoccata: cocca, direzione e lunghezza (per la visuale dell'arciere) */ arrow?: { nock: V3; dir: V3; len: number }; /** postura rispetto alle tavole: misure sul gesto del video e parti corrette (se la sagoma è corretta) */ posture?: { checks: PostureCheck[]; fixed: PostureId[] } };
@@ -708,7 +708,7 @@ export function buildModel(lm: Landmark[], aspect: number, hand: Hand, gear: Gea
   const tgtSide2 = bowWr2 && drwSh2 ? Math.sign(bowWr2.x - drwSh2.x) : 0;
   const noseOff2 = lm[0] && lm[7] && lm[8] ? (lm[0].x - (lm[7].x + lm[8].x) / 2) * aspect : 0;
   const faceAway = tgtSide2 !== 0 && noseOff2 * tgtSide2 < -0.15 * Math.max(0.02, shW2);
-  const aimed = headAim(J, bow, drw, up, fwd, !faceAway);
+  const aimed = headAim(J, bow, drw, up, fwd, !faceAway, pre?.aimLock);
   const headF = pre?.headF ?? aimed.f;
   const headPitch = aimed.pitch;
   const headR = norm(cross(up, headF));
@@ -1247,7 +1247,7 @@ function drawPalms(palms: { L?: V3; R?: V3 } | undefined, hand: Hand, k: number,
  * freccia, quindi con il braccio dell'arco alzato la testa si gira verso la mano dell'arco
  * (già dall'alzata, a meno che nel video il viso guardi chiaramente altrove), al massimo di 92° rispetto al petto.
  */
-function headAim(J: Record<number, V3>, bow: { sh: V3; el: V3; wr: V3 }, drw: { sh: V3; el: V3; wr: V3 }, up: V3, fwd: V3, /** il viso nel video non guarda dall'altra parte */ toTarget = true) {
+function headAim(J: Record<number, V3>, bow: { sh: V3; el: V3; wr: V3 }, drw: { sh: V3; el: V3; wr: V3 }, up: V3, fwd: V3, /** il viso nel video non guarda dall'altra parte */ toTarget = true, /** dentro il tiro (vedi PrePose.aimLock); senza, conta solo il braccio dell'arco alzato */ lock?: number) {
   const earM = lerp(J[7], J[8], 0.5);
   const look = perp(up, sub(J[0], earM));
   const mouth: V3 = J[9] && J[10] ? lerp(J[9], J[10], 0.5) : J[0];
@@ -1287,8 +1287,11 @@ function headAim(J: Record<number, V3>, bow: { sh: V3; el: V3; wr: V3 }, drw: { 
   // Con il braccio dell'arco alzato l'arciere guarda già il bersaglio (dalla preparazione all'ancoraggio): è la
   // regola, e i punti del viso girato di lato o di spalle sono i meno sicuri (davano il viso verso la camera).
   // Se nel video il viso guarda chiaramente dall'altra parte, la testa segue il video
+  // Quando si sa dov'è il tiro (alzata → rilascio), la regola vale solo lì: prima e dopo (l'arciere si gira a
+  // guardare la freccia, i compagni, la camera con il braccio ancora su) la testa segue il video
   const up_ = Math.max(0, Math.min(1, (raised - 0.15) / 0.45));
-  const w = toTarget ? Math.min(0.92, Math.max(0.92 * up_ * up_ * (3 - 2 * up_), 0.12 * raised + 0.85 * drawing)) : Math.min(0.9, 0.12 * raised + 0.85 * drawing);
+  const upS = up_ * up_ * (3 - 2 * up_) * (lock == null ? 1 : Math.max(0, Math.min(1, lock)));
+  const w = toTarget ? Math.min(0.92, Math.max(0.92 * upS, 0.12 * raised + 0.85 * drawing)) : Math.min(0.9, 0.12 * raised + 0.85 * drawing);
   let f = add(mul(look, 1 - w), mul(aim, w));
   if (len(f) < 1e-3) f = aim;
   f = perp(up, f);
