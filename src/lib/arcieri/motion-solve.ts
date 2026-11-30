@@ -449,6 +449,48 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
 
   // gambe credibili, busto in piedi, piedi a terra
   const shiftOf = standUpright(J, lms, fs);
+  // Piedi e bacino visti dall'alto. Dal video si vede la loro larghezza, non quanto un lato sta più avanti
+  // dell'altro: le profondità del rilevatore giravano il bacino di 15-20° rispetto alle spalle e ai piedi (busto
+  // attorcigliato, visto dall'alto). L'arciere tira con i piedi fermi: la linea delle caviglie è una sola per
+  // tutto il video (la mediana), il bacino sta tra i piedi e le spalle. Cambia solo la profondità: la vista
+  // dalla camera del video resta identica
+  {
+    const azOf = (a: V3, b: V3) => Math.atan2(-(a[2] - b[2]), a[0] - b[0]);
+    const feet: number[] = [];
+    for (const Jf of J) if (Jf[27] && Jf[28] && Math.abs(Jf[27][0] - Jf[28][0]) > 0.08) feet.push(azOf(Jf[27], Jf[28]));
+    feet.sort((a, b) => a - b);
+    const phiF = feet.length >= 5 ? feet[Math.floor(feet.length / 2)] : null;
+    /** profondità della coppia (sinistro, destro) perché la linea abbia l'angolo az visto dall'alto; restituisce gli spostamenti */
+    const setPair = (Jf: Record<number, V3>, l: number, r: number, az: number): [number, number] | null => {
+      const L = Jf[l];
+      const R = Jf[r];
+      if (!L || !R || Math.abs(L[0] - R[0]) < 0.08 || Math.abs(az) > 1.2) return null;
+      const mz = (L[2] + R[2]) / 2;
+      const h = (-Math.tan(az) * (L[0] - R[0])) / 2;
+      const dl = mz + h - L[2];
+      const dr = mz - h - R[2];
+      Jf[l] = [L[0], L[1], mz + h];
+      Jf[r] = [R[0], R[1], mz - h];
+      return [dl, dr];
+    };
+    if (phiF != null) {
+      for (const Jf of J) {
+        const fs_ = setPair(Jf, 27, 28, phiF);
+        if (fs_) {
+          for (const k of [29, 31]) if (Jf[k]) Jf[k] = [Jf[k][0], Jf[k][1], Jf[k][2] + fs_[0]];
+          for (const k of [30, 32]) if (Jf[k]) Jf[k] = [Jf[k][0], Jf[k][1], Jf[k][2] + fs_[1]];
+        }
+        const shAz = Jf[11] && Jf[12] && Math.abs(Jf[11][0] - Jf[12][0]) > 0.08 ? azOf(Jf[11], Jf[12]) : phiF;
+        const hipAz = Math.atan2(0.6 * Math.sin(phiF) + 0.4 * Math.sin(shAz), 0.6 * Math.cos(phiF) + 0.4 * Math.cos(shAz));
+        const hs = setPair(Jf, 23, 24, hipAz);
+        // ginocchia: a metà tra lo spostamento dell'anca e quello della caviglia
+        const sL = (hs ? hs[0] : 0) / 2 + (fs_ ? fs_[0] : 0) / 2;
+        const sR = (hs ? hs[1] : 0) / 2 + (fs_ ? fs_[1] : 0) / 2;
+        if (Jf[25]) Jf[25] = [Jf[25][0], Jf[25][1], Jf[25][2] + sL];
+        if (Jf[26]) Jf[26] = [Jf[26][0], Jf[26][1], Jf[26][2] + sR];
+      }
+    }
+  }
   // Testa dritta sul collo: dal video (di fronte, con il viso girato al bersaglio) la testa risultava sempre un
   // poco avanti o di lato sulle spalle, e la sagoma la portava piegata. L'arciere tiene la testa dritta: si
   // raddrizza sempre sulla verticale del busto (ruota tutta insieme attorno alla base del collo, così viso e
@@ -875,18 +917,39 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
       const d2 = Math.hypot(wr[0] - sh[0], wr[1] - sh[1]);
       const dz = d2 < L ? Math.sqrt(L * L - d2 * d2) : 0;
       const sg = sgnZ || (wr[2] - sh[2] >= 0 ? 1 : -1);
-      const wrN: V3 = [wr[0], wr[1], sh[2] + sg * dz];
+      let zW = sh[2] + sg * dz;
+      // La «T» dell'arciere vista dall'alto: la mano dell'arco sta sulla linea di tiro, che passa dal punto
+      // d'ancoraggio (la bocca) verso il bersaglio. Quanto il braccio va verso la camera, ricavato solo da
+      // quanto sembra corto sullo schermo, sbaglia facilmente di 20°: un braccio più corto del 9% (manica,
+      // punto della spalla nella giacca) diventava un braccio girato di 24°, fuori dalla linea delle spalle.
+      // Dalla linea di tiro si scosta al più di 8 cm (le varianti vere dell'arciere)
+      const tAx = tl > 1e-6 ? tx / tl : 0;
+      if (Jf[9] && Jf[10] && Math.abs(tAx) > 0.35) {
+        const A = v3.lerp(Jf[9], Jf[10], 0.5);
+        const zLine = A[2] + (wr[0] - A[0]) * (tz / tx);
+        zW = zLine + Math.max(-0.08, Math.min(0.08, zW - zLine));
+      }
+      const wrN: V3 = [wr[0], wr[1], zW];
       const D = v3.len(v3.sub(wrN, sh));
       if (D < 1e-4) continue;
       const un = v3.mul(v3.sub(wrN, sh), 1 / D);
-      const x = Math.min(a.ua, (D * D + a.ua * a.ua - a.fa * a.fa) / (2 * D));
-      const rad = Math.sqrt(Math.max(0, a.ua * a.ua - x * x));
-      // il gomito sporge dietro e un poco in basso: così l'avambraccio si piega verso il davanti
-      const upH: V3 = [0, 1, 0];
-      const back = v3.add(v3.mul(cf, -1), v3.mul(upH, -0.4));
-      const pb = v3.sub(back, v3.mul(un, v3.dot(back, un)));
-      const p = v3.len(pb) > 1e-4 ? v3.norm(pb) : ([0, 0, 0] as V3);
-      const elN = v3.add(v3.add(sh, v3.mul(un, x)), v3.mul(p, rad));
+      let elN: V3;
+      if (D < L * 0.97) {
+        // braccio più corto di quello del corpo (il punto del video della spalla o del polso è un poco dentro):
+        // resta disteso come nel video, il gomito sulla linea spalla-mano; la lunghezza la sistema il corpo
+        const l2 = Math.hypot(el[0] - sh[0], el[1] - sh[1]);
+        const t = d2 > 1e-4 ? Math.max(0.25, Math.min(0.75, l2 / d2)) : 0.5;
+        elN = [el[0], el[1], sh[2] + (wrN[2] - sh[2]) * t];
+      } else {
+        const x = Math.min(a.ua, (D * D + a.ua * a.ua - a.fa * a.fa) / (2 * D));
+        const rad = Math.sqrt(Math.max(0, a.ua * a.ua - x * x));
+        // il gomito sporge dietro e un poco in basso: così l'avambraccio si piega verso il davanti
+        const upH: V3 = [0, 1, 0];
+        const back = v3.add(v3.mul(cf, -1), v3.mul(upH, -0.4));
+        const pb = v3.sub(back, v3.mul(un, v3.dot(back, un)));
+        const p = v3.len(pb) > 1e-4 ? v3.norm(pb) : ([0, 0, 0] as V3);
+        elN = v3.add(v3.add(sh, v3.mul(un, x)), v3.mul(p, rad));
+      }
       Jf[a.el] = v3.add(el, v3.mul(v3.sub(elN, el), w));
       const dzw = (wrN[2] - wr[2]) * w;
       Jf[a.wr] = [wr[0], wr[1], wr[2] + dzw];
@@ -939,7 +1002,9 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
       // il gomito sta all'altezza (in profondità) della spalla, come nella «T» dell'arciere: dal video le due
       // lunghezze spesso non tornano (il gomito sul bordo della manica) e cercandole il gomito finiva 20-25 cm
       // davanti al petto, visto dall'alto storto. Il piano della freccia decide solo fra davanti e dietro
-      let c = eu * eu + ef * ef + 2 * (z - sh[2]) ** 2 + 0.2 * pl * pl;
+      // Il gomito sul prolungamento della freccia (visto dall'alto, la «T»: gomito, freccia e mano dell'arco in
+      // linea): ora che la mano dell'arco sta sulla linea di tiro il piano della freccia è affidabile e decide
+      let c = eu * eu + ef * ef + 0.7 * (z - sh[2]) ** 2 + 2.5 * pl * pl;
       if (prevEl) c += 0.5 * (z - prevEl[2]) ** 2;
       return c;
     };

@@ -1094,6 +1094,16 @@ export function buildModel(lm: Landmark[], aspect: number, hand: Hand, gear: Gea
   if (bowInches != null) half = halfFromInches(bowInches);
   // l'arco nel pugno: il centro dell'impugnatura dove la mano lo tiene davvero
   if (len(sub(bow.wr, drw.wr)) > 0.05) grip = holeAt(n, sub(bow.wr, drw.wr));
+  // freccia incoccata: arco, corda e freccia stanno in un piano solo. Il verso filtrato sull'intero video e la
+  // cocca del fotogramma non tornavano di qualche grado: la corda usciva di lato dal legno (vista dal bersaglio
+  // l'arco storto rispetto a corda e freccia). L'arco gira attorno al suo asse quanto basta a contenere la cocca
+  if ((bowPre ? !loose && bowPre.nocked : rawBow.nocked) && onString) {
+    const v = sub(grip, nock);
+    if (len(v) > 0.15) {
+      const uN = perp(n, v);
+      if (dot(uN, u) > Math.cos((30 * Math.PI) / 180)) u = uN;
+    }
+  }
   // flettenti curvati verso il bersaglio (davanti alla presa), corda dietro
   const curve = (s: number): V3 => add(add(grip, mul(n, half * s)), mul(u, 0.02 - 0.13 * s * s));
   const steps = 44;
