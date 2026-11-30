@@ -9,6 +9,7 @@ import { companyInvite, createRoleCode, decideRequest, redeemCode, removeFromCom
 import { removeTeamMember } from "@/lib/arcieri/account.api";
 import { useEntryState } from "@/lib/arcieri/back-restore";
 import { SegreteriaBody } from "./segreteria";
+import { UtentiPanel } from "@/components/utenti-panel";
 
 export const Route = createFileRoute("/_app/staff")({ component: Page });
 
@@ -36,7 +37,7 @@ function share(text: string) {
 function Page() {
   const [nonce, setNonce] = useState(0);
   const { data, error, loading } = useLoad(`staff-${nonce}`, () => staffOverview());
-  const [view, setView] = useEntryState<"persone" | "segreteria">("staff-vista", "persone");
+  const [view, setView] = useEntryState<"persone" | "segreteria" | "utenti">("staff-vista", "persone");
   const reload = () => setNonce((n) => n + 1);
   if (loading) return <Loading />;
   if (error || !data) return <ErrorNote text={error || "Errore"} />;
@@ -54,9 +55,9 @@ function Page() {
         : "Hai ricevuto un codice? Usalo qui. Puoi anche chiedere di diventare presidente della tua compagnia.";
   return (
     <div className="grid gap-4">
-      <PageHead kicker={`Il tuo incarico · ${title}`} title="Gestione compagnia" lede={manager && view === "segreteria" ? "Quote, certificati medici e presenze ai corsi. La vedono il fondatore, il presidente e gli allenatori." : lede} />
-      {manager ? <Segmented value={view} onChange={setView} options={[{ id: "persone", label: "Persone e incarichi" }, { id: "segreteria", label: "Segreteria" }]} /> : null}
-      {manager && view === "segreteria" ? <SegreteriaBody embedded /> : <>
+      <PageHead kicker={`Il tuo incarico · ${title}`} title="Gestione compagnia" lede={manager && view === "segreteria" ? "Quote, certificati medici e presenze ai corsi. La vedono il fondatore, il presidente e gli allenatori." : lvl && view === "utenti" ? "Tutti gli account dell'app con l'ultimo accesso. Puoi escludere un account: non riceve nessun avviso." : lede} />
+      {manager ? <Segmented value={view === "utenti" && !lvl ? "persone" : view} onChange={setView} options={[{ id: "persone", label: lvl ? "Persone" : "Persone e incarichi" }, { id: "segreteria", label: "Segreteria" }, ...(lvl ? [{ id: "utenti" as const, label: "Utenti" }] : [])]} /> : null}
+      {lvl && view === "utenti" ? <UtentiPanel /> : manager && view === "segreteria" ? <SegreteriaBody embedded /> : <>
       <RoleMap level={lvl} leader={leader} coach={coach} />
       <RedeemCard onDone={reload} />
       {!lvl && !leader ? <LeaderRequest data={data} onDone={reload} /> : null}

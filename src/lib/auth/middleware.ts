@@ -31,7 +31,9 @@ export const authMiddleware = createMiddleware({ type: "function" })
     // cookie, so forward it to the server. Null when deployed (cookie auth), so
     // this is a no-op there.
     const { getBearerToken } = await import("./client");
-    return next({ sendContext: { bearerToken: getBearerToken() ?? undefined } });
+    // codice casuale del dispositivo: registro degli accessi ed esclusioni del fondatore
+    const { deviceId } = await import("@/lib/arcieri/device-id");
+    return next({ sendContext: { bearerToken: getBearerToken() ?? undefined, deviceId: deviceId() || undefined } });
   })
   .server(async ({ next, context }) => {
     // ONLY import `*.server` modules here. This file is dual client/server
@@ -43,5 +45,9 @@ export const authMiddleware = createMiddleware({ type: "function" })
     // Reject scripted cross-site/sibling requests before touching per-user data.
     assertSameSiteRequest();
     const userId = await requireUserId(context.bearerToken);
+    // account escluso dal fondatore (o account nuovo da un suo dispositivo): ferma qui ogni richiesta;
+    // intanto si segna l'ultimo accesso
+    const { accessGate } = await import("@/lib/arcieri/esclusioni.server");
+    await accessGate(userId, context.deviceId);
     return next({ context: { userId } });
   });

@@ -26,6 +26,8 @@ import { PersonalizeSheet } from "./personalize";
 import { HelpSheet } from "./help-sheet";
 import { rememberMenu, takeMenu, useBackRestore } from "@/lib/arcieri/back-restore";
 import { onBack } from "@/lib/arcieri/native";
+import { ACCESS_BLOCKED } from "@/lib/arcieri/esclusioni-shared";
+import { AccessBlocked } from "./accesso-bloccato";
 import { redeemCode } from "@/lib/arcieri/staff.api";
 import { stopActing } from "@/lib/arcieri/acting.api";
 import { clearLoadCache, forgetLoadCache, setLoadOwner } from "@/lib/arcieri/use-load";
@@ -339,7 +341,19 @@ export function Shell({ children }: { children: ReactNode }) {
         }
       })
       .catch((e: unknown) => {
-        if (!cancel) setError(e instanceof Error ? e.message : "Errore");
+        if (cancel) return;
+        const msg = e instanceof Error ? e.message : "Errore";
+        // account escluso dal fondatore: via il profilo ricordato, così l'app non riparte con i suoi dati
+        if (msg === ACCESS_BLOCKED) {
+          try {
+            localStorage.removeItem(ME_KEY);
+          } catch {
+            /* niente */
+          }
+          clearLoadCache();
+          setMe(null);
+        }
+        setError(msg);
       });
     return () => {
       cancel = true;
@@ -369,6 +383,7 @@ export function Shell({ children }: { children: ReactNode }) {
       .catch((e: unknown) => setInviteMsg(e instanceof Error ? `Invito: ${e.message}` : "Invito non valido."));
   }, [me?.id]);
 
+  if (user && error === ACCESS_BLOCKED) return <AccessBlocked />;
   // con il profilo ricordato l'app parte subito, mentre la sessione si conferma
   if ((isPending && !me) || (user && !me && !error)) return <Loading />;
   // server fermo e nessun profilo sul telefono: lo si dice, senza mandare all'accesso (che ora non funzionerebbe)

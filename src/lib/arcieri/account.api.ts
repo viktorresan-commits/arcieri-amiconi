@@ -234,6 +234,8 @@ export async function wipeUser(sql: Sql, userId: string, memberId: number, scope
     await run("duelli", "delete from game_duels where challenger_id = $1 or opponent_id = $1", [memberId]);
     await run("partite", "delete from game_matches where member_id = $1", [memberId]);
     await run("premi del gioco", "delete from game_rewards where member_id = $1", [memberId]);
+    // registro degli accessi (non le esclusioni: un escluso non può cancellarsi per rientrare)
+    await run("accessi", "delete from accessi where user_id = $1", [userId]);
   }
   return Object.entries(counts).filter(([, n]) => n > 0).map(([label, n]) => ({ label, n }));
 }

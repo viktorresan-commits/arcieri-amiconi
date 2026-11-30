@@ -49,10 +49,11 @@ async function me(sql: Sql, userId: string) {
   return { row, level: staffLevel(row) as Level };
 }
 
-/** l'ultima volta che una persona si è fatta viva: accesso all'app o allenamento registrato */
+/** l'ultima volta che una persona si è fatta viva: accesso all'app (registro degli accessi o sessione) o allenamento registrato */
 async function lastSeenMap(sql: Sql) {
   const rows = await sql<{ user_id: string; seen: unknown }>`
     select m.user_id, greatest(
+      coalesce((select max(a.last_seen) from accessi a where a.user_id = m.user_id), 'epoch'::timestamptz),
       coalesce((select max(s."updatedAt") from "session" s where s."userId" = m.user_id), 'epoch'::timestamptz),
       coalesce((select max(t.started_at) from sessions t where t.user_id = m.user_id), 'epoch'::timestamptz),
       coalesce(m.created_at::timestamptz, 'epoch'::timestamptz)

@@ -24,6 +24,7 @@ const SECTIONS: { title: string; text: string[] }[] = [
       "Tiro: allenamenti, frecce e punteggi, posizione delle frecce sul bersaglio, gare, obiettivi, attrezzatura, lista acquisti.",
       "Analisi del gesto: i video restano sul tuo telefono; se scegli di salvare un'analisi, conserviamo i numeri che ne ricava l'app (angoli e tempi) e una piccola immagine di anteprima.",
       "Segreteria della compagnia: quota pagata o no, scadenza della tessera della compagnia e della tessera FITAST, data di scadenza e tipo del certificato medico, presenze ai corsi. Nessun dato sanitario oltre alla data di scadenza.",
+      "Accessi: data e ora dell'ultimo accesso, tipo di dispositivo (per esempio «Android · app») e un codice casuale creato dall'app su quel telefono o browser. Il codice non dice niente di te né del telefono.",
     ],
   },
   {
@@ -31,6 +32,7 @@ const SECTIONS: { title: string; text: string[] }[] = [
     text: [
       "Per far funzionare l'app: registrare i tiri, calcolare statistiche, classifiche, sfide e l'arciere che tira come te.",
       "Per la vita della compagnia: classifiche interne, gare, inviti e, per chi la gestisce, la segreteria.",
+      "Per la sicurezza dell'app: il fondatore vede l'ultimo accesso di ogni account e può escludere chi ne fa un uso scorretto; il codice del dispositivo serve a non far rientrare con un altro account chi è stato escluso.",
       "Non usiamo i tuoi dati per pubblicità e non li vendiamo a nessuno.",
     ],
   },
@@ -68,7 +70,7 @@ const SECTIONS: { title: string; text: string[] }[] = [
   {
     title: "Cookie",
     text: [
-      "Usiamo solo i cookie tecnici che servono a tenerti dentro dopo l'accesso, e la memoria del telefono per le tue preferenze. Nessun cookie di profilazione o pubblicità.",
+      "Usiamo solo cookie tecnici: quelli che servono a tenerti dentro dopo l'accesso e quello con il codice del dispositivo (vedi Accessi), più la memoria del telefono per le tue preferenze. Nessun cookie di profilazione o pubblicità.",
     ],
   },
 ];
@@ -84,7 +86,7 @@ function Privacy() {
         <header className="grid gap-1">
           <p className="text-[0.66rem] font-semibold uppercase tracking-[0.2em] text-muted">Informativa sulla privacy</p>
           <h1 className="font-display text-4xl leading-none">I tuoi dati, in chiaro</h1>
-          <p className="text-sm text-muted">Aggiornata al 22 novembre 2026. Ogni punto dice cosa succede davvero nell'app.</p>
+          <p className="text-sm text-muted">Aggiornata al 30 novembre 2026. Ogni punto dice cosa succede davvero nell'app.</p>
         </header>
         {SECTIONS.map((s) => (
           <section key={s.title} className="grid gap-2 rounded-[var(--radius-card)] border border-hair bg-elev p-4">
