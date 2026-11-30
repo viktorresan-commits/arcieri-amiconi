@@ -632,16 +632,24 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
         const cos2 = u2 > 1e-4 && f2 > 1e-4 ? (u[0] * f[0] + u[1] * f[1]) / (u2 * f2) : cos3;
         // più piegato in 3D che nel video: costa (un braccio dritto nel video resta dritto).
         // u e f vanno lungo il braccio: dritto = coseno 1
-        c += (cos2 > 0.9 ? 0.3 : 0.03) * Math.max(0, cos2 - cos3) ** 2;
-        // braccio dell'arco alzato: il gomito si piega solo verso il davanti del petto (il bicipite), mai al
-        // contrario (fulcro rovesciato, con la mano dietro la linea del braccio)
+        // Con il braccio dell'arco giù (dopo il tiro, l'arco tenuto davanti) il gomito piegato in profondità è
+        // la posa normale: lì la regola pesa poco, altrimenti il braccio finiva dritto in avanti o dietro di 45°
+        const straightW = a === bowArm ? 0.15 + 0.85 * raisedW[i] : 1;
+        c += straightW * (cos2 > 0.9 ? 0.3 : 0.03) * Math.max(0, cos2 - cos3) ** 2;
+        // braccio dell'arco: il gomito si piega solo verso il davanti del petto (il bicipite), mai al contrario
+        // (fulcro rovesciato, con la mano dietro la linea del braccio). Vale anche con il braccio giù, dopo il
+        // tiro: lì il video non dice se mano e arco stanno davanti o dietro, e la scelta sbagliata metteva il
+        // braccio 40 cm dietro la schiena con l'arco che nel video sta davanti alla gamba
         const cf = chestFwd[i];
-        if (a === bowArm && raisedW[i] > 0 && cf) {
+        if (a === bowArm && cf) {
           const un = v3.mul(u, 1 / lu);
           const fn = v3.mul(f, 1 / lf);
           const bend = v3.sub(fn, v3.mul(un, v3.dot(fn, un)));
           const rev = Math.max(0, -v3.dot(bend, cf));
-          c += 3 * raisedW[i] * rev * rev;
+          c += 3 * Math.max(raisedW[i], 0.6) * rev * rev;
+          // braccio giù: la mano che tiene l'arco sta di fianco o davanti, non molto dietro la schiena
+          const back = -((st.w - Jf[a.sh][2]) * cf[2] + (Jf[a.wr][0] - Jf[a.sh][0]) * cf[0]);
+          c += 4 * (1 - raisedW[i]) * Math.max(0, back - 0.08) ** 2;
         }
       }
       const ve = violation(J[i], a, a.el, st.e, undefined, sides_[i][a.el]);
