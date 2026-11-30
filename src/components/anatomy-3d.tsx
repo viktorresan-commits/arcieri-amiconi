@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { boneCal, buildModel, depthMemo, v3, type BoneCal, type Build, type ImageFrame, type Model, type PrePose, type V3 } from "@/lib/arcieri/anatomy-model";
+import { boneCal, buildModel, depthMemo, setBowInches, v3, type BoneCal, type Build, type ImageFrame, type Model, type PrePose, type V3 } from "@/lib/arcieri/anatomy-model";
+import { readMainGear } from "@/lib/arcieri/main-gear";
 import { solveMotion } from "@/lib/arcieri/motion-solve";
 import { aimScene, type AimInfo, type AimSetup } from "@/lib/arcieri/aim-view";
 import { useArcherSetup } from "@/lib/arcieri/setup";
@@ -543,7 +544,7 @@ export async function sagomaPainter(W: number, H: number, quality: "hd" | "pieno
       R.draw(model, VP, eye, o.time, lay, null, false);
       paintStage(ctx, model, VP, W, H, st);
       ctx.drawImage(gl, 0, 0);
-      paintHud(ctx, model, VP, W, H, dpr, lay, o.time, st);
+      paintHud(ctx, model, VP, W, H, dpr, lay, o.time, st, R.joints());
       // crediti dell'atlante (licenze CC BY e CC BY-SA): restano sull'immagine
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       if (o.credit === false) return true;
@@ -747,6 +748,36 @@ export function Anatomy3D({
   tapRef.current = () => setChrome((v) => !v);
   /** gli strati meno usati (punti, postura corretta) in una seconda riga */
   const [more, setMore] = useState(false);
+  /** lunghezza dell'arco nel 3D (pollici): scelta a mano, altrimenti quella misurata nel video */
+  const [bowIn, setBowIn] = useState<number | null>(null);
+  const bowInRef = useRef<number | null>(null);
+  const myBow = useMemo(() => {
+    const v = parseFloat(String(readMainGear()?.bowSpecs?.length ?? "").replace(",", "."));
+    return v >= 40 && v <= 80 ? Math.round(v) : null;
+  }, []);
+  useEffect(() => {
+    try {
+      const v = Number(localStorage.getItem("aa-bow-in"));
+      if (v >= 40 && v <= 80) {
+        setBowIn(v);
+        bowInRef.current = v;
+        setBowInches(v);
+      }
+    } catch {
+      /* niente */
+    }
+  }, []);
+  const chooseBow = (v: number | null) => {
+    setBowIn(v);
+    bowInRef.current = v;
+    setBowInches(v);
+    try {
+      if (v) localStorage.setItem("aa-bow-in", String(v));
+      else localStorage.removeItem("aa-bow-in");
+    } catch {
+      /* niente */
+    }
+  };
   // ---- visuale dell'arciere: dall'occhio di mira, con il paglione alla distanza scelta ----
   const archer = useArcherSetup();
   const aimSetup = useMemo<AimSetup>(() => {
@@ -1171,7 +1202,7 @@ export function Anatomy3D({
         });
       }
       const aimKey = am.on ? `${am.mode}|${am.D}|${ac.zoom.toFixed(3)}|${ac.yaw.toFixed(4)}|${ac.pitch.toFixed(4)}|${R.targetReady()}|${am.setup.drawLb},${am.setup.drawIn},${am.setup.grains},${am.setup.lengthIn},${am.setup.bowType}` : "";
-      const key = `${aimKey}|${ready}|${styleRef.current}|${c.yaw.toFixed(4)}|${c.pitch.toFixed(4)}|${c.zoom.toFixed(3)}|${v2 ? `${v2.z},${v2.x},${v2.y}` : ""}|${L0.pelle}${L0.muscolo}${L0.osso}${L0.nervo}${L0.punti}${L0.quote}${realRef.current ? 1 : 0}${fixRef.current ? 1 : 0}|${canvas.clientWidth}x${canvas.clientHeight}|${scale}|${bodyTick}|${R.gearReady()}`;
+      const key = `${aimKey}|${ready}|${styleRef.current}|${c.yaw.toFixed(4)}|${c.pitch.toFixed(4)}|${c.zoom.toFixed(3)}|${v2 ? `${v2.z},${v2.x},${v2.y}` : ""}|${L0.pelle}${L0.muscolo}${L0.osso}${L0.nervo}${L0.punti}${L0.quote}${realRef.current ? 1 : 0}${fixRef.current ? 1 : 0}|${canvas.clientWidth}x${canvas.clientHeight}|${scale}|${bodyTick}|${R.gearReady()}|${bowInRef.current ?? 0}`;
       // dopo un movimento si disegna ancora un attimo con il corpo leggero, poi una volta con quello pieno; durante il
       // play dal vivo (vista girata) sempre quello leggero: sul telefono il pieno andava a 8-12 immagini al secondo
       const fast = now - lastChange < 450 || dragging.current || playing || Boolean(input.current.playing);
@@ -1329,7 +1360,7 @@ export function Anatomy3D({
         sctx.setTransform(1, 0, 0, 1, 0, 0);
         paintStage(sctx, model, VP, W, H, styleRef.current);
       }
-      paintHud(ctx, model, VP, W, H, dpr, L, time, styleRef.current);
+      paintHud(ctx, model, VP, W, H, dpr, L, time, styleRef.current, R.joints());
     };
     raf = requestAnimationFrame(frame);
 
@@ -1563,6 +1594,17 @@ export function Anatomy3D({
                 <button type="button" aria-pressed={fixPose} onClick={() => setFixPose(!fixPose)} className={cx(chip, fixPose ? chipOn : chipOff)}>
                   Postura corretta
                 </button>
+                {/* lunghezza dell'arco: dal video (le punte trovate nei fotogrammi) o scelta a mano */}
+                <label className={cx(chip, "relative cursor-pointer", bowIn ? chipOn : chipOff)}>
+                  {bowIn ? `Arco ${bowIn}″` : "Arco: dal video"}
+                  <select aria-label="Lunghezza dell'arco nel 3D" value={bowIn ?? ""} onChange={(e) => chooseBow(e.target.value ? Number(e.target.value) : null)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
+                    <option value="">Lunghezza dal video</option>
+                    {myBow ? <option value={myBow}>Il mio arco ({myBow}″)</option> : null}
+                    {Array.from({ length: 13 }, (_, k) => 48 + k * 2).filter((v) => v !== myBow).map((v) => (
+                      <option key={v} value={v}>{v}″ ({Math.round(v * 2.54)} cm)</option>
+                    ))}
+                  </select>
+                </label>
               </div>
             ) : null}
             <div className="flex max-w-full items-center gap-1 overflow-x-auto">
@@ -1575,7 +1617,7 @@ export function Anatomy3D({
                   {label}
                 </button>
               ))}
-              <button type="button" aria-expanded={more} aria-label={more ? "Meno strati" : "Altri strati: punti, postura corretta"} onClick={() => setMore(!more)} className={cx(chip, "px-2", more ? chipOn : chipOff)}>
+              <button type="button" aria-expanded={more} aria-label={more ? "Meno strati" : "Altri strati: punti, postura corretta, lunghezza dell'arco"} onClick={() => setMore(!more)} className={cx(chip, "px-2", more ? chipOn : chipOff)}>
                 <svg viewBox="0 0 24 24" width={16} height={16} aria-hidden fill="currentColor"><circle cx="5" cy="12" r="1.9" /><circle cx="12" cy="12" r="1.9" /><circle cx="19" cy="12" r="1.9" /></svg>
               </button>
             </div>
@@ -1650,7 +1692,7 @@ function paintStage(ctx: CanvasRenderingContext2D, model: Model, VP: Float32Arra
 }
 
 /** quote, punti e anelli a terra disegnati sopra la scena (2D), per lo schermo e per le immagini HD */
-function paintHud(ctx: CanvasRenderingContext2D, model: Model, VP: Float32Array, W: number, H: number, dpr: number, L: Record<Layer, boolean>, time: number, style: SagomaStyle = 0) {
+function paintHud(ctx: CanvasRenderingContext2D, model: Model, VP: Float32Array, W: number, H: number, dpr: number, L: Record<Layer, boolean>, time: number, style: SagomaStyle = 0, /** articolazioni del corpo disegnato (se c'è il corpo vero) */ joints: Record<number, V3> | null = null) {
   const ink = INK[style];
   const proj = (p: V3): [number, number, number] => {
     const x = VP[0] * p[0] + VP[4] * p[1] + VP[8] * p[2] + VP[12];
@@ -1660,7 +1702,9 @@ function paintHud(ctx: CanvasRenderingContext2D, model: Model, VP: Float32Array,
   };
   const hudD = model.hud;
   ctx.lineWidth = 0.55 * dpr;
-  if (L.punti && model.J) drawJoints(ctx, model.J, proj, dpr, ink);
+  // sul corpo vero i punti sono le sue articolazioni (stanno su ossa, mani e viso disegnati); con la sagoma
+  // semplice quelli stimati dal video
+  if (L.punti && model.J) drawJoints(ctx, joints ?? model.J, proj, dpr, ink);
   if (!L.quote) return;
   // archi degli angoli ai gomiti
   for (const a of hudD.arcs) {

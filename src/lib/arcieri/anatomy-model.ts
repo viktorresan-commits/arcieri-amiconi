@@ -44,7 +44,20 @@ export type Hud = {
 };
 /** J e hand servono al corpo anatomico vero (anatomy-body): ogni segmento segue questi punti */
 /** posa dell'arco in un fotogramma: asse (verso il flettente alto), verso della freccia, mezza lunghezza, freccia incoccata */
-export type BowPose = { n: V3; u: V3; half: number; nocked: boolean };
+export type BowPose = { n: V3; u: V3; half: number; nocked: boolean; /** lunghezza misurata nel fotogramma (non quella di riserva) */ meas?: boolean };
+
+/**
+ * Lunghezza dell'arco scelta dall'arciere (pollici, come si vendono gli archi): comanda sulla stima dal video.
+ * La corda tra le punte di un arco armato è circa il 94% della lunghezza nominale.
+ */
+let bowInches: number | null = null;
+export function setBowInches(v: number | null) {
+  bowInches = v != null && Number.isFinite(v) && v >= 40 && v <= 80 ? v : null;
+}
+export function bowInchesSet() {
+  return bowInches;
+}
+const halfFromInches = (inch: number) => (inch * 0.0254 * 0.94) / 2;
 /**
  * Posa già risolta sull'intero video (motion-solve): punti del corpo con ossa di lunghezza costante,
  * niente scatti né compenetrazioni, e arco rigido filtrato. Se c'è, il fotogramma non si ricalcola da solo.
@@ -1058,12 +1071,13 @@ export function buildModel(lm: Landmark[], aspect: number, hand: Hand, gear: Gea
   if (n[1] < 0) n = mul(n, -1);
   // posa dell'arco filtrata sull'intero video: un corpo rigido che non trema
   const bowPre = pre?.bow ?? null;
-  const rawBow: BowPose = { n, u, half, nocked: !loose && (Boolean(arrowSeen) || onString) };
+  const rawBow: BowPose = { n, u, half, nocked: !loose && (Boolean(arrowSeen) || onString), meas: Boolean(gear?.bow?.measured) };
   if (bowPre) {
     n = bowPre.n;
     u = bowPre.u;
     half = bowPre.half;
   }
+  if (bowInches != null) half = halfFromInches(bowInches);
   // l'arco nel pugno: il centro dell'impugnatura dove la mano lo tiene davvero
   if (len(sub(bow.wr, drw.wr)) > 0.05) grip = holeAt(n, sub(bow.wr, drw.wr));
   // flettenti curvati verso il bersaglio (davanti alla presa), corda dietro

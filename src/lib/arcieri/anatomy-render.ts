@@ -7,7 +7,7 @@ import { armPlausible, bodyMatrices, curlFrame, gripHole, groupValues, type Body
 import { flexInfo, flexValues, skinWithMuscles, type FlexInfo } from "./anatomy-flex";
 import { loadGlb } from "./glb-geo";
 import { sides } from "./pose-analysis";
-import { bowGrip, drawHook, freeHand, GRIP_TUNE, handLength, loadHandRig, placeApply, skinHand, turnPlacement, type HandRig, type Placement, type RigHand } from "./hand-rig";
+import { bowGrip, drawHook, freeHand, GRIP_TUNE, handLength, loadHandRig, placeApply, posedPoints, skinHand, turnPlacement, type HandRig, type Placement, type RigHand } from "./hand-rig";
 import { atlasSkinBones, bodyBones, loadSkinBody, loadSkinDetail, skinMesh, type SkinBody, type SkinMesh } from "./skin-body";
 /** la grana della pelle si ripete 11 volte sul lato dell'immagine del corpo (circa 12 cm di pelle) */
 const SKIN_DETAIL_K = 11;
@@ -1594,6 +1594,8 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
     }
   };
   let style: 0 | 1 | 2 = 0;
+  /** articolazioni del corpo disegnato l'ultima volta (per lo strato «punti») */
+  let lastJoints: Record<number, V3> | null = null;
   /** pelle vera: il tono medio della pelle del personaggio Quaternius della prova 3D (sRGB 169,118,82) */
   const skinLin = new Float32Array([0.405, 0.184, 0.082]);
   const bul = new Float32Array(64);
@@ -1607,6 +1609,8 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
     const useRig = !sil && Boolean(rig);
     const { J, mats, skinMats, hands } = poseBody(meta, model, curlBuf, fingBuf, body.sample, useRig ? rig : null)!;
     if (useRig && rig && hands.length) atlasHandsFromRig(meta, mats, hands, rig, curlBuf, fingBuf);
+    // i punti da disegnare sopra: le articolazioni del corpo disegnato, non quelle stimate prima di adattarlo
+    if (!sil) lastJoints = posedJoints(meta, J, mats, useRig ? hands : [], useRig ? rig : null);
     // matrici dei segmenti come tre righe ciascuna (la quarta è sempre 0 0 0 1)
     const nSeg = Math.min(21, meta.segments.length);
     const rows = (m: Float32Array) => {
@@ -1805,6 +1809,10 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
       });
       bodies[level] = { meta: data.meta, flex: flexOf(data), sample: skinSample(data), batches, eyes: irisInfo(data) };
       bound = "";
+    },
+    /** articolazioni del corpo appena disegnato (corpo vero adattato, mani sull'arco e sulla corda); null con la sagoma semplice */
+    joints() {
+      return body ? lastJoints : null;
     },
     /** l'arco e la freccia veri sono pronti (la vista ferma si ridisegna quando arrivano) */
     gearReady() {
@@ -2296,6 +2304,56 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
     }
   }
   return { J, mats, skinMats, grips, look, hands };
+}
+
+/** segmento del corpo a cui appartiene ogni punto (indici MediaPipe) */
+const SEG_OF: [number, string][] = [
+  [0, "testa"], [7, "testa"], [8, "testa"],
+  [11, "omero_L"], [12, "omero_R"], [13, "avambr_L"], [14, "avambr_R"], [15, "mano_L"], [16, "mano_R"],
+  [17, "mano_L"], [19, "mano_L"], [21, "mano_L"], [18, "mano_R"], [20, "mano_R"], [22, "mano_R"],
+  [23, "coscia_L"], [24, "coscia_R"], [25, "gamba_L"], [26, "gamba_R"],
+  [27, "piede_L"], [29, "piede_L"], [31, "piede_L"], [28, "piede_R"], [30, "piede_R"], [32, "piede_R"],
+];
+/** i 21 punti della mano (ordine MediaPipe) dalle ossa della mano vera: [osso, punta?] */
+const RIG_PTS: [number, boolean][] = [
+  [0, false], [1, false], [2, false], [3, false], [0, true],
+  [4, false], [5, false], [6, false], [1, true],
+  [7, false], [8, false], [9, false], [2, true],
+  [10, false], [11, false], [12, false], [3, true],
+  [13, false], [14, false], [15, false], [4, true],
+];
+
+/**
+ * Le articolazioni del corpo come è disegnato: i punti dell'atlante a riposo portati dalle matrici dei segmenti
+ * (testa, braccia con la loro lunghezza vera, gambe, piedi) e le mani come le dita messe sull'arco e sulla corda.
+ * Prima i punti erano quelli stimati dal video: il gomito, le mani e il viso stavano a qualche centimetro
+ * (a volte 20) dal corpo disegnato.
+ */
+export function posedJoints(meta: BodyMeta, J: Record<number, V3>, mats: Float32Array, hands: RigPose[], rig: HandRig | null): Record<number, V3> {
+  const out: Record<number, V3> = {};
+  for (const [i, seg] of SEG_OF) {
+    const r = meta.rest[String(i)];
+    const si = meta.segments.indexOf(seg);
+    if (!r || si < 0 || (si + 1) * 16 > mats.length) {
+      if (J[i]) out[i] = J[i];
+      continue;
+    }
+    const m = mats.subarray(si * 16, si * 16 + 16);
+    out[i] = [m[0] * r[0] + m[4] * r[1] + m[8] * r[2] + m[12], m[1] * r[0] + m[5] * r[1] + m[9] * r[2] + m[13], m[2] * r[0] + m[6] * r[1] + m[10] * r[2] + m[14]];
+  }
+  for (const s of ["L", "R"] as const) {
+    const base = s === "L" ? 33 : 54;
+    const h = hands.find((x) => x.side === s);
+    if (h && rig) {
+      const pp = posedPoints(rig[s], h.bones);
+      RIG_PTS.forEach(([b, tip], k) => {
+        out[base + k] = placeApply(h.pl, tip ? pp.tip(b) : pp.joint(b));
+      });
+    } else if (J[base]) {
+      for (let k = 0; k < 21; k++) if (J[base + k]) out[base + k] = J[base + k];
+    }
+  }
+  return out;
 }
 
 export function viewFrom(target: V3, yaw: number, pitch: number, dist: number, aspect: number, fovDeg = 34, near = 0.05) {

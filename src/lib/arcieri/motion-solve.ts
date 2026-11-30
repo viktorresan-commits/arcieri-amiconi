@@ -1274,9 +1274,13 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
   const ux = comp((b) => b.u[0], 2);
   const uy = comp((b) => b.u[1], 2);
   const uz = comp((b) => b.u[2], 2);
-  // un arco non cambia lunghezza: la mediana sull'intero video
-  const halves = bows.filter((b): b is BowPose => Boolean(b)).map((b) => b.half).sort((a, b) => a - b);
-  const half = halves.length ? halves[Math.floor(halves.length / 2)] : 0.8;
+  // un arco non cambia lunghezza: dai fotogrammi in cui le punte si vedono davvero (gli altri hanno la lunghezza
+  // di riserva). Quando la misura sbaglia di solito è corta (il flettente sparisce davanti a uno sfondo scuro):
+  // un po' sopra la mediana
+  const okB = bows.filter((b): b is BowPose => Boolean(b));
+  const meas = okB.filter((b) => b.meas).map((b) => b.half).sort((a, b) => a - b);
+  const halves = okB.map((b) => b.half).sort((a, b) => a - b);
+  const half = meas.length >= 8 ? meas[Math.floor(meas.length * 0.6)] : halves.length ? halves[Math.floor(halves.length / 2)] : 0.8;
   // freccia sulla corda: dentro un tiro sempre; fuori solo se lo stato dura (niente sfarfallio)
   const nockRaw = bows.map((b, i) => Boolean(frames[i].armed) || Boolean(b?.nocked));
   const nocked = nockRaw.slice();

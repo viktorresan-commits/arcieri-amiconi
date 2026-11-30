@@ -701,6 +701,46 @@ export function detectGear(source: CanvasImageSource, W: number, H: number, lm: 
     }
     return far;
   };
+  // un flettente dell'arco dalla presa alla punta: passo dopo passo, con piccoli cambi di direzione (al più 30°
+  // dalla retta di partenza) e di lato; tollera i tratti davanti a sfondi scuri (gambe, giacca)
+  const traceLimb = (cx: number, cy: number, ux: number, uy: number, dir: number, ref: number) => {
+    const seg = Math.max(10, swc * 0.12);
+    const a0 = Math.atan2(uy * dir, ux * dir);
+    let ang = a0;
+    let px = cx + ux * dir * 0.3 * swc;
+    let py = cy + uy * dir * 0.3 * swc;
+    let far: { x: number; y: number } | null = null;
+    let gap = 0;
+    for (let went = 0.3 * swc; went < 3.4 * swc; went += seg / 2) {
+      let best = { s: 0, a: ang, o: 0 };
+      for (const da of [0, -2, 2, -4, 4]) {
+        const a = ang + (da * Math.PI) / 180;
+        if (Math.abs(a - a0) > (25 * Math.PI) / 180) continue;
+        const vx = Math.cos(a);
+        const vy = Math.sin(a);
+        for (const o of [0, -1, 1, -2, 2]) {
+          const v = ridge(px - vy * o, py + vx * o, vx, vy, 0, seg, rb);
+          if (v > best.s) best = { s: v, a, o };
+        }
+      }
+      if (best.s > ref * 0.45) {
+        const vx = Math.cos(best.a);
+        const vy = Math.sin(best.a);
+        px += -vy * best.o + (vx * seg) / 2;
+        py += vx * best.o + (vy * seg) / 2;
+        ang += (best.a - ang) * 0.7;
+        far = { x: px + (vx * seg) / 2, y: py + (vy * seg) / 2 };
+        gap = 0;
+      } else {
+        px += (Math.cos(ang) * seg) / 2;
+        py += (Math.sin(ang) * seg) / 2;
+        gap += seg / 2;
+        if (far == null ? gap > swc * 0.6 : gap > seg * 1.6) break;
+      }
+      if (px < 0 || py < 0 || px >= cw || py >= ch) break;
+    }
+    return far;
+  };
   // --- freccia
   const base = Math.atan2(B.y - D.y, B.x - D.x);
   const len = Math.hypot(B.x - D.x, B.y - D.y);
@@ -759,10 +799,16 @@ export function detectGear(source: CanvasImageSource, W: number, H: number, lm: 
     const uy = Math.sin(bb.a);
     const cx = B.x + Math.cos(base) * bb.o;
     const cy = B.y + Math.sin(base) * bb.o;
-    // flettenti: dalla mano verso le due punte, finché la linea continua
-    const up = reach(cx, cy, ux, uy, 0.3 * swc, 3.2 * swc, rb, bb.s);
-    const down = reach(cx, cy, ux, uy, -0.3 * swc, -3.2 * swc, rb, bb.s);
+    // flettenti: dalla mano verso le due punte seguendo la curva (un arco lungo in trazione si piega di 20-30 cm
+    // rispetto alla retta della presa: seguendo solo la retta le punte restavano a metà flettente e l'arco
+    // risultava corto di un quarto)
+    const tipUp = traceLimb(cx, cy, ux, uy, 1, bb.s);
+    const tipDown = traceLimb(cx, cy, ux, uy, -1, bb.s);
+    const along = (q: { x: number; y: number } | null) => (q ? (q.x - cx) * ux + (q.y - cy) * uy : null);
+    const up = along(tipUp);
+    const down = along(tipDown);
     const measured = up != null && down != null && up > 1.1 * swc && down < -1.1 * swc;
+    // la linea resta quella della presa (passa per la mano), lunga fin dove arrivano le punte
     const ta = measured ? (down as number) : -1.6 * swc;
     const tb = measured ? (up as number) : 1.6 * swc;
     const p1 = { x: (cx + ux * ta) / k + x0, y: (cy + uy * ta) / k + y0 };
