@@ -264,6 +264,18 @@ export function handLength(h: RigHand) {
 
 export { rotAbout };
 
+/** piazzamento della mano girato di ang (radianti) attorno all'asse ax che passa per at */
+export function turnPlacement(pl: Placement, ax: V3, at: V3, ang: number): Placement {
+  const m = pl.m.slice();
+  for (let j = 0; j < 3; j++) {
+    const c = rotAbout([pl.m[j], pl.m[3 + j], pl.m[6 + j]], ax, ang);
+    m[j] = c[0];
+    m[3 + j] = c[1];
+    m[6 + j] = c[2];
+  }
+  return { m, t: add(at, rotAbout(sub(pl.t, at), ax, ang)) };
+}
+
 /** pose delle dita (gradi) */
 export const POSES = {
   /** mano dell'arco: dita rilassate attorno all'impugnatura, pollice morbido in avanti */
@@ -362,8 +374,11 @@ export function drawHook(h: RigHand, f: NockFrame, s: number, mir: 1 | -1, elbow
   const T = tune();
   const bones = poseBones(h, POSES.hook);
   const pts = posedPoints(h, bones);
-  let F = norm(sub(f.o, elbow));
-  if (dot(F, f.fwd) < 0.3) F = f.fwd;
+  // dita lungo l'avambraccio; se il gomito non sta dietro alla cocca (inizio della trazione) si va piano verso il
+  // bersaglio (prima a scatto sotto 0.3: il polso saltava piegato di 90° e oltre per un fotogramma)
+  const Fe = norm(sub(f.o, elbow));
+  const tF = Math.max(0, Math.min(1, dot(Fe, f.fwd) / 0.3));
+  let F = tF >= 1 ? Fe : norm(add(mul(f.fwd, 1 - tF), mul(Fe, tF)));
   F = rotAbout(F, f.out, T.drawPitch * DEG);
   let N = mul(f.out, -1);
   N = norm(sub(N, mul(F, dot(N, F))));

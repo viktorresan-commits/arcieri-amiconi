@@ -7,7 +7,7 @@ import { bodyMatrices, curlFrame, gripHole, groupValues, type BodyBatch, type Bo
 import { flexInfo, flexValues, skinWithMuscles, type FlexInfo } from "./anatomy-flex";
 import { loadGlb } from "./glb-geo";
 import { sides } from "./pose-analysis";
-import { bowGrip, drawHook, freeHand, handLength, loadHandRig, placeApply, skinHand, type HandRig, type Placement, type RigHand } from "./hand-rig";
+import { bowGrip, drawHook, freeHand, GRIP_TUNE, handLength, loadHandRig, placeApply, skinHand, turnPlacement, type HandRig, type Placement, type RigHand } from "./hand-rig";
 import { atlasSkinBones, bodyBones, loadSkinBody, loadSkinDetail, skinMesh, type SkinBody, type SkinMesh } from "./skin-body";
 /** la grana della pelle si ripete 11 volte sul lato dell'immagine del corpo (circa 12 cm di pelle) */
 const SKIN_DETAIL_K = 11;
@@ -192,13 +192,9 @@ void main(){
     return;
   }
   if (uLayer > 2.5) {
-    // fondo sotto i muscoli: la parete interna del guscio della pelle (segnata nei dati, canale "tendine"), solo
-    // quella lontana (le facce girate si scartano). Sta dietro i muscoli: si vede solo dove tra un muscolo e
-    // l'altro resta uno spiraglio, carne in ombra invece del fondo dello studio
-    // solo la parete vista di fronte: di taglio (lungo il contorno del corpo, fuori dai muscoli) faceva
-    // macchie scure attorno alla sagoma
-    if (vTend < 0.5 || vStr > 0.5 || abs(dot(N, V)) < 0.45) discard;
-    // carne in ombra dello stesso colore dei muscoli (prima quasi nera: negli spiragli sembravano buchi)
+    // fondo negli spiragli: l'interno dei muscoli (facce rivolte all'indietro), visto da dentro. La normale si
+    // gira verso chi guarda; carne in ombra dello stesso colore dei muscoli (quasi nera sembrava un buco)
+    N = -N;
     col = MUSC * 0.62 * (C1 * wrapL(N, L1, 0.45) * 0.55 + C2 * wrapL(N, L2, 0.5) * 0.6 + amb);
     gl_FragColor = vec4(tone(col), 1.0);
     return;
@@ -294,6 +290,9 @@ void main(){
     // muscoli: rosso carne con piccole differenze da un muscolo all'altro, il ventre un po' più chiaro;
     // fasci appena accennati e la lucentezza a seta lungo le fibre (come nei preparati anatomici),
     // tendini e aponeurosi bianco perla e lucidi
+    // facce viste da dietro (l'interno di un muscolo aperto, il rovescio dei fogli sottili come trapezio e
+    // grande dorsale): la normale si gira verso chi guarda, altrimenti restavano quasi nere (aloni scuri)
+    if (dot(N, V) < 0.0) { N = -N; ndv = clamp(dot(N, V), 0.0, 1.0); }
     float h = hash(vGrp);
     // rosso cremisi delle animazioni anatomiche (misurato sui video di riferimento: rosso con un filo di blu,
     // mai arancio), appena diverso da un gruppo all'altro
@@ -1704,17 +1703,17 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
     if (L.muscolo) drawBodyLayer("muscle", 2, 1);
     if (L.nervo) drawBodyLayer("nerve", 4, 1);
     if (fill) {
-      // carne in ombra negli spiragli tra un muscolo e l'altro (parete interna lontana della pelle dell'atlante),
-      // invece del fondo dello studio: solo dove muscoli e ossa non ci sono, poi segnata anch'essa (il velo la copre)
+      // carne in ombra negli spiragli tra un muscolo e l'altro: l'interno dei muscoli stessi (le loro facce
+      // rivolte all'indietro), solo dove muscoli e ossa non coprono il punto, poi segnata anch'essa (il velo la
+      // copre). Prima era la parete interna della pelle dell'atlante: dove la pelle non combacia con i muscoli
+      // (ascelle, fianchi, spalle) usciva dalla sagoma come un alone scuro. L'interno di un muscolo invece sta
+      // sempre dentro il muscolo
       gl.stencilFunc(gl.NOTEQUAL, 1, 0xff);
-      skinRows();
+      gl.cullFace(gl.FRONT);
       gl.disable(gl.BLEND);
-      drawBodyLayer("skin", 3, 1);
+      drawBodyLayer("muscle", 3, 1);
       gl.enable(gl.BLEND);
-      if (skinMats !== mats) {
-        rows(mats);
-        gl.uniform4fv(bl.uSeg, segRows);
-      }
+      gl.cullFace(gl.BACK);
       gl.stencilFunc(gl.ALWAYS, 1, 0xff);
     }
     if (masked || fill) gl.disable(gl.STENCIL_TEST);
@@ -1983,6 +1982,79 @@ function xfv(m: Float32Array, at: number, v: V3): V3 {
   return [m[o] * v[0] + m[o + 4] * v[1] + m[o + 8] * v[2], m[o + 1] * v[0] + m[o + 5] * v[1] + m[o + 9] * v[2], m[o + 2] * v[0] + m[o + 6] * v[1] + m[o + 10] * v[2]];
 }
 
+/** piega del polso (gradi) tra l'avambraccio (dal gomito al polso della mano vera) e la mano (dal polso alla nocca del medio) */
+function wristBend(h: RigHand, pl: Placement, elbow: V3) {
+  const w = placeApply(pl, h.W);
+  const fa = v3.norm(v3.sub(w, elbow));
+  const ha = v3.norm(v3.sub(placeApply(pl, h.K), w));
+  return { w, fa, ha, deg: (Math.acos(Math.max(-1, Math.min(1, v3.dot(fa, ha)))) * 180) / Math.PI };
+}
+
+/** oltre questa piega il polso della mano dell'arco sembra rotto */
+const BOW_WRIST_MAX = 28;
+
+/**
+ * Mano dell'arco: la presa è messa a punto per l'arco teso verso il bersaglio. Con l'arco tenuto in basso, in
+ * preparazione o dopo il rilascio, la stessa presa lasciava il polso piegato anche di 60-100° (la mano girata
+ * sull'impugnatura e l'avambraccio che arrivava di traverso). Prima la mano gira attorno all'impugnatura
+ * (resta chiusa sul legno) dove il polso si piega meno; se resta oltre BOW_WRIST_MAX si inclina sulla «V»
+ * tra pollice e indice di quel che serve, al più 35°. Tutto varia con continuità da un fotogramma all'altro
+ * (niente mano che salta attorno all'impugnatura), e il polso non si allontana più di 10 cm da quello del gesto.
+ */
+function easeBowWrist(h: RigHand, pl: Placement, elbow: V3, wrist: V3 | undefined, r: { o: V3; x: V3; y: V3; z: V3 }): Placement {
+  const b0 = wristBend(h, pl, elbow).deg;
+  const fade = Math.max(0, Math.min(1, (b0 - 18) / 22));
+  if (fade <= 0) return pl;
+  const ax = v3.norm(r.y);
+  const DEG = Math.PI / 180;
+  const score = (deg: number) => {
+    const p = turnPlacement(pl, ax, r.o, deg * DEG);
+    const b = wristBend(h, p, elbow);
+    const far = wrist ? Math.max(0, v3.len(v3.sub(b.w, wrist)) - 0.1) * 400 : 0;
+    return b.deg + Math.abs(deg) * 0.2 + far;
+  };
+  // minimo tra -50° e +50° (sezione aurea: continuo al variare della posa)
+  let a = -50;
+  let c = 50;
+  const g = (Math.sqrt(5) - 1) / 2;
+  let x1 = c - g * (c - a);
+  let x2 = a + g * (c - a);
+  let f1 = score(x1);
+  let f2 = score(x2);
+  for (let it = 0; it < 24; it++) {
+    if (f1 < f2) {
+      c = x2;
+      x2 = x1;
+      f2 = f1;
+      x1 = c - g * (c - a);
+      f1 = score(x1);
+    } else {
+      a = x1;
+      x1 = x2;
+      f1 = f2;
+      x2 = a + g * (c - a);
+      f2 = score(x2);
+    }
+  }
+  let best = turnPlacement(pl, ax, r.o, ((a + c) / 2) * fade * DEG);
+  const V = GRIP_TUNE.bowV;
+  const at = v3.add(r.o, v3.add(v3.mul(r.x, V[0]), v3.add(v3.mul(r.y, V[1]), v3.mul(r.z, V[2]))));
+  let left = 35 * DEG;
+  for (let it = 0; it < 3 && left > 1e-3; it++) {
+    const b = wristBend(h, best, elbow);
+    if (b.deg <= BOW_WRIST_MAX) break;
+    const k = v3.cross(b.ha, b.fa);
+    if (v3.len(k) < 1e-6) break;
+    let ang = Math.min(left, (b.deg - BOW_WRIST_MAX) * DEG);
+    // il polso non va oltre 10 cm da quello del gesto
+    while (wrist && ang > 1e-3 && v3.len(v3.sub(placeApply(turnPlacement(best, v3.norm(k), at, ang), h.W), wrist)) > 0.1) ang *= 0.7;
+    if (ang <= 1e-3) break;
+    best = turnPlacement(best, v3.norm(k), at, ang);
+    left -= ang;
+  }
+  return best;
+}
+
 /**
  * Le mani vere sull'attrezzo: la mano dell'arco sull'impugnatura e quella della corda alla cocca come
  * nel Manuale FITA; quando non tengono nulla seguono la mano della sagoma, rilassate. Il polso della
@@ -2013,8 +2085,9 @@ function rigHands(meta: BodyMeta, model: Model, mats: Float32Array, rig: HandRig
       const k = scaleOf(h, a);
       if (riser && (model.grip?.bow ?? 0) > 0.3) {
         const m = riser.m;
-        const g = bowGrip(rig, s, { o: [m[12], m[13], m[14]], x: [m[0], m[1], m[2]], y: [m[4], m[5], m[6]], z: [m[8], m[9], m[10]] }, k);
-        out.push({ side: s, bones: g.bones, pl: g.pl, kind: "arco", wrist: sd.bow[2] });
+        const rf = { o: [m[12], m[13], m[14]] as V3, x: [m[0], m[1], m[2]] as V3, y: [m[4], m[5], m[6]] as V3, z: [m[8], m[9], m[10]] as V3 };
+        const g = bowGrip(rig, s, rf, k);
+        out.push({ side: s, bones: g.bones, pl: easeBowWrist(h, g.pl, model.J[sd.bow[1]], model.J[sd.bow[2]], rf), kind: "arco", wrist: sd.bow[2] });
       } else {
         const g = freeHand(h, a.W, a.F, a.N, k);
         out.push({ side: s, bones: g.bones, pl: g.pl, kind: "libera", wrist: -1 });
@@ -2080,7 +2153,9 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
   }
   // la pelle segue ossa e muscoli: stesse matrici (la corporatura stimata dall'aura non gonfia più la sola pelle,
   // che si staccava dai muscoli: collo e spalle grossi, testa piccola)
-  let mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, model.palms);
+  // verso dei palmi: quello del video, poi quello delle mani vere dove ci sono
+  let palms = model.palms;
+  let mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms);
   let skinMats = mats;
   // mani vere: il polso della sagoma va al polso della mano che tiene arco o corda
   let hands: RigPose[] = [];
@@ -2092,16 +2167,28 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
       if (r.wrist < 0 || !J[r.wrist]) continue;
       const w = placeApply(r.pl, rig[r.side].W);
       const d = v3.sub(w, J[r.wrist]);
-      if (v3.len(d) > 0.12) continue;
+      // anche lontano il braccio raggiunge la mano: prima oltre 12 cm restava staccato e l'avambraccio finiva
+      // a mezz'aria accanto alla mano; solo una mano messa del tutto fuori posto resta com'è
+      if (v3.len(d) > 0.25) continue;
       // tutta la mano con il polso: anche i suoi 21 punti, da cui l'avambraccio prende il polso (prima restava
       // dov'era e tra avambraccio e mano vera i muscoli si stiravano in fili dritti fino alle dita)
       J = { ...J };
       const base = r.side === "L" ? 33 : 54;
       for (const i of [r.wrist, ...(r.side === "L" ? [17, 19, 21] : [18, 20, 22]), ...Array.from({ length: 21 }, (_, k) => base + k)]) if (J[i]) J[i] = v3.add(J[i], d);
+      // il segmento della mano (e la torsione dell'avambraccio) prende il verso della mano vera: polso e nocche di
+      // indice e mignolo dalla mano messa sull'arco o sulla corda. Prima restavano quelli del video spostati:
+      // l'avambraccio finiva girato o di sbieco rispetto alla mano che usciva dal polso
+      const h = rig[r.side];
+      if (J[base] && J[base + 5] && J[base + 17] && h.heads[4] && h.heads[13]) {
+        J[base] = w;
+        J[base + 5] = placeApply(r.pl, h.heads[4]);
+        J[base + 17] = placeApply(r.pl, h.heads[13]);
+        palms = { ...(palms ?? {}), [r.side]: v3.cross(v3.sub(J[base + 5], w), v3.sub(J[base + 17], w)) };
+      }
       moved = true;
     }
     if (moved) {
-      mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, model.palms);
+      mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms);
       skinMats = mats;
     }
   }
@@ -2119,6 +2206,8 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
     const body = [11, 12, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32];
     const half = [13, 14];
     const J0 = J;
+    // la testa resta dov'era e dritta: parte sempre dalla base del collo di prima dello spostamento
+    const neck = J0[11] && J0[12] ? v3.lerp(J0[11], J0[12], 0.5) : null;
     // al più 7 cm: oltre, la ricostruzione è troppo lontana dal vero per correggerla così
     const cap = 0.07;
     let moved = 0;
@@ -2148,7 +2237,7 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
       J = { ...J0 };
       for (const i of body) if (J0[i]) J[i] = v3.add(J0[i], shift);
       for (const i of half) if (J0[i]) J[i] = v3.add(J0[i], v3.mul(shift, 0.5));
-      mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, model.palms);
+      mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms, neck);
       skinMats = mats;
     }
     // entrando e uscendo dalla trazione lo spostamento cresce e cala piano (niente corpo che salta)
@@ -2158,7 +2247,7 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
       J = { ...J0 };
       for (const i of body) if (J0[i]) J[i] = v3.add(J0[i], v3.mul(shift, kk));
       for (const i of half) if (J0[i]) J[i] = v3.add(J0[i], v3.mul(shift, 0.5 * kk));
-      mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, model.palms);
+      mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms, neck);
       skinMats = mats;
     }
   }

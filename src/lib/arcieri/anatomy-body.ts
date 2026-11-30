@@ -215,7 +215,7 @@ function segMatrix(r: Frame, c: Frame, thick: number, out: Float32Array, at: num
 type Pts = (i: number | string) => V3 | undefined;
 
 /** i 17 segmenti (stesso ordine del file) costruiti con gli stessi gesti per riposo e video */
-function frames(P: Pts, hands: { L: [number, number, number] | null; R: [number, number, number] | null }, look?: V3, palms?: { L?: V3; R?: V3 } | null) {
+function frames(P: Pts, hands: { L: [number, number, number] | null; R: [number, number, number] | null }, look?: V3, palms?: { L?: V3; R?: V3 } | null, /** base del collo per la testa, se le spalle si sono spostate da sole */ neck?: V3) {
   const get = (i: number | string) => P(i) ?? [0, 0, 0];
   const shL = get(11), shR = get(12), hipL = get(23), hipR = get(24);
   const shM = lerp(shL, shR, 0.5), hipM = lerp(hipL, hipR, 0.5);
@@ -227,7 +227,10 @@ function frames(P: Pts, hands: { L: [number, number, number] | null; R: [number,
   const F: Record<string, Frame> = {};
   F.bacino = frame(hipM, shM, lrH, lrS);
   F.torace = frame(hipM, shM, lrS, lrH);
-  // testa: segue il collo; se lo sguardo va in giù (o in su) il collo si piega in avanti (o indietro)
+  // testa: segue il collo; se lo sguardo va in giù (o in su) il collo si piega in avanti (o indietro).
+  // Se il busto si è spostato da solo (lontano dalla corda) la testa resta com'era, dritta: parte dalla base del
+  // collo di prima (prima, con le spalle spostate di qualche centimetro e la testa ferma, si piegava di lato)
+  const nb = neck ?? shM;
   let headTop = earM;
   let lookH = look;
   if (look) {
@@ -235,11 +238,11 @@ function frames(P: Pts, hands: { L: [number, number, number] | null; R: [number,
     if (Math.abs(lv) > 0.01 && Math.abs(lv) < 0.99) {
       lookH = norm(sub(look, mul(up, lv)));
       const tilt = -Math.asin(Math.max(-1, Math.min(1, lv))) * 0.7;
-      const ax = sub(earM, shM);
-      headTop = add(shM, mul(norm(add(mul(norm(ax), Math.cos(tilt)), mul(lookH, Math.sin(tilt)))), len(ax)));
+      const ax = sub(earM, nb);
+      headTop = add(nb, mul(norm(add(mul(norm(ax), Math.cos(tilt)), mul(lookH, Math.sin(tilt)))), len(ax)));
     }
   }
-  F.testa = frame(shM, headTop, lookH ?? sub(get(0), earM), fwd);
+  F.testa = frame(nb, headTop, lookH ?? sub(get(0), earM), fwd);
   const notch = P("notch") ?? add(shM, mul(fwd, 0.04));
   for (const s of ["L", "R"] as const) {
     const [sh, el, wr, pk, ix, hip, kn, an, he, to] = s === "L" ? [11, 13, 15, 17, 19, 23, 25, 27, 29, 31] : [12, 14, 16, 18, 20, 24, 26, 28, 30, 32];
@@ -356,14 +359,14 @@ function armLengths(meta: BodyMeta, J: Record<number, V3>): Record<number, V3> {
   return out;
 }
 
-export function bodyMatrices(meta: BodyMeta, J0: Record<number, V3>, look?: V3, grips?: Grips, /** 32 numeri: la piega delle dita in presa per la scheda grafica (mano S, poi D) */ curl?: Float32Array, /** 16 numeri: piega di ogni dito dai punti della mano (nocca e falangi; mano S, poi D) */ fing?: Float32Array, /** corporatura dall'aura dell'arciere: spessore di busto, braccia, gambe e testa */ build?: Build, /** verso del palmo per mano, filtrato sull'intero video */ palms?: { L?: V3; R?: V3 } | null): Float32Array {
+export function bodyMatrices(meta: BodyMeta, J0: Record<number, V3>, look?: V3, grips?: Grips, /** 32 numeri: la piega delle dita in presa per la scheda grafica (mano S, poi D) */ curl?: Float32Array, /** 16 numeri: piega di ogni dito dai punti della mano (nocca e falangi; mano S, poi D) */ fing?: Float32Array, /** corporatura dall'aura dell'arciere: spessore di busto, braccia, gambe e testa */ build?: Build, /** verso del palmo per mano, filtrato sull'intero video */ palms?: { L?: V3; R?: V3 } | null, /** base del collo della testa quando il busto è stato spostato senza la testa */ neck?: V3 | null): Float32Array {
   const J = armLengths(meta, J0);
   const rest = (i: number | string) => meta.rest[String(i)];
   const hasHand = (base: number) => Boolean(J[base] && J[base + 5] && J[base + 17]);
   // le mani da 21 punti hanno nocche vere: con quelle si usano le teste dei metacarpi del modello
   const handsCur = { L: hasHand(33) ? ([33, 38, 50] as [number, number, number]) : null, R: hasHand(54) ? ([54, 59, 71] as [number, number, number]) : null };
   const Fr = frames(rest, { L: null, R: null });
-  const Fc = frames((i) => (typeof i === "number" ? J[i] : undefined), handsCur, look, palms);
+  const Fc = frames((i) => (typeof i === "number" ? J[i] : undefined), handsCur, look, palms, neck ?? undefined);
   // vita: il bacino gira con le anche e il busto con le spalle; oltre 25° di torsione tra i due
   // la pelle e i muscoli della vita si strozzavano (due segmenti che girano in versi diversi).
   // Il bacino segue il busto per la parte che avanza

@@ -450,9 +450,10 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
   // gambe credibili, busto in piedi, piedi a terra
   const shiftOf = standUpright(J, lms, fs);
   // Testa dritta sul collo: dal video (di fronte, con il viso girato al bersaglio) la testa risultava sempre un
-  // poco avanti o di lato sulle spalle, e la sagoma la portava piegata. L'arciere tiene la testa dritta: entro 12°
-  // dalla verticale del busto la testa si raddrizza (ruota tutta insieme attorno alla base del collo, così viso e
-  // bocca restano dove la corda li tocca); oltre, resta la parte che eccede (una testa piegata davvero si vede)
+  // poco avanti o di lato sulle spalle, e la sagoma la portava piegata. L'arciere tiene la testa dritta: si
+  // raddrizza sempre sulla verticale del busto (ruota tutta insieme attorno alla base del collo, così viso e
+  // bocca restano dove la corda li tocca). Prima restava la parte oltre 12°: nei video ripresi di lato la
+  // profondità sbagliata la faceva sembrare piegata anche quando non lo era
   for (let i = 0; i < n; i++) {
     const Jf = J[i];
     if (!Jf[7] || !Jf[8] || !Jf[11] || !Jf[12] || !Jf[23] || !Jf[24]) continue;
@@ -462,8 +463,7 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
     const dl = v3.len(d);
     if (dl < 1e-4) continue;
     const th = Math.acos(Math.max(-1, Math.min(1, v3.dot(d, up) / dl)));
-    const keep = Math.max(0, th - (12 * Math.PI) / 180);
-    const rot = th - keep;
+    const rot = th;
     if (rot < 1e-3) continue;
     const ax = v3.cross(d, up);
     if (v3.len(ax) < 1e-6) continue;
