@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button, Card, ErrorNote, Select, TextArea, cx } from "./kit";
 import { Glyph } from "./icons";
-import { useLoad } from "@/lib/arcieri/use-load";
+import { messageOf } from "@/lib/arcieri/use-load";
 import { addCoachNote, deleteCoachNote, listCoachNotes, type CoachNote } from "@/lib/arcieri/coach-notes.api";
 import { NOTE_MAX } from "@/lib/arcieri/coach-notes-rules";
 
@@ -21,8 +21,29 @@ function endLabel(e: { block: number; end: number }, blocks: number) {
  */
 export function CoachNotes({ sessionId, gestureId, bare = false }: { sessionId?: number; gestureId?: number; /** senza scheda intorno (dentro un'altra scheda) */ bare?: boolean }) {
   const [nonce, setNonce] = useState(0);
-  const key = `cnotes-${sessionId ?? ""}-${gestureId ?? ""}-${nonce}`;
-  const { data, error, loading } = useLoad(key, () => listCoachNotes({ data: { sessionId, gestureId } }));
+  // sempre dal server, senza la copia in memoria delle pagine: aprendo l'avviso la nota appena scritta deve esserci
+  const [data, setData] = useState<Awaited<ReturnType<typeof listCoachNotes>> | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let off = false;
+    setLoading(true);
+    listCoachNotes({ data: { sessionId, gestureId } })
+      .then((got) => {
+        if (off) return;
+        setData(got);
+        setError("");
+      })
+      .catch((e: unknown) => {
+        if (!off) setError(messageOf(e));
+      })
+      .finally(() => {
+        if (!off) setLoading(false);
+      });
+    return () => {
+      off = true;
+    };
+  }, [sessionId, gestureId, nonce]);
   const [text, setText] = useState("");
   const [end, setEnd] = useState("");
   const [busy, setBusy] = useState(false);
