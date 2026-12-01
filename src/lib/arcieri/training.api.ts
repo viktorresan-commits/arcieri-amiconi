@@ -6,6 +6,7 @@ import { syncBadges } from "./badges";
 import { faceById, scoreAllowed, summarize, asAimAngle, asAimTarget, type TallyShot } from "./scoring";
 import { buildRanks, sortRanks, type RankMetric, type RankShot } from "./rank";
 import { periodBounds, romeDayKey, type PeriodKind } from "./time";
+import { weekStreak } from "./week-streak";
 import { publishNews } from "./news";
 import { divisionOf } from "./labels";
 import { accountWriter } from "./acting.api";
@@ -954,11 +955,13 @@ export const dashboard = createServerFn({ method: "GET" })
       const time = new Date(session.startedAt).getTime();
       if (time > lastMs) lastMs = time;
     }
+    const garaDays: string[] = [];
     for (const row of entryRows) {
       const day = String(row.starts_on).slice(0, 10);
       const id = asNum(row.competition_id);
       const scored = row.score != null || compsWithArrows.has(id) || row.lane_count != null || row.spot != null;
       if (!scored) continue;
+      garaDays.push(day);
       const time = new Date(`${day}T18:00:00`).getTime();
       if (time > lastMs) lastMs = time;
     }
@@ -966,16 +969,10 @@ export const dashboard = createServerFn({ method: "GET" })
     const since = elapsedHours == null ? null : elapsedHours < 24 ? { n: Math.max(1, Math.round(elapsedHours)), unit: "h" as const } : { n: Math.max(1, Math.floor(elapsedHours / 24)), unit: "g" as const };
     const compared = highN + zeroN;
     const monthTrain = sum(monthCards);
-    // coinvolgimento: giorni di fila con almeno una freccia e frecce della settimana (da lunedì)
-    const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const shotDays = new Set(cards.filter((c) => c.arrows > 0).map((c) => dayKey(new Date(c.startedAt))));
-    let streak = 0;
-    const probe = new Date();
-    if (!shotDays.has(dayKey(probe))) probe.setDate(probe.getDate() - 1);
-    while (shotDays.has(dayKey(probe))) {
-      streak += 1;
-      probe.setDate(probe.getDate() - 1);
-    }
+    // coinvolgimento: settimane di fila con almeno due giorni di tiro (allenamenti e gare, ora di Roma)
+    // e frecce della settimana (da lunedì)
+    const shotDays = [...cards.filter((c) => c.arrows > 0).map((c) => romeDayKey(c.startedAt)), ...garaDays];
+    const streak = weekStreak(shotDays, romeDayKey(new Date().toISOString()));
     const monday = new Date();
     monday.setHours(0, 0, 0, 0);
     monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));

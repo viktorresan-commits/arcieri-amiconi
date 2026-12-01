@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { WEEK_GOALS, usePrefs } from "@/lib/arcieri/prefs";
 import { AppIcon, Glyph } from "./icons";
+import type { WeekStreak } from "@/lib/arcieri/week-streak";
 
 /**
- * "Il tuo percorso": livello dalle frecce tirate, serie di giorni e obiettivo della settimana.
+ * "Il tuo percorso": livello dalle frecce tirate, serie di settimane (almeno due giorni di tiro a settimana)
+ * e obiettivo della settimana.
  * L'obiettivo si sceglie toccando l'anello e resta sul telefono.
  */
 
@@ -20,7 +22,7 @@ function levelOf(arrows: number) {
   return { n, name: LEVELS[n], pct: to > from ? (arrows - from) / (to - from) : 1, left: Math.max(0, to - arrows) };
 }
 
-export function JourneyCard({ totalArrows, weekArrows, streak }: { totalArrows: number; weekArrows: number; streak: number }) {
+export function JourneyCard({ totalArrows, weekArrows, streak }: { totalArrows: number; weekArrows: number; streak: WeekStreak }) {
   const { prefs, update } = usePrefs();
   const goal = prefs.weekGoal;
   const [shown, setShown] = useState(0);
@@ -77,10 +79,13 @@ export function JourneyCard({ totalArrows, weekArrows, streak }: { totalArrows: 
             </div>
           </div>
           <div className="flex items-center gap-2.5">
-            <AppIcon name="flame" color={streak ? "#d6582a" : "#55647b"} size={36} />
+            <AppIcon name="flame" color={streak.weeks ? "#d6582a" : "#55647b"} size={36} />
             <div className="min-w-0">
-              <p className="text-sm font-semibold">{streak ? `${streak} ${streak === 1 ? "giorno" : "giorni"} di fila` : "Nessuna serie aperta"}</p>
-              <p className="text-[0.68rem] text-muted">{streak ? "Tira anche domani per allungarla." : "Una volée oggi e la serie riparte."}</p>
+              <p className="text-sm font-semibold">{streak.weeks ? `${streak.weeks} ${streak.weeks === 1 ? "settimana" : "settimane"} di fila` : "Nessuna serie aperta"}</p>
+              <p className="text-[0.68rem] text-muted">
+                Questa settimana: {Math.min(streak.thisWeekDays, 7)} {streak.thisWeekDays === 1 ? "giorno" : "giorni"} su {streak.need}.{" "}
+                {streak.thisWeekDays >= streak.need ? "Settimana fatta." : "Tira ancora entro domenica."}
+              </p>
             </div>
           </div>
         </div>
