@@ -11,6 +11,7 @@ import { CoachCard } from "@/components/avatar-challenge";
 import { avatarChallenge } from "@/lib/arcieri/challenge.api";
 import { MainGearCard } from "@/components/main-gear";
 import { JourneyCard } from "@/components/journey";
+import { recapYearFor, showYearCard } from "@/lib/arcieri/year-recap";
 import { TodayCard } from "@/components/today-card";
 import { usePrefs } from "@/lib/arcieri/prefs";
 import { AppIcon, Glyph, type IconName } from "@/components/icons";
@@ -324,11 +325,12 @@ function Home() {
           ) : null}
         </section>
       </Rise>
-      {prefs.home.journey || data.rank ? (
+      {prefs.home.journey || data.rank || showYearCard(new Date()) ? (
         <Rise i={4}>
           <section className="aa-home-group">
             <header><h2>Progressi</h2></header>
             {prefs.home.journey ? <JourneyCard totalArrows={data.all.arrows} weekArrows={data.weekArrows} streak={data.streak} /> : null}
+            {showYearCard(new Date()) ? <YearCard year={recapYearFor(new Date())} /> : null}
             {data.rank ? (
               <Link to="/classifiche" search={{ vista: "allenamenti" }} className="block">
                 <Card className="flex items-center gap-3">
@@ -419,3 +421,18 @@ function countdownText(day: string) {
   return n <= 0 ? "oggi" : n === 1 ? "domani" : `mancano ${n} giorni`;
 }
 
+/** A dicembre e a gennaio: il proprio anno in numeri, da condividere (a gennaio quello appena chiuso). */
+function YearCard({ year }: { year: number }) {
+  return (
+    <Link to="/riepilogo" search={{ vista: "anno" }} className="block">
+      <Card className="flex items-center gap-3">
+        <AppIcon name="calendar" size={46} />
+        <div className="min-w-0 flex-1">
+          <p className="aa-home-label">Il tuo {year}</p>
+          <p className="text-sm">Frecce, gare e progressi dell'anno, da condividere.</p>
+        </div>
+        <Glyph name="chevron" size={18} className="shrink-0 text-muted" />
+      </Card>
+    </Link>
+  );
+}
