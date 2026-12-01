@@ -128,17 +128,22 @@ def face_texture(rng, n, R):
             x, y = rng.normal(0, spread, 2)
         else:
             x, y = rng.uniform(-1.1, 1.1, 2)
-        r = rng.uniform(0.008, 0.02) * px
+        r = rng.uniform(0.008, 0.03) * px
+        el = rng.uniform(1.0, 2.2) if rng.random() < 0.4 else 1.0  # fori allungati: frecce entrate di sbieco
+        th = rng.uniform(0, math.pi)
         pts = []
-        for k in range(7):
-            a = k / 7 * 2 * math.pi
-            rr = r * rng.uniform(0.6, 1.4)
-            pts.append((c + x * px + rr * math.cos(a), c + y * px + rr * math.sin(a)))
+        for k in range(9):
+            a = k / 9 * 2 * math.pi
+            rr = r * rng.uniform(0.55, 1.45)
+            u, v = rr * math.cos(a) * el, rr * math.sin(a)
+            pts.append((c + x * px + u * math.cos(th) - v * math.sin(th), c + y * px + u * math.sin(th) + v * math.cos(th)))
         cv2.fillPoly(img, [np.array(pts, np.int32)], jitter(rng, (20, 20, 22), 6))
-        if rng.random() < 0.4:
+        for _ in range(int(rng.integers(0, 3))):
+            # lembi di carta strappata attorno al foro
             a = rng.uniform(0, 2 * math.pi)
-            q = (int(c + x * px + r * 1.3 * math.cos(a)), int(c + y * px + r * 1.3 * math.sin(a)))
-            cv2.circle(img, q, max(1, int(r * 0.6)), (235, 235, 230), -1)
+            q = (c + x * px + r * 1.1 * math.cos(a), c + y * px + r * 1.1 * math.sin(a))
+            tri = np.array([q, (q[0] + r * rng.normal(0, 0.8), q[1] + r * rng.normal(0, 0.8)), (q[0] + r * rng.normal(0, 0.8), q[1] + r * rng.normal(0, 0.8))], np.int32)
+            cv2.fillConvexPoly(img, tri, (235, 235, 230))
     # centro distrutto (tanti tiri nell'oro)
     if rng.random() < 0.35:
         for _ in range(int(rng.integers(3, 12))):
@@ -186,7 +191,7 @@ class Cam:
 def arrow_geometry(rng, tip, d, R):
     """Parti di una freccia in metri: asta (cilindro), alette, cocca. d: direzione dalla punta verso la cocca."""
     L = rng.uniform(0.55, 0.75)
-    rad = rng.uniform(0.0025, 0.0045)
+    rad = rng.uniform(0.0025, 0.005)
     kind = rng.choice(["legno", "legno", "carbonio", "alluminio"])
     if kind == "legno":
         col = jitter(rng, (200, 160, 110), 18)
@@ -292,18 +297,18 @@ def render(rng, max_side=560):
     aspect = rng.uniform(0.46, 0.8)
     H = max_side if portrait else int(max_side * aspect)
     W = int(max_side * aspect) if portrait else max_side
-    R = float(rng.choice([0.2, 0.3, 0.3, 0.4, 0.4, 0.61]))  # raggio faccia in metri (40, 60, 80, 122 cm)
+    R = float(rng.choice([0.2, 0.2, 0.2, 0.3, 0.3, 0.4, 0.61]))  # raggio faccia in metri (40, 60, 80, 122 cm)
     fov = math.radians(rng.uniform(60, 75)) if portrait else math.radians(rng.uniform(42, 55))
     # camera dietro le frecce, vicina (le cocche arrivano a pochi centimetri), un po' di lato
     for _ in range(50):
-        dist = rng.uniform(0.7, 1.3) if rng.random() < 0.7 else rng.uniform(1.3, 2.0)
-        C = np.array([rng.normal(0, 0.25), rng.normal(-0.05, 0.25), dist])
+        dist = rng.uniform(0.7, 1.25) if rng.random() < 0.8 else rng.uniform(1.25, 2.0)
+        C = np.array([rng.normal(0, 0.2), rng.normal(0.05, 0.2), dist])
         T = np.array([rng.normal(0, 0.15 * R), rng.normal(0, 0.15 * R), 0.0])
         cam = Cam(C, T, math.radians(rng.normal(0, 6)), fov, W, H)
         o, _ = cam.proj(np.zeros(3))
         e, _ = cam.proj(np.array([R, 0, 0]))
         have = np.linalg.norm(e - o)
-        if 0.2 * W < have < 0.5 * W:
+        if 0.18 * W < have < 0.6 * W:
             break
     else:
         return None
