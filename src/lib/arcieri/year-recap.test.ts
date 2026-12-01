@@ -29,7 +29,7 @@ test("the rise compares the first and the last months, without overlap", () => {
     { month: "2026-09", arrows: 300, tenths: 2700 }, // 9,0
   ];
   const r = avgRise(months);
-  assert.ok(r);
+  if (!r) return assert.fail("serve una salita");
   // quattro mesi validi: i primi due (6,0 e 7,0) contro gli ultimi due (8,0 e 9,0, pesati per frecce)
   assert.ok(Math.abs(r.from - 6.5) < 1e-9);
   assert.ok(Math.abs(r.to - 8.75) < 1e-9);
