@@ -37,6 +37,7 @@ OUTLINE = [(-0.118, 0.982), (0.0, 0.897), (0.118, 0.982), (0.034, 0.776), (0.0, 
 BALL = 0.05
 LIFT = 0.0025  # davanti ai muscoli
 TOP_LIFT = 0.0005  # sul bordo alto, appoggiata al retto
+PUBE_VER = 3  # da aumentare quando si rifà la copertura
 
 
 def load(base):
@@ -280,6 +281,9 @@ def main(base, shape, redo=False):
     meta['batches'].append(dict(layer='muscle', vertices=int(n), indices=int(I.size), vOffset=vo, iOffset=io, parte='pube'))
     meta['bytes'] = len(blob)
     meta.setdefault('ritocchi', []).append('pube')
+    # versione della copertura: cambia la descrizione del corpo, così i telefoni riscaricano anche i dati
+    # (il corpo salvato sul telefono si riconosce dall'impronta della descrizione)
+    meta['pubeVer'] = PUBE_VER
     print(os.path.basename(base), 'copertura del pube aggiunta')
     plain = base + '.bin'
     if os.path.exists(plain):

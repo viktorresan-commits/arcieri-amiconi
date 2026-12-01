@@ -115,7 +115,7 @@ export function loadBody(level: BodyLevel = "pieno"): Promise<BodyData | null> {
   return loading[level] ?? Promise.resolve(null);
 }
 /** versione dell'ombra nei solchi (scripts/anatomia/bake_ao.py): cambiandola il telefono la riscarica */
-const AO_VER = "2";
+const AO_VER = "3";
 /** ombra nei solchi (facoltativa: senza, il corpo si vede come prima) */
 async function loadAo(name: string, meta: BodyMeta): Promise<Uint8Array | null> {
   try {
