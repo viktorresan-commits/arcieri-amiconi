@@ -12,6 +12,9 @@ on:
         description: "Foto sintetiche per processo (4 processi)"
         default: "2000"
 
+permissions:
+  contents: write
+
 jobs:
   addestra:
     runs-on: ubuntu-latest
@@ -31,6 +34,15 @@ jobs:
       - name: Addestramento
         working-directory: tools/frecce
         run: python train.py /tmp/dati /tmp/modello --hours ${{ inputs.ore }}
+      # il modello va anche in un ramo a parte, così si scarica con git
+      - name: Salva il modello in un ramo
+        working-directory: /tmp/modello
+        run: |
+          git init -q
+          git checkout -q -b modello
+          git add *.onnx log.json
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Modello frecce ${{ github.run_id }}"
+          git push -q "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" HEAD:refs/heads/modello-frecce-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         with:
           name: modello-frecce
