@@ -4,34 +4,29 @@ import { AppIcon, Glyph } from "@/components/icons";
 import { useLocalState } from "@/lib/arcieri/local-store";
 import { DRILLS, drillOfDay } from "@/lib/arcieri/learn";
 import { award, levelOf, today, useXp } from "@/lib/arcieri/xp";
+import { mondayOf } from "@/lib/arcieri/week-streak";
 
 export const Route = createFileRoute("/_app/sfida-giorno")({ component: Page });
 
-/** Un esercizio nuovo ogni giorno: fatto = punti e la serie di giorni cresce. */
+/** Un esercizio nuovo ogni giorno: fatto = punti; si contano le sfide fatte nella settimana, senza serie di giorni. */
 function Page() {
   const [st, setSt] = useLocalState<{ done: string[] }>("aa-sfida-giorno-v1", { done: [] });
   const xp = useXp();
   const d = drillOfDay();
   const day = today();
   const done = st.done.includes(day);
-  // serie: giorni consecutivi fino a oggi (o ieri, se oggi non è ancora fatta)
-  let streak = 0;
-  const probe = new Date();
-  if (!done) probe.setDate(probe.getDate() - 1);
-  while (st.done.includes(probe.toLocaleDateString("sv-SE"))) {
-    streak += 1;
-    probe.setDate(probe.getDate() - 1);
-  }
+  // la settimana in corso, da lunedì a domenica: le sfide fatte si contano, nessuna serie da difendere
   const lv = levelOf(xp.xp);
+  const [my, mm, md] = mondayOf(day).split("-").map(Number);
   const week = Array.from({ length: 7 }, (_, i) => {
-    const x = new Date();
-    x.setDate(x.getDate() - (6 - i));
+    const x = new Date(my, mm - 1, md + i);
     const k = x.toLocaleDateString("sv-SE");
     return { k, on: st.done.includes(k), label: x.toLocaleDateString("it-IT", { weekday: "narrow" }) };
   });
+  const weekDone = week.filter((w) => w.on).length;
   return (
     <div className="grid gap-3">
-      <PageHead kicker="Impara" title="Sfida del giorno" lede="Un esercizio diverso ogni giorno. Fallo e segnalo: punti e serie crescono." />
+      <PageHead kicker="Impara" title="Sfida del giorno" lede="Un esercizio diverso ogni giorno. Fallo e segnalo: guadagni punti e lo conti nella settimana." />
       <Card className="aa-daily grid gap-3">
         <div className="flex items-start gap-3">
           <AppIcon name="daily" size={60} />
@@ -55,7 +50,7 @@ function Page() {
       </Card>
       <Card className="grid gap-3">
         <div className="flex items-center justify-between">
-          <p className="font-semibold">Serie: {streak} {streak === 1 ? "giorno" : "giorni"}</p>
+          <p className="font-semibold">Questa settimana: {weekDone} {weekDone === 1 ? "sfida" : "sfide"}</p>
           <p className="text-xs text-muted">Livello {lv.level} · {xp.xp} punti</p>
         </div>
         <div className="grid grid-cols-7 gap-1.5">
