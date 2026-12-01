@@ -1,0 +1,38 @@
+name: Addestra lettura frecce
+
+# Si avvia a mano. Genera foto sintetiche di bersagli con frecce (tools/frecce/gen.py), addestra da zero
+# il riconoscitore dei punti d'ingresso e lo esporta in ONNX come artefatto del lavoro.
+on:
+  workflow_dispatch:
+    inputs:
+      ore:
+        description: "Ore di addestramento"
+        default: "4.5"
+      immagini:
+        description: "Foto sintetiche per processo (4 processi)"
+        default: "2000"
+
+jobs:
+  addestra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Librerie
+        run: |
+          pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+          pip install numpy opencv-python-headless onnx==1.17.0
+      - name: Foto sintetiche
+        working-directory: tools/frecce
+        run: python make_dataset.py /tmp/dati ${{ inputs.immagini }} 4
+      - name: Addestramento
+        working-directory: tools/frecce
+        run: python train.py /tmp/dati /tmp/modello --hours ${{ inputs.ore }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: modello-frecce
+          path: /tmp/modello/
+          retention-days: 30
