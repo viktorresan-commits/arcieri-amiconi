@@ -74,6 +74,9 @@ const BVS = `
 attribute vec3 aP; attribute vec3 aN; attribute vec2 aJ; attribute vec4 aM; attribute float aT; attribute float aO;
 uniform mat4 uVP; uniform vec4 uSeg[63]; uniform vec3 uLo; uniform vec3 uHi;
 uniform vec4 uAct[16]; uniform vec4 uBul[16]; uniform float uLayerV;
+// lotto della copertura del pube: si gonfia come il retto che ha sotto (la sua coordinata lungo le fibre ha un
+// giro dell'immagine in più, 0,625)
+uniform float uPubeV;
 uniform vec4 uCurl[8]; uniform vec2 uDita; uniform vec4 uFa[4];
 // mani vere al posto di quelle dell'atlante: segmenti del braccio (avambraccio, mano, dita, pollice; -9 = nessuno)
 uniform vec4 uArmL; uniform vec4 uArmR;
@@ -108,6 +111,7 @@ void main(){
   // il ventre del muscolo si gonfia quando si accorcia e si assottiglia quando si allunga (tendini fermi);
   // la pelle sopra lo segue quanto gli è vicina
   float tt = aM.z / 255.0;
+  if (uPubeV > 0.5) tt = max(tt - 0.625, 0.0);
   float belly = pow(max(sin(3.14159 * tt), 0.0), 0.75);
   float follow = uLayerV < 0.5 ? aM.w / 255.0 : (uLayerV > 1.5 ? 1.0 - aT : 0.0);
   vec3 p = uLo + aP * (uHi - uLo) + aN * (pick(uBul[gi], gk) * belly * follow);
@@ -314,10 +318,14 @@ void main(){
     // facce viste da dietro (l'interno di un muscolo aperto, il rovescio dei fogli sottili come trapezio e
     // grande dorsale): la normale si gira verso chi guarda, altrimenti restavano quasi nere (aloni scuri)
     if (dot(N, V) < 0.0) { N = -N; ndv = clamp(dot(N, V), 0.0, 1.0); }
-    float h = hash(vGrp);
+    // numero del gruppo intero: interpolato tra i vertici arriva con un errore minuscolo (37,99999 invece di 38) e
+    // hash() lo trasformava in un numero a caso per ogni pixel: l'immagine dei fasci spostata a caso pixel per
+    // pixel, una pioggia di puntini scuri e chiari su tutti i muscoli
+    float gq = floor(vGrp + 0.5);
+    float h = hash(gq);
     // rosso cremisi delle animazioni anatomiche (misurato sui video di riferimento: rosso con un filo di blu,
     // mai arancio), appena diverso da un gruppo all'altro
-    vec3 alb = MUSC * (0.93 + 0.14 * h) * vec3(1.0, 1.0 + (hash(vGrp + 3.0) - 0.5) * 0.2, 1.0 + (hash(vGrp + 7.0) - 0.5) * 0.2);
+    vec3 alb = MUSC * (0.93 + 0.14 * h) * vec3(1.0, 1.0 + (hash(gq + 3.0) - 0.5) * 0.2, 1.0 + (hash(gq + 7.0) - 0.5) * 0.2);
     alb *= 0.88 + 0.14 * sin(3.14159 * vF.x);
     float fy = vF.y * 34.0 + 0.18 * sin(vF.x * 9.0) + 0.22 * sin(vF.x * 2.7 + vF.y * 4.1);
     float id = floor(fy);
@@ -342,7 +350,7 @@ void main(){
     float fascia = 0.0;
 #ifdef HAS_DERIV
     if (uFibOn > 0.5 && td < 0.95) {
-      vec2 uv = vec2(vF.x * 1.6 + hash(vGrp + 11.0) * 7.0, vF.y * 2.0 + hash(vGrp + 5.0));
+      vec2 uv = vec2(vF.x * 1.6 + hash(gq + 11.0) * 7.0, vF.y * 2.0 + hash(gq + 5.0));
       vec2 du = dFdx(uv); vec2 dv = dFdy(uv);
       // vicino molti dettagli, lontano spariscono piano (niente sfarfallio)
       float far = max(length(du), length(dv)) * 1024.0;
@@ -369,8 +377,31 @@ void main(){
     alb = mix(alb, work, on * 0.85);
     if (vFoc > 0.5) { alb = MUSC_ON; on = 1.0; }
     else if (vFoc < -0.5) { alb = mix(alb, vec3(0.12, 0.09, 0.09), 0.5); on = 0.0; }
-    // tendini e fasce: bianco avorio caldo (come nei preparati), lucidi
-    vec3 tend = TEND;
+    // tendini e fasce: bianco perla (come nei preparati): fibre sottili e fitte lungo la direzione delle fibre del
+    // muscolo, appena diverse una dall'altra, e un velo freddo di madreperla di taglio (prima: crema piatto, come
+    // carta incollata)
+    float fyt = vF.y * 102.0 + 0.35 * sin(vF.x * 23.0 + vF.y * 7.0);
+#ifdef HAS_DERIV
+    float att = (1.0 - smoothstep(0.18, 0.5, fwidth(fyt))) * smoothstep(0.3, 0.8, td);
+#else
+    float att = 0.0;
+#endif
+    float tln = sin(fract(fyt) * 6.2832) * 0.5 + 0.5;
+    float tid = hash(floor(fyt) + gq * 13.0);
+    vec3 tend = TEND * (1.0 + att * ((tln - 0.5) * 0.13 + (tid - 0.5) * 0.08));
+    tend *= mix(vec3(1.0), vec3(0.95, 0.985, 1.035), pow(1.0 - ndv, 1.5) * 0.8);
+#ifdef HAS_DERIV
+    {
+      // le fibre del tendine in rilievo (due decimi di millimetro): la luce corre sulle righe
+      float hgt = tln * att * 0.02;
+      vec3 q0 = vW * 100.0;
+      vec3 qx = dFdx(q0); vec3 qy = dFdy(q0);
+      vec3 q1 = cross(qy, N); vec3 q2 = cross(N, qx);
+      float dq = dot(qx, q1);
+      vec3 bg = sign(dq) * (dFdx(hgt) * q1 + dFdy(hgt) * q2);
+      if (att > 0.01 && abs(dq) > 1e-12) N = normalize(abs(dq) * N - bg);
+    }
+#endif
     alb = mix(alb * fib, MUSC * vec3(1.6, 2.4, 2.6), clamp(fascia * 2.6 + streak * 0.16, 0.0, 1.0));
     alb = mix(alb, tend, td * 0.9);
     // luce morbida (la carne lascia passare un po' di luce), bordi che si scuriscono tra un muscolo e l'altro
@@ -395,6 +426,8 @@ void main(){
       // lobo largo: la direzione delle fibre cambia a scatti tra un triangolo e l'altro, un riflesso stretto
       // diventava una pioggia di puntini bianchi
       silk = pow(kk, 8.0) * 0.05 * (1.0 - 0.6 * groove);
+      // sui tendini il riflesso lungo le fibre è più stretto e più chiaro (raso), mosso dalle fibre sottili
+      silk += td * pow(kk, 28.0) * 0.12 * (0.75 + 0.5 * tln * att);
     }
 #endif
     float wet = pow(max(dot(N, H), 0.0), 64.0) * 0.12;
@@ -1073,6 +1106,7 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
     uAOk: gl.getUniformLocation(bprog, "uAOk"),
     uFibOn: gl.getUniformLocation(bprog, "uFibOn"),
     uAbs: gl.getUniformLocation(bprog, "uAbs"),
+    uPubeV: gl.getUniformLocation(bprog, "uPubeV"),
   };
   // ---- mani vere (pelle opaca) ----
   const hprog = gl.createProgram()!;
@@ -1515,6 +1549,7 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
     for (const b of body.batches) {
       if (b.layer !== layer) continue;
       gl.uniform2f(bl.uAbs, layer === "muscle" ? body.abs : -1, b.pube ? 1 : 0);
+      gl.uniform1f(bl.uPubeV, b.pube ? 1 : 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, b.vb);
       gl.vertexAttribPointer(bl.aP, 3, gl.UNSIGNED_SHORT, true, st, 0);
       gl.vertexAttribPointer(bl.aN, 3, gl.BYTE, true, st, 6);

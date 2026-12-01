@@ -36,6 +36,7 @@ X0, X1, Y0, Y1 = -0.15, 0.15, 0.74, 1.01
 OUTLINE = [(-0.118, 0.982), (0.0, 0.897), (0.118, 0.982), (0.034, 0.776), (0.0, 0.762), (-0.034, 0.776)]
 BALL = 0.05
 LIFT = 0.0025  # davanti ai muscoli
+TOP_LIFT = 0.0005  # sul bordo alto, appoggiata al retto
 
 
 def load(base):
@@ -189,6 +190,12 @@ def surface(bodies):
     I = remap[tri]
     V = np.c_[P2[used], np.zeros(len(used))]
     V[:, 2] = map_coordinates(S, [(V[:, 1] - Y0) / H, (V[:, 0] - X0) / H], order=1, mode='nearest')
+    # in alto, dove la copertura si appoggia sulle punte del retto, il distacco cala fino a mezzo millimetro:
+    # niente gradino
+    # (si gonfia come il retto sotto: anatomy-render.ts, uPubeV)
+    top = np.minimum(seg_d(V[:, :2], OUTLINE[0], OUTLINE[1]), seg_d(V[:, :2], OUTLINE[1], OUTLINE[2]))
+    # solo in mezzo, sulle punte del retto: ai lati sotto il bordo ci sono gli obliqui, che bucherebbero
+    V[:, 2] -= (LIFT - TOP_LIFT) * (1 - sm(0.0, 0.015, top)) * (1 - sm(0.024, 0.036, np.abs(V[:, 0])))
     N = np.zeros_like(V)
     fn = np.cross(V[I[:, 1]] - V[I[:, 0]], V[I[:, 2]] - V[I[:, 0]])
     for k_ in range(3):

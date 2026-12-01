@@ -98,6 +98,9 @@ def main(base):
     TD = rec[sel, 15].astype(np.float64) / 255.0
     mid = (T > 0.40) & (T < 0.90)
     TD[mid] = 0.0
+    # il capo tendineo in basso sta sotto la copertura del pube: dove spuntava, le punte del retto finivano con
+    # una sfumatura bianca sopra la copertura
+    TD[T < 0.12] = 0.0
     # normali della faccia davanti levigate (la forma resta): le piccole pieghe rimaste dall'atlante facevano
     # sui blocchi dei riflessi a scaglie, come un muscolo stropicciato
     I = np.frombuffer(raw[b["iOffset"] : b["iOffset"] + b["indices"] * 2].tobytes(), dtype="<u2").reshape(-1, 3).astype(np.int64)
