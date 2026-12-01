@@ -195,7 +195,7 @@ function personName(p: { given_name?: string | null; family_name?: string | null
 }
 
 /** chi può allenare chi: il fondatore tutti, presidente e allenatori solo la loro compagnia */
-async function coachAccess(sql: Awaited<ReturnType<typeof db>>, userId: string, memberId: number) {
+export async function coachAccess(sql: Awaited<ReturnType<typeof db>>, userId: string, memberId: number) {
   const me = await ensureMember(sql, userId);
   const staff = staffLevel(me);
   const mine = await myMembership(sql, userId);
@@ -230,7 +230,7 @@ function planOf(r: PlanRaw, names: Map<string, string>, athleteMemberId: number,
   };
 }
 
-async function nameMap(sql: Awaited<ReturnType<typeof db>>, userIds: string[]) {
+export async function nameMap(sql: Awaited<ReturnType<typeof db>>, userIds: string[]) {
   if (!userIds.length) return { names: new Map<string, string>(), ids: new Map<string, number>() };
   const rows = await sql<{ id: number; user_id: string; given_name: string; family_name: string; nickname: string }>`
     select id, user_id, given_name, family_name, nickname from members where user_id = any(string_to_array(${userIds.join(",")}, ','))`;
