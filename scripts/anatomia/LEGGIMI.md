@@ -57,7 +57,9 @@ Poi, nell'ordine:
   corpi, con una maglia che segue il contorno e le linee dove comincia il crema (bordi dritti), e con le fibre del
   retto dello stesso corpo prolungate fino al pube (stessa scala delle righe e dell'immagine dei fasci); sulle
   punte del retto il bordo alto si appoggia (mezzo millimetro) e la copertura si gonfia come il retto sotto
-  (`uPubeV`);
+  (`uPubeV`, dall'altezza); pesi dei segmenti levigati sulla copertura (presi dal muscolo più vicino cambiavano
+  da un vertice all'altro e con l'anca piegata la copertura si increspava); le fibre delle bande lungo i
+  legamenti inguinali le disegna `anatomy-render.ts` dalla posizione a riposo;
 - `bake_ao.py`: ombra nei solchi (occlusione ambientale vicina, entro 6 cm, solo tra parti che restano vicine anche
   in movimento) per ossa, muscoli e nervi, in `<corpo>-ao.bin` (un byte per vertice nell'ordine dei lotti). Va
   rifatta dopo ogni modifica dei corpi; cambiando il file aumentare `AO_VER` in `anatomy-body.ts`;

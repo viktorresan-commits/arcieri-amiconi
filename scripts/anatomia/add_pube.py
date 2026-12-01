@@ -24,7 +24,7 @@ import sys
 
 import numpy as np
 from matplotlib.path import Path as MPath
-from scipy.ndimage import gaussian_filter, map_coordinates
+from scipy.ndimage import grey_dilation, gaussian_filter, map_coordinates
 from scipy.spatial import Delaunay, cKDTree
 
 from fibre_retto import evaluate, models, rectus
@@ -37,7 +37,10 @@ OUTLINE = [(-0.118, 0.982), (0.0, 0.897), (0.118, 0.982), (0.034, 0.776), (0.0, 
 BALL = 0.05
 LIFT = 0.0025  # davanti ai muscoli
 TOP_LIFT = 0.0005  # sul bordo alto, appoggiata al retto
-PUBE_VER = 3  # da aumentare quando si rifà la copertura
+PUBE_VER = 5  # da aumentare quando si rifà la copertura
+SKIN_SMOOTH = 30  # passate di media dei pesi dei segmenti sulla copertura
+# le fibre delle bande crema (lungo i legamenti inguinali) le disegna anatomy-render.ts dalla posizione: con
+# coordinate nei vertici, dove cambiavano direzione le righe venivano spezzate
 
 
 def load(base):
@@ -110,9 +113,16 @@ def surface(bodies):
         C = np.minimum(C, np.roll(np.roll(D, dy, 0), dx, 1) - s)
     C = C[pad:-pad, pad:-pad]
     Zc = Z[pad:-pad, pad:-pad]
-    # levigata come una membrana, mai dentro i muscoli
+    # levigata come una membrana, mai dentro i muscoli. Dove i muscoli sotto spingono più della membrana, la si
+    # solleva con un rigonfiamento morbido (dilatato e sfumato); il massimo punto per punto faceva una
+    # superficie ondulata a ogni quadretto (4 mm), che di sbieco piegava a zig-zag le righe dei tendini
+    R = gaussian_filter(np.where(Zc > -0.5, Zc, C), 1.0) + 0.001
     S = gaussian_filter(C, 2.5)
-    S = np.maximum(S, gaussian_filter(np.where(Zc > -0.5, Zc, C), 1.0) + 0.001) + LIFT
+    for _ in range(3):
+        E = np.clip(R - S, 0, None)
+        S = S + gaussian_filter(grey_dilation(E, size=(5, 5)), 1.5)
+    print('copertura del pube: muscoli sopra la membrana prima del distacco, al massimo %.1f mm' % (max(0.0, float((R - S).max())) * 1000))
+    S = S + LIFT
     xs = X0 + np.arange(nx) * H
     ys = Y0 + np.arange(ny) * H
     X, Y = np.meshgrid(xs, ys)
@@ -165,7 +175,7 @@ def surface(bodies):
     feat = np.array(feat)
     feat = feat[path.contains_points(feat) & (dist_outline(feat) > 0.3 * H)]
     # niente punti doppi sugli incroci delle linee
-    feat = feat[np.unique(np.round(feat / (0.3 * H)).astype(np.int64), axis=0, return_index=True)[1]]
+    feat = feat[np.unique(np.round(feat / (0.1 * H)).astype(np.int64), axis=0, return_index=True)[1]]
     near = cKDTree(feat).query(G2[keep])[0] < 0.45 * H
     gk = G2[keep][~near]
     edge = []
@@ -233,6 +243,7 @@ def main(base, shape, redo=False):
     # fibre come quelle del retto dello stesso corpo, prolungate in basso (stessa distanza tra le righe e stessa
     # scala dell'immagine dei fasci): la parte rossa sembra il retto che scende al pube, non un pezzo a sé.
     # Lungo le fibre si aggiunge un giro intero dell'immagine (1/1,6): stesso disegno, valori dentro 0..1
+    # (il gonfiore della copertura non dipende da questa coordinata: anatomy-render.ts lo prende dall'altezza)
     _, rrec, rP, rsel = rectus(meta, raw)
     t, a = evaluate(models(rP, rrec, rsel), V)
     t = np.clip(t + 0.625, 0, 1)
@@ -259,12 +270,36 @@ def main(base, shape, redo=False):
     mj = np.concatenate(mj)
     _, k = cKDTree(mp).query(V)
     n = len(V)
+    # pesi dei segmenti levigati sulla copertura: presi dal muscolo più vicino cambiavano da un vertice all'altro
+    # (muscoli della coscia accanto a quelli del bacino) e con l'anca piegata la copertura si increspava e si
+    # sovrapponeva a sé stessa (righe dei tendini a zig-zag)
+    mj = mj[k].copy()
+    W = np.zeros((n, 32))
+    wa = mj[:, 2].astype(np.float64) / 255.0
+    np.add.at(W, (np.arange(n), mj[:, 0].astype(int)), wa)
+    np.add.at(W, (np.arange(n), mj[:, 1].astype(int)), 1.0 - wa)
+    Ed = np.concatenate([I[:, [0, 1]], I[:, [1, 2]], I[:, [2, 0]]])
+    Ed = np.unique(np.sort(Ed, axis=1), axis=0)
+    deg = np.zeros(n)
+    np.add.at(deg, Ed[:, 0], 1)
+    np.add.at(deg, Ed[:, 1], 1)
+    for _ in range(SKIN_SMOOTH):
+        acc = np.zeros_like(W)
+        np.add.at(acc, Ed[:, 0], W[Ed[:, 1]])
+        np.add.at(acc, Ed[:, 1], W[Ed[:, 0]])
+        W = 0.5 * W + 0.5 * acc / np.maximum(deg, 1)[:, None]
+    top = np.argsort(-W, axis=1)[:, :2]
+    wA = W[np.arange(n), top[:, 0]]
+    wB = W[np.arange(n), top[:, 1]]
+    mj[:, 0] = top[:, 0]
+    mj[:, 1] = top[:, 1]
+    mj[:, 2] = np.round(wA / np.maximum(wA + wB, 1e-9) * 255)
     q = np.round(np.clip((V - lo) / (hi - lo), 0, 1) * 65535).astype(np.uint16)
     nq = np.round(np.clip(N, -1, 1) * 127).astype(np.int8)
     R = np.zeros((n, 16), np.uint8)
     R[:, 0:6] = np.ascontiguousarray(q).view(np.uint8).reshape(-1, 6)
     R[:, 6:9] = np.ascontiguousarray(nq).view(np.uint8).reshape(-1, 3)
-    R[:, 9:13] = mj[k]
+    R[:, 9:13] = mj
     R[:, 12] = ADDOME
     R[:, 13] = np.round(t * 255)
     R[:, 14] = np.round(a * 255)

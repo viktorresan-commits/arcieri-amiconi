@@ -74,8 +74,8 @@ const BVS = `
 attribute vec3 aP; attribute vec3 aN; attribute vec2 aJ; attribute vec4 aM; attribute float aT; attribute float aO;
 uniform mat4 uVP; uniform vec4 uSeg[63]; uniform vec3 uLo; uniform vec3 uHi;
 uniform vec4 uAct[16]; uniform vec4 uBul[16]; uniform float uLayerV;
-// lotto della copertura del pube: si gonfia come il retto che ha sotto (la sua coordinata lungo le fibre ha un
-// giro dell'immagine in più, 0,625)
+// lotto della copertura del pube: si gonfia come il retto che ha sotto, secondo l'altezza (la sua coordinata
+// lungo le fibre segue il disegno: di sbieco nelle bande crema)
 uniform float uPubeV;
 uniform vec4 uCurl[8]; uniform vec2 uDita; uniform vec4 uFa[4];
 // mani vere al posto di quelle dell'atlante: segmenti del braccio (avambraccio, mano, dita, pollice; -9 = nessuno)
@@ -111,7 +111,8 @@ void main(){
   // il ventre del muscolo si gonfia quando si accorcia e si assottiglia quando si allunga (tendini fermi);
   // la pelle sopra lo segue quanto gli è vicina
   float tt = aM.z / 255.0;
-  if (uPubeV > 0.5) tt = max(tt - 0.625, 0.0);
+  // come la coordinata del retto: 0 sopra il pube (88 cm da terra), sale di 2,45 per metro
+  if (uPubeV > 0.5) tt = clamp(((uLo + aP * (uHi - uLo)).y - 0.88) * 2.45, 0.0, 1.0);
   float belly = pow(max(sin(3.14159 * tt), 0.0), 0.75);
   float follow = uLayerV < 0.5 ? aM.w / 255.0 : (uLayerV > 1.5 ? 1.0 - aT : 0.0);
   vec3 p = uLo + aP * (uHi - uLo) + aN * (pick(uBul[gi], gk) * belly * follow);
@@ -381,6 +382,23 @@ void main(){
     // muscolo, appena diverse una dall'altra, e un velo freddo di madreperla di taglio (prima: crema piatto, come
     // carta incollata)
     float fyt = vF.y * 102.0 + 0.35 * sin(vF.x * 23.0 + vF.y * 7.0);
+    // direzione lungo le fibre per il riflesso a raso
+    float fxs = vF.x;
+    if (uAbs.y > 0.5) {
+      // copertura del pube: nelle bande crema le fibre corrono lungo il legamento inguinale (di sbieco, dal
+      // fianco al pube: i lati della copertura in scripts/anatomia/add_pube.py), calcolate in ogni pixel dalla
+      // posizione a riposo; il bordo interno del legamento è netto (sfumando le due direzioni le righe si
+      // incrociavano a spina di pesce), poi crema con le righe del retto
+      vec2 lq = vec2(abs(vR.x), vR.y) - vec2(0.118, 0.982);
+      vec2 lu = vec2(-0.3775, -0.9260);
+      float lal = dot(lq, lu);
+      float ldi = abs(lq.x * lu.y - lq.y * lu.x);
+      float lw = ldi < 0.0172 ? 1.0 : 0.0;
+      // fuori dalle bande (linea alba, pube, bordo del crema) righe verticali anch'esse dalla posizione: dalle
+      // coordinate dei vertici (un byte, griglia regolare vicino al crema) venivano a zig-zag
+      fyt = mix(abs(vR.x) * 663.0 + 0.35 * sin(vR.y * 56.0), ldi * 663.0 + 0.35 * sin(lal * 56.0), lw);
+      fxs = mix(vR.y * 2.45, lal * 2.45, lw);
+    }
 #ifdef HAS_DERIV
     float att = (1.0 - smoothstep(0.18, 0.5, fwidth(fyt))) * smoothstep(0.3, 0.8, td);
 #else
@@ -392,13 +410,14 @@ void main(){
     tend *= mix(vec3(1.0), vec3(0.95, 0.985, 1.035), pow(1.0 - ndv, 1.5) * 0.8);
 #ifdef HAS_DERIV
     {
-      // le fibre del tendine in rilievo (due decimi di millimetro): la luce corre sulle righe
-      float hgt = tln * att * 0.02;
+      // le fibre del tendine in rilievo (due decimi di millimetro): la luce corre sulle righe. La pendenza si
+      // calcola in ogni pixel dalla riga (dFdx della sola altezza è uguale per quattro pixel: veniva a quadretti)
+      float dh = 0.02 * att * 3.14159 * cos(fract(fyt) * 6.2832);
       vec3 q0 = vW * 100.0;
       vec3 qx = dFdx(q0); vec3 qy = dFdy(q0);
       vec3 q1 = cross(qy, N); vec3 q2 = cross(N, qx);
       float dq = dot(qx, q1);
-      vec3 bg = sign(dq) * (dFdx(hgt) * q1 + dFdy(hgt) * q2);
+      vec3 bg = sign(dq) * dh * (dFdx(fyt) * q1 + dFdy(fyt) * q2);
       if (att > 0.01 && abs(dq) > 1e-12) N = normalize(abs(dq) * N - bg);
     }
 #endif
@@ -417,7 +436,7 @@ void main(){
     float silk = 0.0;
 #ifdef HAS_DERIV
     vec3 dp1 = dFdx(vW) * 1000.0; vec3 dp2 = dFdy(vW) * 1000.0;
-    vec3 T = cross(dp2, N) * (dFdx(vF.x) * 100.0) + cross(N, dp1) * (dFdy(vF.x) * 100.0);
+    vec3 T = cross(dp2, N) * (dFdx(fxs) * 100.0) + cross(N, dp1) * (dFdy(fxs) * 100.0);
     float tl = length(T);
     if (tl > 1e-4) {
       T /= tl;
