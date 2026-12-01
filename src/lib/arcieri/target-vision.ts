@@ -203,7 +203,11 @@ export function pixelsOf(source: CanvasImageSource, srcW: number, srcH: number, 
   return { w, h, data: ctx.getImageData(0, 0, w, h).data };
 }
 
-/** Ellisse della zona colorata (oro+rosso, poi +blu) dai momenti dei pixel. */
+/**
+ * Ellisse della zona colorata dai momenti dei pixel: oro+rosso, oro+rosso+blu, solo oro. Fra le tre si tiene
+ * quella che somiglia di più a una faccia (oro al centro, rosso intorno): le alette rosse grandi in primo piano
+ * entrano nel conto del rosso e storcono l'ellisse, mentre l'oro da solo resta sul centro.
+ */
 export function findFace(pix: Pix): Calib | null {
   const { w, h, data } = pix;
   const classes = new Uint8Array(w * h);
@@ -214,6 +218,8 @@ export function findFace(pix: Pix): Calib | null {
     { set: [1, 2, 3], radius: 0.6 },
     { set: [1], radius: 0.2 },
   ];
+  let best: Calib | null = null;
+  let bestEv = -1;
   for (const { set, radius } of tries) {
     let cx = 0;
     let cy = 0;
@@ -266,9 +272,14 @@ export function findFace(pix: Pix): Calib | null {
     const r1 = [c / A, s / A];
     const r2 = [-s / B, c / B];
     const m: Mat2 = [c * r1[0] - s * r2[0], c * r1[1] - s * r2[1], s * r1[0] + c * r2[0], s * r1[1] + c * r2[1]];
-    return { kind: "ellisse", cx, cy, m, inv: invert2(m), ax: A, bx: B, angle };
+    const cand: Calib = { kind: "ellisse", cx, cy, m, inv: invert2(m), ax: A, bx: B, angle };
+    const ev = colorEvidence(pix, cand);
+    if (ev > bestEv) {
+      best = cand;
+      bestEv = ev;
+    }
   }
-  return null;
+  return best;
 }
 
 function lumaAt(pix: Pix, x: number, y: number) {
