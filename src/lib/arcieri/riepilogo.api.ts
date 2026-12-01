@@ -7,6 +7,10 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { asNum, db, ensureMember } from "./access";
 import { companyPeers, myMembership } from "./compagnie.api";
 import { faceById } from "./scoring";
+import { garaLoads } from "./gara-volume";
+import { romeDayKey, romeMidnightUtc } from "./time";
+import { weekStreak } from "./week-streak";
+import { avgRise, busiestMonth, recapYearFor } from "./year-recap";
 
 const MONTHS = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
 
@@ -109,5 +113,138 @@ export const monthSummary = createServerFn({ method: "POST" })
       spreadChange,
       rank: pos >= 0 ? { pos: pos + 1, of: counts.length } : null,
       dots,
+    };
+  });
+
+type YearSessionRow = { id: number; started_at: unknown; face: string; n: number; pts: number; xs: number; xscore: number };
+type YearEndRow = { face: string; n: number; pts: number; xs: number; xscore: number };
+
+/** punti di un gruppo di frecce con la X che vale il massimo del bersaglio (come nel mese) */
+function effPoints(r: { face: string; pts: number; xs: number; xscore: number }) {
+  const max = faceById(r.face).max || 10;
+  return { points: asNum(r.pts) - asNum(r.xscore) + asNum(r.xs) * max, max };
+}
+
+/**
+ * Il mio anno: frecce (allenamenti e gare), allenamenti, gare con il posto migliore, media e quanto è salita,
+ * miglior volée, mese con più frecce, premi vinti, serie di settimane più lunga e posto nella compagnia.
+ */
+export const yearSummary = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const now = new Date();
+    const raw = Number((input as { year?: unknown })?.year);
+    return { year: Number.isInteger(raw) && raw >= 2019 && raw <= now.getFullYear() ? raw : recapYearFor(now) };
+  })
+  .handler(async ({ context, data }) => {
+    const sql = await db();
+    const me = await ensureMember(sql, context.userId);
+    const y = data.year;
+    const start = romeMidnightUtc(y, 1, 1).toISOString();
+    const end = romeMidnightUtc(y + 1, 1, 1).toISOString();
+    const todayKey = romeDayKey(new Date().toISOString());
+    const lastKey = `${y}-12-31` < todayKey ? `${y}-12-31` : todayKey;
+
+    const sessions = await sql<YearSessionRow>`
+      select s.id, s.started_at, s.face, count(sh.id)::int as n,
+        coalesce(sum(case when sh.miss then 0 else sh.score end), 0)::int as pts,
+        coalesce(sum(case when sh.is_x and not sh.miss then 1 else 0 end), 0)::int as xs,
+        coalesce(sum(case when sh.is_x and not sh.miss then sh.score else 0 end), 0)::int as xscore
+      from sessions s join shots sh on sh.session_id = s.id
+      where s.user_id = ${context.userId} and s.started_at >= ${start} and s.started_at < ${end}
+      group by s.id`;
+    const isoOf = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
+    const months = new Map<string, { arrows: number; tenths: number }>();
+    const arrowsByMonth: Record<string, number> = {};
+    const days = new Set<string>();
+    let trainArrows = 0;
+    let trainTenths = 0;
+    for (const r of sessions) {
+      const n = asNum(r.n);
+      if (n <= 0) continue;
+      const day = romeDayKey(isoOf(r.started_at));
+      const { points, max } = effPoints(r);
+      const tenths = (points / max) * 10;
+      days.add(day);
+      trainArrows += n;
+      trainTenths += tenths;
+      const key = day.slice(0, 7);
+      const m = months.get(key) ?? { arrows: 0, tenths: 0 };
+      m.arrows += n;
+      m.tenths += tenths;
+      months.set(key, m);
+      arrowsByMonth[key] = (arrowsByMonth[key] ?? 0) + n;
+    }
+
+    // miglior volée dell'anno: la somma più alta rispetto al massimo possibile, con almeno 3 frecce
+    const ends = await sql<YearEndRow>`
+      select s.face, count(sh.id)::int as n,
+        coalesce(sum(case when sh.miss then 0 else sh.score end), 0)::int as pts,
+        coalesce(sum(case when sh.is_x and not sh.miss then 1 else 0 end), 0)::int as xs,
+        coalesce(sum(case when sh.is_x and not sh.miss then sh.score else 0 end), 0)::int as xscore
+      from sessions s join shots sh on sh.session_id = s.id
+      where s.user_id = ${context.userId} and s.started_at >= ${start} and s.started_at < ${end}
+      group by s.id, s.face, sh.block_index, sh.end_index
+      having count(sh.id) >= 3`;
+    const best =
+      ends
+        .map((e) => {
+          const { points, max } = effPoints(e);
+          return { points, max: max * asNum(e.n) };
+        })
+        .sort((a, b) => b.points / b.max - a.points / a.max || b.points - a.points)[0] ?? null;
+
+    // gare dell'anno: app, classifiche del portale e archivio FITAST
+    const loads = ((await garaLoads(sql, context.userId).catch(() => null))?.get(context.userId) ?? []).filter((l) => l.day >= `${y}-01-01` && l.day <= lastKey);
+    let garaArrows = 0;
+    let bestGara: { rank: number; name: string } | null = null;
+    for (const l of loads) {
+      garaArrows += l.arrows;
+      days.add(l.day);
+      const key = l.day.slice(0, 7);
+      arrowsByMonth[key] = (arrowsByMonth[key] ?? 0) + l.arrows;
+      if (l.rank != null && (!bestGara || l.rank < bestGara.rank)) bestGara = { rank: l.rank, name: l.name };
+    }
+
+    const prizes = await sql<{ n: number }>`
+      select count(*)::int as n from user_achievements
+      where user_id = ${context.userId} and unlocked_at >= ${start} and unlocked_at < ${end}`;
+
+    // posto nella compagnia per frecce tirate in allenamento nell'anno
+    const peers = await companyPeers(sql, context.userId);
+    peers.add(context.userId);
+    const counts = await sql<{ user_id: string; n: number }>`
+      select s.user_id, count(sh.id)::int as n
+      from sessions s join shots sh on sh.session_id = s.id
+      where s.started_at >= ${start} and s.started_at < ${end}
+      group by s.user_id`.then((r) => r.filter((x) => peers.has(x.user_id) && asNum(x.n) > 0));
+    counts.sort((a, b) => asNum(b.n) - asNum(a.n));
+    const pos = counts.findIndex((c) => c.user_id === context.userId);
+
+    const mine = await myMembership(sql, context.userId);
+    const company = await sql<{ name: string }>`select name from companies where id = ${mine.companyId} limit 1`;
+    const dotRows = await sql<{ nx: number; ny: number }>`
+      select sh.nx, sh.ny from shots sh join sessions s on s.id = sh.session_id
+      where s.user_id = ${context.userId} and s.started_at >= ${start} and s.started_at < ${end}
+        and sh.nx is not null and sh.ny is not null and not sh.miss
+      order by s.started_at desc, sh.id desc limit 120`;
+    const busiest = busiestMonth(arrowsByMonth);
+
+    return {
+      year: y,
+      name: [me.given_name, me.family_name].filter(Boolean).join(" ") || me.nickname || "Arciere",
+      company: company[0]?.name ?? "",
+      arrows: trainArrows + garaArrows,
+      sessions: sessions.filter((r) => asNum(r.n) > 0).length,
+      days: days.size,
+      gare: { count: loads.length, bestRank: bestGara?.rank ?? null, bestName: bestGara?.name ?? "" },
+      avg: trainArrows ? trainTenths / trainArrows : null,
+      rise: avgRise([...months.entries()].map(([month, m]) => ({ month, ...m }))),
+      best,
+      busiest: busiest ? MONTHS[Number(busiest.slice(5, 7)) - 1] : null,
+      prizes: asNum(prizes[0]?.n),
+      longestWeeks: weekStreak(days, lastKey).best,
+      rank: pos >= 0 ? { pos: pos + 1, of: counts.length } : null,
+      dots: dotRows.map((r) => ({ x: Math.round(asNum(r.nx) * 1000) / 1000, y: Math.round(asNum(r.ny) * 1000) / 1000 })),
     };
   });
