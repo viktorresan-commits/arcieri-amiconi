@@ -694,6 +694,38 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
           c += 4 * (1 - raisedW[i]) * Math.max(0, back - 0.08) ** 2;
         }
       }
+      // mani insieme (incocco, preparazione: la mano della corda sulla cocca, vicino all'arco): se nel video i
+      // polsi sono vicini lo sono anche in profondità. Senza questa regola la mano della corda poteva finire
+      // 45 cm più avanti della mano dell'arco (le due soluzioni in profondità del polso sono simmetriche):
+      // mano lontana dalla corda, freccia orizzontale invece che verso il pavimento e arco dritto invece che inclinato
+      if (raisedW[i] < 0.5) {
+        // l'altra mano come sta ora (al secondo giro anche quella della corda è già risolta)
+        const bw = Jf[(a === drawArm ? bowArm : drawArm).wr];
+        if (bw) {
+          const d2 = Math.hypot(Jf[a.wr][0] - bw[0], Jf[a.wr][1] - bw[1]);
+          const tw = clamp01((0.35 - d2) / 0.15) * (1 - 2 * raisedW[i]);
+          if (tw > 0) c += 30 * tw * Math.max(0, Math.abs(st.w - bw[2]) - 0.08) ** 2;
+        }
+      }
+      // braccio della corda giù (dopo il tiro, a riposo): la mano pende di fianco, non 30-40 cm davanti al petto.
+      // Il video non dice se gomito e mano vanno avanti o indietro; tutti e due avanti era la scelta di comodo
+      // (braccio dritto) e dalla camera alta sembrava un'ala
+      if (a === drawArm && ct <= 0) {
+        const low = clamp01((Jf[a.sh][1] - Jf[a.wr][1] - 0.25) / 0.15);
+        if (low > 0) {
+          c += 20 * low * Math.max(0, Math.abs(st.w - Jf[a.sh][2]) - 0.15) ** 2;
+          // e il gomito si piega in avanti (bicipite), mai al contrario: braccio un po' indietro e avambraccio
+          // in avanti, non braccio avanti con la mano che torna indietro
+          const cf = chestFwd[i];
+          if (cf && lu > 1e-4 && lf > 1e-4) {
+            const un = v3.mul(u, 1 / lu);
+            const fn = v3.mul(f, 1 / lf);
+            const bend = v3.sub(fn, v3.mul(un, v3.dot(fn, un)));
+            const rev = Math.max(0, -v3.dot(bend, cf));
+            c += 3 * low * rev * rev;
+          }
+        }
+      }
       const ve = violation(J[i], a, a.el, st.e, undefined, sides_[i][a.el]);
       const vw = violation(J[i], a, a.wr, st.e, st.w, sides_[i][a.wr]);
       c += 400 * (ve * ve + vw * vw);
@@ -801,7 +833,8 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
   // il primo sceglie il verso delle ossa, il secondo lo rifà rispettando i lati decisi
   let sides: Record<number, number>[] = frames.map(() => ({}));
   for (let iter = 0; iter < 2; iter++) {
-    for (const a of arms) solveArm(a, sides);
+    // prima il braccio dell'arco: quello della corda guarda dove sta la mano dell'arco (mani insieme)
+    for (const a of [bowArm, drawArm]) solveArm(a, sides);
     if (iter === 1) break;
     sides = frames.map(() => ({}));
     for (const a of arms) {
