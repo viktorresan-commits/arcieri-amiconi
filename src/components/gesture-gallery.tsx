@@ -6,6 +6,7 @@ import { Card, Loading } from "@/components/kit";
 import { Anatomy3D } from "./anatomy-3d";
 import { drawCmOf, postureOf, readRecord, unpackLm } from "@/lib/arcieri/gesture-record";
 import { AREA_LABEL } from "@/lib/arcieri/pose-pro";
+import { CoachNotes } from "./coach-notes";
 
 const fmtDate = (iso: string) => {
   const d = new Date(iso);
@@ -29,10 +30,10 @@ function ScoreBadge({ value }: { value: number | null }) {
 }
 
 /** Le mie analisi del gesto: galleria, dettaglio completo con il 3D, andamento e confronto fra due analisi. */
-export function GestureGallery({ reloadKey = 0 }: { reloadKey?: number }) {
+export function GestureGallery({ reloadKey = 0, initialOpen = null }: { reloadKey?: number; /** analisi da aprire subito (dall'avviso di una nota dell'allenatore) */ initialOpen?: number | null }) {
   const [nonce, setNonce] = useState(0);
   const list = useLoad(`gest-${nonce}-${reloadKey}`, () => listGestures());
-  const [open, setOpen] = useState<number | null>(null);
+  const [open, setOpen] = useState<number | null>(initialOpen);
   const [pick, setPick] = useState<number[]>([]);
   const rows = list.data ?? [];
   const scored = rows.filter((r) => r.score != null).slice().reverse();
@@ -45,6 +46,7 @@ export function GestureGallery({ reloadKey = 0 }: { reloadKey?: number }) {
       {list.loading ? <Loading /> : null}
       {!list.loading && !rows.length ? <Card><p className="text-sm text-muted">Nessuna analisi salvata, per ora. Fai un'analisi e tocca «Salva»: compare qui con tutti i dati.</p></Card> : null}
       {sel ? <GestureDetail row={sel} onClose={() => setOpen(null)} onDelete={() => deleteGesture({ data: { id: sel.id } }).then(() => { setOpen(null); setNonce((n) => n + 1); })} /> : null}
+      {sel ? <CoachNotes key={sel.id} gestureId={sel.id} /> : null}
       {scored.length >= 2 ? <Card><Trend rows={scored} /></Card> : null}
       {a && b ? <Card><Compare a={a} b={b} onClose={() => setPick([])} /></Card> : null}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">

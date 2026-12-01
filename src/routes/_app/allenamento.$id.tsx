@@ -17,6 +17,7 @@ import { ShotLab } from "@/components/shot-lab";
 import { SagomaLab } from "@/components/sagoma-lab";
 import { BoarTarget } from "@/components/boar-target";
 import { AimPick } from "@/components/aim-pick";
+import { CoachNotes } from "@/components/coach-notes";
 
 export const Route = createFileRoute("/_app/allenamento/$id")({ component: Page });
 
@@ -81,6 +82,7 @@ function Page() {
         </Card>
       ) : null}
       {data.session.targetPhoto && !editing ? <img src={data.session.targetPhoto} alt="Rosata della sessione" className="w-full rounded-2xl border border-line object-cover" /> : null}
+      {data.own && !editing ? <CoachNotes sessionId={numeric} /> : null}
       <Link to="/allenamento" search={{ vista: "storico" }}><Button variant="ghost" className="w-full">Storico</Button></Link>
       {!editing ? <Button onClick={() => setEditing(true)}>Modifica dati</Button> : null}
       <Link to="/allenamento" search={{ id: numeric }}><Button variant="ghost" className="w-full">Correggi frecce</Button></Link>

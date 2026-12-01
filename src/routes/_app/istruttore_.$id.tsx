@@ -8,6 +8,7 @@ import { InsertFor } from "@/components/insert-for";
 import { useLoad } from "@/lib/arcieri/use-load";
 import { useEntryState } from "@/lib/arcieri/back-restore";
 import { athleteBoard, type Plan } from "@/lib/arcieri/istruttore.api";
+import { CoachNotes } from "@/components/coach-notes";
 
 export const Route = createFileRoute("/_app/istruttore_/$id")({ component: Page });
 
@@ -179,7 +180,34 @@ function Progress({ sessions, shares }: { sessions: Session[]; shares: boolean }
           })}
         </Card>
       ) : null}
+      <RecentSessions sessions={sessions} />
     </div>
+  );
+}
+
+/** gli ultimi allenamenti uno per uno: toccandone uno si scrive una nota all'allievo */
+function RecentSessions({ sessions }: { sessions: Session[] }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const last = sessions.slice(-8).reverse();
+  if (!last.length) return null;
+  return (
+    <Card className="grid gap-1">
+      <SectionHead title="Ultimi allenamenti" sub="Tocca un allenamento per scrivere una nota all'allievo." />
+      {last.map((s, i) => (
+        <div key={s.id} className={cx("grid gap-2 py-1.5", i ? "border-t border-white/[0.06]" : "")}>
+          <button type="button" onClick={() => setOpen(open === s.id ? null : s.id)} aria-expanded={open === s.id} className="flex min-h-10 items-center justify-between gap-3 text-left text-sm">
+            <span className="min-w-0 truncate">
+              <b>{longDay(s.day)}</b> <span className="text-xs text-muted">· {s.distance} m · {s.arrows} frecce</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-2 tabular-nums">
+              {fmt(s.avg)}
+              <Glyph name="chevron" size={14} className={cx("text-muted transition", open === s.id ? "rotate-90" : "")} />
+            </span>
+          </button>
+          {open === s.id ? <CoachNotes sessionId={s.id} bare /> : null}
+        </div>
+      ))}
+    </Card>
   );
 }
 
@@ -209,7 +237,8 @@ function Gestures({ items, shares }: { items: Board["gestures"]; shares: boolean
       {items.map((g) => {
         const isOpen = open === g.id;
         return (
-          <Card key={g.id} className="grid gap-2 !p-3">
+          <div key={g.id} className="grid gap-2">
+          <Card className="grid gap-2 !p-3">
             <button type="button" onClick={() => setOpen(isOpen ? null : g.id)} className="flex items-center gap-3 text-left">
               {g.thumb ? <img src={g.thumb} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" /> : <span className="grid h-14 w-14 shrink-0 place-items-center rounded-xl bg-white/[0.06]"><Glyph name="archer" size={22} className="text-muted" /></span>}
               <span className="min-w-0 flex-1">
@@ -230,6 +259,8 @@ function Gestures({ items, shares }: { items: Board["gestures"]; shares: boolean
               </div>
             ) : null}
           </Card>
+          {isOpen ? <CoachNotes gestureId={g.id} /> : null}
+          </div>
         );
       })}
     </div>
@@ -252,6 +283,7 @@ function Photos({ items, shares }: { items: Board["photos"]; shares: boolean }) 
           </div>
         </Card>
       ) : null}
+      {big ? <CoachNotes key={big.sessionId} sessionId={big.sessionId} /> : null}
       <div className="grid grid-cols-3 gap-2">
         {items.map((p) => (
           <button key={p.sessionId} type="button" onClick={() => setBig(p)} className={cx("relative aspect-square overflow-hidden rounded-xl border", big?.sessionId === p.sessionId ? "border-[#8cc3f0]" : "border-white/10")}>
