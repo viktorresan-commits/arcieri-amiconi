@@ -5,7 +5,7 @@ import { ladderOf, type LadderId } from "@/lib/arcieri/prize-ladders";
 
 /** famiglie dei premi (le scale e i premi singoli) */
 type Family = "arrow" | "bow" | "target" | "podium" | "crown" | "peak" | "medal" | "flame" | "rise";
-const FAMILY_OF: Record<LadderId, Family> = { frecce: "arrow", allenamenti: "bow", gare: "target", podi: "podium", vittorie: "crown", piazzole: "peak", campionato: "medal" };
+const FAMILY_OF: Record<LadderId, Family> = { frecce: "arrow", allenamenti: "bow", gare: "target", podi: "podium", vittorie: "crown", piazzole: "peak", campionato: "medal", settimane: "flame" };
 const SINGLE: Record<string, { symbol: Family; index: number; len: number }> = {
   streak_7: { symbol: "flame", index: 0, len: 2 },
   days_30: { symbol: "flame", index: 1, len: 2 },

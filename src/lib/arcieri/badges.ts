@@ -1,6 +1,7 @@
 import type { Sql } from "@/lib/db";
 import { BADGE_TITLES, asIso, asNum } from "./access";
-import { romeDayKey, ymdAdd } from "./time";
+import { romeDayKey } from "./time";
+import { weekStreak } from "./week-streak";
 import { garaLoads, sumLoads, type GaraLoad } from "./gara-volume";
 import { codesFor, prizeList } from "./prize-ladders";
 
@@ -61,20 +62,6 @@ export async function syncBadges(sql: Sql, userId: string, loadsIn?: GaraLoad[])
     .filter((s) => s.planned > 0 && s.arrows >= s.planned)
     .reduce((a, s) => a + s.arrows, 0);
   const days = [...new Set(mapped.map((s) => romeDayKey(s.startedAt)))].sort();
-  let streak = 0;
-  let bestStreak = 0;
-  let prev = "";
-  for (const day of days) {
-    if (!prev) streak = 1;
-    else {
-      const [y, m, d] = prev.split("-").map(Number);
-      const next = ymdAdd(y, m, d, 1);
-      const key = `${next.y}-${String(next.m).padStart(2, "0")}-${String(next.d).padStart(2, "0")}`;
-      streak = key === day ? streak + 1 : 1;
-    }
-    bestStreak = Math.max(bestStreak, streak);
-    prev = day;
-  }
   const avgs = mapped
     .filter((s) => s.arrows >= 6)
     .map((s) => ({ at: s.startedAt, avg: s.points / s.arrows }))
@@ -112,11 +99,12 @@ export async function syncBadges(sql: Sql, userId: string, loadsIn?: GaraLoad[])
     vittorie: ranks.filter((r) => r === 1).length,
     piazzole: vol.piazzole,
     campionato: loads.reduce((sum, l) => sum + (l.champ ?? 0), 0),
+    // la serie più lunga in settimane, con allenamenti e gare
+    settimane: weekStreak([...days, ...loads.map((l) => l.day)], romeDayKey(new Date().toISOString())).best,
   });
   if (firstRecord) codes.push("first_record");
   if (improved) codes.push("improve_5");
   if (days.length >= 30) codes.push("days_30");
-  if (bestStreak >= 7) codes.push("streak_7");
 
   // solo quelli che mancano: una lettura sola, poi gli inserimenti nuovi
   const have = new Set((await sql<{ code: string }>`select code from user_achievements where user_id = ${userId}`).map((r) => r.code));

@@ -3,7 +3,7 @@
  * Una sola definizione per il server (chi li ha sbloccati) e per i disegni dei premi. Senza rete né database.
  */
 
-export type LadderId = "allenamenti" | "frecce" | "gare" | "podi" | "vittorie" | "piazzole" | "campionato";
+export type LadderId = "allenamenti" | "frecce" | "gare" | "podi" | "vittorie" | "piazzole" | "campionato" | "settimane";
 
 export type Ladder = {
   id: LadderId;
@@ -25,10 +25,12 @@ export const LADDERS: Ladder[] = [
   { id: "podi", unit: "podi", one: "podio", steps: steps("podi", [1, 3, 5, 10, 20, 30, 50, 75, 100], (n) => `${it(n)} podi`, { code: "podi_1", title: "Primo podio" }) },
   { id: "vittorie", unit: "gare vinte", one: "gara vinta", steps: steps("win", [1, 3, 5, 10, 20, 30, 50], (n) => `${it(n)} gare vinte`, { code: "win_1", title: "Prima vittoria" }) },
   { id: "piazzole", unit: "piazzole", one: "piazzola", steps: steps("pz", [100, 250, 500, 1000, 2000, 3000, 5000, 10000], (n) => `${it(n)} piazzole`) },
+  // settimane di fila con almeno due giorni di tiro (vedi week-streak.ts)
+  { id: "settimane", unit: "settimane di fila", one: "settimana di fila", steps: steps("weeks", [4, 12, 26, 52], (n) => `${n} settimane di fila`) },
   { id: "campionato", unit: "punti campionato", one: "punto campionato", steps: steps("champ", [10, 50, 100, 150, 200, 300, 400, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 5000], (n) => `${it(n)} punti`) },
 ];
 
-/** i premi che non sono a scala */
+/** i premi che non sono a scala («7 giorni di fila» non si assegna più: chi l'ha vinto lo tiene) */
 export const SINGLE_PRIZES: { code: string; title: string; hint: string }[] = [
   { code: "streak_7", title: "7 giorni di fila", hint: "7 giorni consecutivi" },
   { code: "days_30", title: "30 giorni", hint: "30 giorni diversi" },
