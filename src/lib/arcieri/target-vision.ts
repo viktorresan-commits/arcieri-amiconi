@@ -199,6 +199,8 @@ export function pixelsOf(source: CanvasImageSource, srcW: number, srcH: number, 
   canvas.height = h;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) return null;
+  // riduzione di qualità: con quella predefinita un'asta sottile, rimpicciolita di 4-5 volte in un colpo,
+  // diventa una fila di puntini e non si riconosce più come striscia continua
   ctx.drawImage(source, 0, 0, w, h);
   return { w, h, data: ctx.getImageData(0, 0, w, h).data };
 }
@@ -220,63 +222,98 @@ export function findFace(pix: Pix): Calib | null {
   ];
   let best: Calib | null = null;
   let bestEv = -1;
+  // celle per trovare dove il colore è più fitto (il disco vero, non i coriandoli del paglione o le alette)
+  const G = Math.max(6, Math.round(Math.min(w, h) / 24));
+  const gw = Math.ceil(w / G);
+  const gh = Math.ceil(h / G);
   for (const { set, radius } of tries) {
-    let cx = 0;
-    let cy = 0;
-    let n = 0;
-    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) if (set.includes(classes[y * w + x])) { cx += x; cy += y; n += 1; }
-    if (n < 60) continue;
-    cx /= n;
-    cy /= n;
-    // due giri: tolgo i pixel lontani (altri oggetti dello stesso colore)
-    let sxx = 0;
-    let sxy = 0;
-    let syy = 0;
-    let limit = Infinity;
-    for (let pass = 0; pass < 3; pass += 1) {
-      let ax = 0;
-      let ay = 0;
-      let m = 0;
-      sxx = 0; sxy = 0; syy = 0;
-      for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
-        if (!set.includes(classes[y * w + x])) continue;
-        const dx = x - cx;
-        const dy = y - cy;
-        if (dx * dx + dy * dy > limit) continue;
-        ax += x; ay += y; m += 1;
-      }
-      if (m < 40) break;
-      ax /= m; ay /= m;
-      for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
-        if (!set.includes(classes[y * w + x])) continue;
-        const dx = x - cx;
-        const dy = y - cy;
-        if (dx * dx + dy * dy > limit) continue;
-        sxx += (x - ax) ** 2; sxy += (x - ax) * (y - ay); syy += (y - ay) ** 2;
-      }
-      sxx /= m; sxy /= m; syy /= m;
-      cx = ax; cy = ay;
-      const { l1 } = eig2(sxx, sxy, syy);
-      limit = (2 * Math.sqrt(l1) * 1.25) ** 2;
-      n = m;
+    const inSet = new Uint8Array(w * h);
+    let total = 0;
+    for (let i = 0; i < w * h; i += 1) if (set.includes(classes[i])) { inSet[i] = 1; total += 1; }
+    if (total < 60) continue;
+    // partenze: la media di tutti i pixel del colore, e il blocco di 2×2 celle più fitto
+    const starts: { cx: number; cy: number; limit: number; passes: number }[] = [];
+    {
+      let cx = 0;
+      let cy = 0;
+      for (let i = 0; i < w * h; i += 1) if (inSet[i]) { cx += i % w; cy += Math.floor(i / w); }
+      starts.push({ cx: cx / total, cy: cy / total, limit: Infinity, passes: 3 });
     }
-    if (n < 40) continue;
-    const { l1, l2, angle } = eig2(sxx, sxy, syy);
-    // disco pieno uniforme: varianza lungo un asse = semiasse² / 4
-    const A = (2 * Math.sqrt(Math.max(l1, 1e-6))) / radius;
-    const B = (2 * Math.sqrt(Math.max(l2, 1e-6))) / radius;
-    if (A < 8 || B < 5 || A / B > 4) continue;
-    const c = Math.cos(angle);
-    const s = Math.sin(angle);
-    // immagine → faccia: ruoto sugli assi, divido per i semiassi, ruoto indietro
-    const r1 = [c / A, s / A];
-    const r2 = [-s / B, c / B];
-    const m: Mat2 = [c * r1[0] - s * r2[0], c * r1[1] - s * r2[1], s * r1[0] + c * r2[0], s * r1[1] + c * r2[1]];
-    const cand: Calib = { kind: "ellisse", cx, cy, m, inv: invert2(m), ax: A, bx: B, angle };
-    const ev = colorEvidence(pix, cand);
-    if (ev > bestEv) {
-      best = cand;
-      bestEv = ev;
+    {
+      const cell = new Uint32Array(gw * gh);
+      for (let i = 0; i < w * h; i += 1) if (inSet[i]) cell[Math.floor(Math.floor(i / w) / G) * gw + Math.floor((i % w) / G)] += 1;
+      let top = 0;
+      let at = -1;
+      for (let gy = 0; gy < gh - 1; gy += 1) for (let gx = 0; gx < gw - 1; gx += 1) {
+        const v = cell[gy * gw + gx] + cell[gy * gw + gx + 1] + cell[(gy + 1) * gw + gx] + cell[(gy + 1) * gw + gx + 1];
+        if (v > top) { top = v; at = gy * gw + gx; }
+      }
+      if (at >= 0 && top >= G * G * 0.5) {
+        const x0 = (at % gw) * G;
+        const y0 = Math.floor(at / gw) * G;
+        let cx = 0;
+        let cy = 0;
+        let m = 0;
+        for (let y = y0; y < Math.min(h, y0 + 2 * G); y += 1) for (let x = x0; x < Math.min(w, x0 + 2 * G); x += 1) if (inSet[y * w + x]) { cx += x; cy += y; m += 1; }
+        if (m) starts.push({ cx: cx / m, cy: cy / m, limit: (2 * G) ** 2, passes: 12 });
+      }
+    }
+    for (const st of starts) {
+      let { cx, cy, limit } = st;
+      let n = 0;
+      // giri: tolgo i pixel lontani (altri oggetti dello stesso colore); partendo dal blocco fitto il
+      // cerchio cresce finché copre il disco
+      let sxx = 0;
+      let sxy = 0;
+      let syy = 0;
+      for (let pass = 0; pass < st.passes; pass += 1) {
+        let ax = 0;
+        let ay = 0;
+        let m = 0;
+        sxx = 0; sxy = 0; syy = 0;
+        for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+          if (!inSet[y * w + x]) continue;
+          const dx = x - cx;
+          const dy = y - cy;
+          if (dx * dx + dy * dy > limit) continue;
+          ax += x; ay += y; m += 1;
+        }
+        if (m < 40) break;
+        ax /= m; ay /= m;
+        for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+          if (!inSet[y * w + x]) continue;
+          const dx = x - cx;
+          const dy = y - cy;
+          if (dx * dx + dy * dy > limit) continue;
+          sxx += (x - ax) ** 2; sxy += (x - ax) * (y - ay); syy += (y - ay) ** 2;
+        }
+        sxx /= m; sxy /= m; syy /= m;
+        cx = ax; cy = ay;
+        const { l1 } = eig2(sxx, sxy, syy);
+        const next = (2 * Math.sqrt(l1) * 1.25) ** 2;
+        n = m;
+        const still = Math.abs(next - limit) < limit * 0.02;
+        limit = next;
+        if (still) break;
+      }
+      if (n < 40) continue;
+      const { l1, l2, angle } = eig2(sxx, sxy, syy);
+      // disco pieno uniforme: varianza lungo un asse = semiasse² / 4
+      const A = (2 * Math.sqrt(Math.max(l1, 1e-6))) / radius;
+      const B = (2 * Math.sqrt(Math.max(l2, 1e-6))) / radius;
+      if (A < 8 || B < 5 || A / B > 4) continue;
+      const c = Math.cos(angle);
+      const s = Math.sin(angle);
+      // immagine → faccia: ruoto sugli assi, divido per i semiassi, ruoto indietro
+      const r1 = [c / A, s / A];
+      const r2 = [-s / B, c / B];
+      const m: Mat2 = [c * r1[0] - s * r2[0], c * r1[1] - s * r2[1], s * r1[0] + c * r2[0], s * r1[1] + c * r2[1]];
+      const cand: Calib = { kind: "ellisse", cx, cy, m, inv: invert2(m), ax: A, bx: B, angle };
+      const ev = colorEvidence(pix, cand);
+      if (ev > bestEv) {
+        best = cand;
+        bestEv = ev;
+      }
     }
   }
   return best;
@@ -326,12 +363,63 @@ function fitEllipse(pts: { x: number; y: number }[], ox: number, oy: number) {
   return { cx: cx + ox, cy: cy + oy, minor: Math.sqrt(f0 / l1), major: Math.sqrt(f0 / l2), angle: angle + Math.PI / 2 };
 }
 
+/** Classe di colore per gli anelli di una faccia completa: oro, rosso, blu, nero, bianco. */
+function ringClass(r: number, g: number, b: number) {
+  const c = ringColor(r, g, b);
+  if (c) return c;
+  const { s, v } = hsv(r, g, b);
+  if (v < 0.3) return 4;
+  if (s < 0.2 && v > 0.6) return 5;
+  return 0;
+}
+
+/**
+ * Scala della faccia dai colori di tutti gli anelli. La stima dai momenti del colore può sbagliare del
+ * 10-20% (prospettiva, alette davanti): allora le finestre in cui si cercano i bordi non li contengono
+ * più e l'affinamento si aggancia ai bordi sbagliati.
+ */
+function fitScale(pix: Pix, calib: Calib): Calib {
+  if (calib.kind !== "ellisse") return calib;
+  const NA = 48;
+  const NR = 40;
+  const score = (f: number) => {
+    let ok = 0;
+    let n = 0;
+    for (let i = 0; i < NR; i += 1) {
+      const r = (i + 0.5) / NR;
+      const want = Math.min(5, Math.floor(r / 0.2) + 1);
+      for (let k = 0; k < NA; k += 1) {
+        const a = ((k + (i % 2) * 0.5) / NA) * Math.PI * 2;
+        const p = toImage(calib, r * f * Math.cos(a), r * f * Math.sin(a));
+        const x = Math.round(p.x);
+        const y = Math.round(p.y);
+        if (x < 0 || y < 0 || x >= pix.w || y >= pix.h) continue;
+        const o = (y * pix.w + x) * 4;
+        n += 1;
+        if (ringClass(pix.data[o], pix.data[o + 1], pix.data[o + 2]) === want) ok += 1;
+      }
+    }
+    return n > NA * NR * 0.5 ? ok / n : 0;
+  };
+  const base = score(1);
+  let best = 1;
+  let top = base;
+  for (let f = 0.75; f <= 1.34; f *= 1.01) {
+    const sc = score(f);
+    if (sc > top) { top = sc; best = f; }
+  }
+  if (top < base + 0.02 || Math.abs(best - 1) < 0.015) return calib;
+  const m: Mat2 = [calib.m[0] / best, calib.m[1] / best, calib.m[2] / best, calib.m[3] / best];
+  return { ...calib, m, inv: invert2(m), ax: calib.ax * best, bx: calib.bx * best };
+}
+
 /**
  * Affina la calibrazione cercando i bordi veri di tre anelli (oro→rosso a 0,2, blu→nero a 0,6,
  * nero→bianco a 0,8) lungo 36 raggi, poi adatta ellisse per ellisse e lascia scivolare il centro.
  */
-export function refineCalib(pix: Pix, calib: Calib, face: Face): Calib {
-  if (face.id !== "wa10") return calib;
+export function refineCalib(pix: Pix, rough: Calib, face: Face): Calib {
+  if (face.id !== "wa10") return rough;
+  const calib = fitScale(pix, rough);
   const targets = [
     { r: 0.2, lo: 0.13, hi: 0.28, sign: -1 },
     { r: 0.6, lo: 0.5, hi: 0.7, sign: -1 },
@@ -1009,223 +1097,185 @@ function colorEvidence(pix: Pix, calib: Calib) {
   return gn && rn ? Math.min(gold / gn, red / rn) : 0;
 }
 
-function rgbAt(pix: Pix, x: number, y: number, out: number[]) {
-  if (x < 0 || y < 0 || x > pix.w - 1 || y > pix.h - 1) return false;
-  const x0 = Math.floor(x);
-  const y0 = Math.floor(y);
-  const x1 = Math.min(pix.w - 1, x0 + 1);
-  const y1 = Math.min(pix.h - 1, y0 + 1);
-  const fx = x - x0;
-  const fy = y - y0;
-  for (let k = 0; k < 3; k += 1) {
-    const a = pix.data[(y0 * pix.w + x0) * 4 + k];
-    const b = pix.data[(y0 * pix.w + x1) * 4 + k];
-    const c = pix.data[(y1 * pix.w + x0) * 4 + k];
-    const d = pix.data[(y1 * pix.w + x1) * 4 + k];
-    out[k] = a * (1 - fx) * (1 - fy) + b * fx * (1 - fy) + c * (1 - fx) * fy + d * fx * fy;
-  }
-  return true;
-}
-
 export type Shaft = { tip: { x: number; y: number }; tail: { x: number; y: number }; strength: number; img?: { x: number; y: number; ux: number; uy: number } };
 
 /**
- * Aste viste da dietro o di sbieco (foto dalla linea di tiro): le alette colorate sono fuori dalla
- * faccia, l'asta va da loro verso il bersaglio. Per ogni macchia di alette provo le rette verso la
- * faccia e tengo quelle lungo cui c'è una "striscia" dello stesso colore (l'asta) diversa da
- * entrambi i lati; la punta è dove la striscia finisce, cioè dove la freccia entra.
- * Restituisce punta e cocca in coordinate faccia.
+ * Aste cercate come rette: un'asta è una striscia dritta e sottile diversa da entrambi i lati (più chiara,
+ * più calda o meno satura di quello che ha intorno), qualunque cosa ci sia dietro: gommapiuma nera, carta
+ * bianca, anelli colorati. Si provano tutte le rette che passano sul bersaglio; lungo ognuna si cercano i
+ * tratti continui abbastanza lunghi. La punta è l'estremo verso il centro del bersaglio: le aste vanno dalla
+ * faccia verso chi fotografa. Non servono le alette: funziona anche quando sono fuori dalla foto.
  */
-export function findShafts(pix: Pix, calib: Calib): Shaft[] {
+export function findShaftLines(pix: Pix, calib: Calib): Shaft[] {
   const { w, h, data } = pix;
   const o = toImage(calib, 0, 0);
   let R = 0;
-  for (let k = 0; k < 8; k += 1) {
-    const p = toImage(calib, Math.cos((k / 8) * Math.PI * 2), Math.sin((k / 8) * Math.PI * 2));
-    R += Math.hypot(p.x - o.x, p.y - o.y) / 8;
+  for (let a = 0; a < 16; a += 1) {
+    const p = toImage(calib, Math.cos((a / 16) * Math.PI * 2), Math.sin((a / 16) * Math.PI * 2));
+    R += Math.hypot(p.x - o.x, p.y - o.y) / 16;
   }
-  if (!(R > 4)) return [];
-  // alette: colori vivi fuori dalla faccia
-  const vivid = new Uint8Array(w * h);
-  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
-    const i = y * w + x;
-    const { s, v } = hsv(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]);
-    if (s < 0.5 || v < 0.3) continue;
-    const f = toFace(calib, x, y);
-    if (Math.hypot(f.x, f.y) < 1.08) continue;
-    vivid[i] = 1;
+  if (!(R > 8)) return [];
+  const n = w * h;
+  const L = new Float32Array(n);
+  const Y = new Float32Array(n);
+  const S = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const r = data[i * 4];
+    const g = data[i * 4 + 1];
+    const b = data[i * 4 + 2];
+    L[i] = 0.3 * r + 0.55 * g + 0.15 * b;
+    Y[i] = (r + g) / 2 - b;
+    const mx = Math.max(r, g, b);
+    S[i] = mx > 0 ? (mx - Math.min(r, g, b)) / mx : 0;
   }
-  const label = new Int32Array(w * h).fill(-1);
-  const fletch: { cx: number; cy: number; n: number; size: number; id: number }[] = [];
-  const minArea = Math.max(25, 0.012 * Math.PI * R * R);
-  const stack: number[] = [];
-  for (let start = 0; start < w * h; start += 1) {
-    if (!vivid[start] || label[start] >= 0) continue;
-    const id = start; // id unico della macchia
-    let n = 0;
-    let sx = 0;
-    let sy = 0;
-    let far = 0;
-    stack.push(start);
-    label[start] = id;
-    const members: number[] = [];
-    while (stack.length) {
-      const k = stack.pop()!;
-      members.push(k);
-      const x = k % w;
-      const y = (k / w) | 0;
-      n += 1; sx += x; sy += y;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const xx = x + dx;
-        const yy = y + dy;
-        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
-        const q = yy * w + xx;
-        if (vivid[q] && label[q] < 0) { label[q] = id; stack.push(q); }
-      }
-    }
-    if (n < minArea) continue;
-    const cx = sx / n;
-    const cy = sy / n;
-    for (const k of members) far = Math.max(far, Math.hypot((k % w) - cx, ((k / w) | 0) - cy));
-    const d = Math.hypot(cx - o.x, cy - o.y);
-    if (d < R * 1.1 || d > R * 12) continue;
-    fletch.push({ cx, cy, n, size: far, id });
-  }
-  fletch.sort((a, b) => b.n - a.n);
-  const shafts: Shaft[] = [];
-  const sides = [2, 5, 9];
-  // legno chiaro: "giallo" = (R+G)/2 − B alto e luminoso; carta, nastro e paglia scura no
-  const Y = new Float32Array(w * h);
-  const Lu = new Float32Array(w * h);
-  for (let i = 0; i < w * h; i += 1) {
-    const rr = data[i * 4];
-    const gg = data[i * 4 + 1];
-    const bb = data[i * 4 + 2];
-    Y[i] = (rr + gg) / 2 - bb;
-    Lu[i] = 0.3 * rr + 0.55 * gg + 0.15 * bb;
-  }
-  const idx = (x: number, y: number) => {
-    const xi = Math.round(x);
-    const yi = Math.round(y);
-    return xi < 0 || yi < 0 || xi >= w || yi >= h ? -1 : yi * w + xi;
-  };
-  // quanto è "gialla" la carta (luce calda): il legno deve esserlo di più
-  const faceY: number[] = [];
-  for (let k = 0; k < 200; k += 1) {
-    const rr = Math.sqrt((k + 0.5) / 200) * 0.95;
-    const q = toImage(calib, rr * Math.cos(k * 2.4), rr * Math.sin(k * 2.4));
-    const xi = Math.round(q.x);
-    const yi = Math.round(q.y);
-    if (xi >= 0 && yi >= 0 && xi < w && yi < h) faceY.push((data[(yi * w + xi) * 4] + data[(yi * w + xi) * 4 + 1]) / 2 - data[(yi * w + xi) * 4 + 2]);
-  }
-  faceY.sort((p, q) => p - q);
-  const yBase = Math.max(0, faceY.length ? faceY[faceY.length >> 1] : 0);
-  type Line = { th: number; run: number; tip: { x: number; y: number }; ox: number; oy: number; ux: number; uy: number; cover: number };
-  for (const f of fletch.slice(0, 6)) {
-    const toC = Math.atan2(o.y - f.cy, o.x - f.cx);
-    const L = Math.hypot(o.x - f.cx, o.y - f.cy);
-    const cone = Math.atan((1.3 * R) / L) + (4 * Math.PI) / 180;
-    const stepA = (0.7 * Math.PI) / 180;
-    const span = Math.min(f.size, R * 0.8);
-    const lines: Line[] = [];
-    for (let th = toC - cone; th <= toC + cone; th += stepA) {
-      const ux = Math.cos(th);
-      const uy = Math.sin(th);
-      for (let off = -span; off <= span; off += 3) {
-        const ox = f.cx - uy * off;
-        const oy = f.cy + ux * off;
-        const along = (o.x - ox) * ux + (o.y - oy) * uy;
-        const miss = Math.abs((o.x - ox) * -uy + (o.y - oy) * ux);
-        if (along < R * 0.5 || miss > 1.3 * R) continue;
-        let t0 = 0;
-        while (t0 < f.size * 1.6) {
-          const q = idx(ox + ux * t0, oy + uy * t0);
-          if (q < 0 || label[q] !== f.id) break;
-          t0 += 1;
-        }
-        const marks: number[] = [];
-        const end = Math.min(along + 1.25 * R, L * 3);
-        for (let t = t0; t < end; t += 1) {
-          const px = ox + ux * t;
-          const py = oy + uy * t;
-          const q = idx(px, py);
-          if (q < 0) break;
-          let mark = 0;
-          if (Y[q] > yBase + 14 && Lu[q] > 105) {
-            for (const d of sides) {
-              const ql = idx(px - uy * d, py + ux * d);
-              const qr = idx(px + uy * d, py - ux * d);
-              if (ql < 0 || qr < 0) continue;
-              const dy = Math.min(Y[q] - Y[ql], Y[q] - Y[qr]);
-              const dl = Math.min(Lu[q] - Lu[ql], Lu[q] - Lu[qr]);
-              if (dy > 10 || dl > 35) { mark = 1; break; }
-              mark = 0.4; // legno, ma uguale ai lati (nastro o asta larga)
-            }
+  // "cresta" per 16 direzioni: il punto è diverso da entrambi i lati, a 2 o 4 pixel di distanza
+  const BINS = 16;
+  const ridge: Uint8Array[] = [];
+  for (let k = 0; k < BINS; k += 1) {
+    const th = (k / BINS) * Math.PI;
+    const nx = -Math.sin(th);
+    const ny = Math.cos(th);
+    const m = new Uint8Array(n);
+    for (let y = 5; y < h - 5; y += 1) {
+      for (let x = 5; x < w - 5; x += 1) {
+        const c = y * w + x;
+        if (S[c] > 0.45 || L[c] < 70) continue;
+        for (const d of [2, 4]) {
+          const l = Math.round(y + ny * d) * w + Math.round(x + nx * d);
+          const r = Math.round(y - ny * d) * w + Math.round(x - nx * d);
+          if (
+            Math.min(L[c] - L[l], L[c] - L[r]) > 18 ||
+            Math.min(Y[c] - Y[l], Y[c] - Y[r]) > 10 ||
+            (L[c] > 110 && Math.min(S[l] - S[c], S[r] - S[c]) > 0.18)
+          ) {
+            m[c] = 1;
+            break;
           }
-          marks.push(mark);
         }
-        // punta: l'ultimo punto pieno dove la finestra precedente è ancora "asta"
-        const W = Math.max(6, Math.round(L * 0.12));
-        let acc = 0;
-        let tipAt = -1;
-        for (let i = 0; i < marks.length; i += 1) {
-          acc += marks[i];
-          if (i >= W) acc -= marks[i - W];
-          if (marks[i] === 1 && acc / Math.min(W, i + 1) >= 0.5) tipAt = i;
-        }
-        if (tipAt < 0) continue;
-        let covered = 0;
-        for (let i = 0; i <= tipAt; i += 1) covered += marks[i];
-        const cover = covered / (tipAt + 1);
-        if (cover < 0.55) continue;
-        const t = t0 + tipAt;
-        lines.push({ th, run: tipAt * cover, tip: { x: ox + ux * t, y: oy + uy * t }, ox, oy, ux, uy, cover });
       }
     }
-    // le aste vere: le rette migliori, una per asta (rette quasi uguali = stessa asta)
-    const need = Math.max(R * 0.6, (L - R) * 0.4);
-    lines.sort((p, q) => q.run - p.run);
-    const kept: Line[] = [];
-    for (const p of lines) {
-      if (p.run < need) break;
-      // stessa asta: ognuna delle due punte sta sulla retta dell'altra
-      const same = kept.some((q) => {
-        const g1 = Math.abs((p.tip.x - q.ox) * -q.uy + (p.tip.y - q.oy) * q.ux);
-        const g2 = Math.abs((q.tip.x - p.ox) * -p.uy + (q.tip.y - p.oy) * p.ux);
-        return (g1 < R * 0.11 && g2 < R * 0.11) || Math.hypot(p.tip.x - q.tip.x, p.tip.y - q.tip.y) < R * 0.08;
-      });
-      if (same) continue;
-      // una retta molto più debole della migliore è rumore
-      if (kept.length && p.run < kept[0].run * 0.45) break;
-      kept.push(p);
-      if (kept.length >= 4) break;
-    }
-    for (const p of kept) {
-      const tip = toFace(calib, p.tip.x, p.tip.y);
-      if (Math.hypot(tip.x, tip.y) > 1.25) continue;
-      const back = Math.min(L, p.run + R * 0.5);
-      shafts.push({ tip, tail: toFace(calib, p.tip.x - p.ux * back, p.tip.y - p.uy * back), strength: Math.min(1, (p.run / L) * p.cover), img: { x: p.tip.x, y: p.tip.y, ux: p.ux, uy: p.uy } });
+    ridge.push(m);
+  }
+  type Cand = { tip: { x: number; y: number }; far: { x: number; y: number }; ux: number; uy: number; marks: number; len: number };
+  const cands: Cand[] = [];
+  const minLen = Math.max(16, R * 0.45);
+  const segMin = Math.max(6, R * 0.08);
+  const tipMin = Math.max(12, R * 0.15);
+  const gapJoin = Math.max(6, R * 0.12);
+  const reach = Math.hypot(w, h);
+  const ANG = 180;
+  for (let a = 0; a < ANG; a += 1) {
+    const th = (a / ANG) * Math.PI;
+    const ux = Math.cos(th);
+    const uy = Math.sin(th);
+    const nx = -uy;
+    const ny = ux;
+    const bin = ridge[Math.round((a / ANG) * BINS) % BINS];
+    for (let off = -R * 1.25; off <= R * 1.25; off += 1.5) {
+      const bx = o.x + nx * off;
+      const by = o.y + ny * off;
+      // segni lungo la retta (con un pixel di tolleranza di lato)
+      const marks: number[] = [];
+      const t0 = -Math.round(reach);
+      for (let t = t0; t <= reach; t += 1) {
+        const x = Math.round(bx + ux * t);
+        const y = Math.round(by + uy * t);
+        if (x < 6 || y < 6 || x >= w - 6 || y >= h - 6) {
+          marks.push(-1);
+          continue;
+        }
+        const c = y * w + x;
+        marks.push(bin[c] | bin[c + Math.round(ny) * w + Math.round(nx)] | bin[c - Math.round(ny) * w - Math.round(nx)]);
+      }
+      // tratti continui: si va avanti finché negli ultimi WIN pixel almeno metà sono segnati. Sul
+      // bersaglio, oltre la punta, buchi e righe degli anelli danno segni sparsi che non bastano
+      const WIN = 8;
+      const segs: { start: number; last: number; count: number }[] = [];
+      let i = 0;
+      while (i < marks.length) {
+        if (marks[i] !== 1) {
+          i += 1;
+          continue;
+        }
+        const start = i;
+        let last = i;
+        let count = 0;
+        let win = 0;
+        let j = i;
+        for (; j < marks.length && marks[j] >= 0; j += 1) {
+          const m = marks[j] === 1 ? 1 : 0;
+          win += m;
+          if (j - WIN >= start && marks[j - WIN] === 1) win -= 1;
+          if (m) {
+            last = j;
+            count += 1;
+          }
+          if (j - start >= WIN && win < WIN / 2) break;
+        }
+        if (last - start >= segMin && count / (last - start + 1) >= 0.6) segs.push({ start, last, count });
+        i = Math.max(j, last + 1);
+      }
+      // l'asta si interrompe dove passa su colori simili (il bordo della carta, il nastro): i tratti
+      // allineati con un piccolo vuoto in mezzo sono la stessa asta. Il tratto dalla parte della punta
+      // deve essere lungo, così la punta non scivola su un segno degli anelli
+      for (let s0 = 0; s0 < segs.length; s0 += 1) {
+        let count = 0;
+        for (let s1 = s0; s1 < segs.length; s1 += 1) {
+          if (s1 > s0) {
+            if (segs[s1].start - segs[s1 - 1].last > gapJoin) break;
+            // si salta solo un vuoto fuori dalla faccia (carta, nastro, bordo del paglione)
+            const tg = t0 + (segs[s1].start + segs[s1 - 1].last) / 2;
+            if (Math.hypot(bx + ux * tg - o.x, by + uy * tg - o.y) < R * 0.9) break;
+          }
+          count += segs[s1].count;
+          const start = segs[s0].start;
+          const last = segs[s1].last;
+          const len = last - start;
+          if (len < minLen || count / (len + 1) < 0.6) continue;
+          const p0 = { x: bx + ux * (t0 + start), y: by + uy * (t0 + start) };
+          const p1 = { x: bx + ux * (t0 + last), y: by + uy * (t0 + last) };
+          // quale estremo è la punta: si guarda la distanza in pixel dal centro (la conversione in coordinate
+          // della faccia vale solo vicino al bersaglio: lontano, con la correzione della lente, sbanda)
+          const r0 = Math.hypot(p0.x - o.x, p0.y - o.y) / R;
+          const r1 = Math.hypot(p1.x - o.x, p1.y - o.y) / R;
+          const tipSeg = r0 <= r1 ? segs[s0] : segs[s1];
+          if (s1 > s0 && tipSeg.last - tipSeg.start < tipMin) continue;
+          const [tip, far, sx, sy] = r0 <= r1 ? [p0, p1, ux, uy] : [p1, p0, -ux, -uy];
+          const ft = toFace(calib, tip.x, tip.y);
+          const rt = Math.hypot(ft.x, ft.y);
+          // la punta sta sul bersaglio (o poco fuori) e l'asta si allontana dal centro. Vicino al bordo una
+          // retta di traverso (quasi tangente) è il bordo della carta o di un anello, non un'asta
+          const dTip = Math.hypot(tip.x - o.x, tip.y - o.y) || 1;
+          const radial = ((tip.x - o.x) * sx + (tip.y - o.y) * sy) / dTip;
+          if (rt <= 1.05 && Math.abs(r1 - r0) >= 0.25 && !(rt > 0.85 && radial < 0.5)) cands.push({ tip, far, ux: sx, uy: sy, marks: count, len });
+        }
+      }
     }
   }
-  // stessa asta trovata più volte (da macchie o rette vicine): resta quella che arriva più avanti,
-  // perché la punta vera è dove l'asta finisce dentro il bersaglio
-  const reach = (a: Shaft) => (a.img ? a.img.x * a.img.ux + a.img.y * a.img.uy : 0);
-  // la punta più corta sta sulla retta di quella più lunga: è un pezzo della stessa asta
-  const sameShaft = (a: Shaft, b: Shaft) => {
-    if (!a.img || !b.img) return Math.hypot(a.tip.x - b.tip.x, a.tip.y - b.tip.y) < 0.1;
-    const cos = a.img.ux * b.img.ux + a.img.uy * b.img.uy;
-    if (cos < Math.cos((10 * Math.PI) / 180)) return Math.hypot(a.tip.x - b.tip.x, a.tip.y - b.tip.y) < 0.1;
-    const [long, short] = reach(a) >= reach(b) ? [a.img, b.img] : [b.img, a.img];
-    const g = Math.abs((short.x - long.x) * -long.uy + (short.y - long.y) * long.ux);
-    return g < R * 0.09;
-  };
-  const out: Shaft[] = [];
-  for (const sh of shafts.sort((a, b) => b.strength - a.strength)) {
-    const k = out.findIndex((q) => sameShaft(q, sh));
-    if (k < 0) out.push(sh);
-    else if (reach(sh) > reach(out[k]) && sh.strength > out[k].strength * 0.6) out[k] = { ...sh, strength: Math.max(sh.strength, out[k].strength) };
+  // la stessa asta si trova su tante rette vicine (l'asta in prospettiva è un cuneo, e la corsa si spezza
+  // dove l'asta passa su colori simili): resta la più piena, e ogni altra retta con la punta sopra di
+  // essa, o appena più in dentro, e con direzione simile è la stessa freccia
+  cands.sort((p, q) => q.marks - p.marks);
+  const kept: Cand[] = [];
+  const COS = Math.cos((16 * Math.PI) / 180);
+  for (const c of cands) {
+    if (kept.length >= 8) break;
+    const same = kept.some((k) => {
+      if (Math.abs(k.ux * c.ux + k.uy * c.uy) < COS) return Math.hypot(k.tip.x - c.tip.x, k.tip.y - c.tip.y) < R * 0.03;
+      const dx = c.tip.x - k.tip.x;
+      const dy = c.tip.y - k.tip.y;
+      const along = dx * k.ux + dy * k.uy;
+      const perp = Math.abs(-dx * k.uy + dy * k.ux);
+      return along >= -R * 0.12 && along <= k.len && perp <= Math.max(4, R * 0.09);
+    });
+    if (!same) kept.push(c);
   }
-  return out;
+  return kept.map((c) => ({
+    tip: toFace(calib, c.tip.x, c.tip.y),
+    tail: toFace(calib, c.tip.x + (c.far.x - c.tip.x) * Math.min(1, (R * 0.6) / Math.max(1, Math.hypot(c.far.x - c.tip.x, c.far.y - c.tip.y))), c.tip.y + (c.far.y - c.tip.y) * Math.min(1, (R * 0.6) / Math.max(1, Math.hypot(c.far.x - c.tip.x, c.far.y - c.tip.y)))),
+    strength: Math.min(1, c.marks / (R * 1.2)),
+    img: { x: c.tip.x, y: c.tip.y, ux: -c.ux, uy: -c.uy },
+  }));
 }
 
 /** Lettura completa di una foto. */
@@ -1260,7 +1310,7 @@ export function readPhoto(
   const rect = rectify(pix, calib);
   const read = readHits(rect, face, { known: opts.known, max: 24 });
   // aste con le alette fuori dalla faccia: sono le frecce di questa volée, i fori sono vecchi
-  const shafts = findShafts(pix, calib);
+  const shafts = findShaftLines(pix, calib);
   type Raw = { x: number; y: number; tail?: { x: number; y: number }; kind: "asta" | "foro"; confidence: number; score: number; isX: boolean; miss: boolean };
   let list: Raw[] = read.hits;
   if (shafts.length) {
