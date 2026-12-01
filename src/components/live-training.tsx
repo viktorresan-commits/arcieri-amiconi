@@ -373,7 +373,9 @@ export function LiveTraining({ sessionId, openHistory = false, start }: { sessio
       const miss = hit.miss;
       shots = [...shots, { block, end, arrow: free[k], score: miss ? 0 : hit.score, isX: miss ? false : hit.isX, miss, nx: miss ? null : hit.nx, ny: miss ? null : hit.ny, seq, tag: hit.tag ?? null, set: hit.tag != null ? lastArrowSet(arrowSets, arrowGear?.id ?? null) : null }];
     });
-    return { ...current, meta: plan, shots, selected: null, endClock: startClock({ running: false, startedAt: null, accumulatedMs: 0 }, Date.now()) };
+    const next = { ...current, meta: plan, shots, selected: null, endClock: startClock({ running: false, startedAt: null, accumulatedMs: 0 }, Date.now()) };
+    // più frecce di quante ne restano nella volée: le altre vanno nella volée dopo
+    return free.length && hits.length > free.length ? placeVolley(next, hits.slice(free.length), true) : next;
   }
 
   function addVolley(hits: PhotoHit[]) {

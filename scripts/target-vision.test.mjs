@@ -122,3 +122,13 @@ test("un'asta larga in prospettiva conta una freccia sola", () => {
   assert.equal(near.length, 1, `aste trovate: ${JSON.stringify(found.map((s) => s.tip))}`);
   assert.ok(Math.hypot(near[0].tip.x - tip.x, near[0].tip.y - tip.y) < 0.06);
 });
+
+test("conta tutte le frecce della foto, senza un numero fisso", () => {
+  const pix = face();
+  const tips = [{ x: -0.35, y: -0.15 }, { x: 0.1, y: 0.25 }, { x: 0.3, y: -0.4 }, { x: -0.1, y: 0.55 }, { x: 0.55, y: 0.1 }];
+  const dirs = [{ x: -1, y: 0.4 }, { x: 0.3, y: 1 }, { x: 0.8, y: -1 }, { x: -0.5, y: 1 }, { x: 1, y: 0.3 }];
+  tips.forEach((tip, i) => shaft(pix, tip, dirs[i], 220, 3));
+  const found = tv.findShaftLines(blur(pix), roughCircle(1));
+  for (const tip of tips) assert.ok(found.some((s) => Math.hypot(s.tip.x - tip.x, s.tip.y - tip.y) < 0.06), `manca la freccia in ${JSON.stringify(tip)}`);
+  assert.equal(found.length, tips.length, `aste trovate: ${JSON.stringify(found.map((s) => s.tip))}`);
+});

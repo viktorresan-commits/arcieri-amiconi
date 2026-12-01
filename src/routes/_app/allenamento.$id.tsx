@@ -256,8 +256,8 @@ function Volleys({
     void commit([...shots, { block, end, arrow, score: 0, isX: false, miss: true, nx: null, ny: null }]);
   }
 
-  /** Le frecce di una foto vanno nella prima volée libera (o nella prossima vuota); a piano pieno se ne aggiunge una. */
-  function photoVolley(cur: Shot[], plan: { endsPlanned: number; blocksPlanned: number }, hits: { nx: number; ny: number; score: number; isX: boolean; miss: boolean }[], fresh: boolean) {
+  /** Le frecce di una foto vanno nella prima volée libera (o nella prossima vuota); a piano pieno se ne aggiunge una. Quelle in più continuano nella volée dopo. */
+  function photoVolley(cur: Shot[], plan: { endsPlanned: number; blocksPlanned: number }, hits: { nx: number; ny: number; score: number; isX: boolean; miss: boolean }[], fresh: boolean): { shots: Shot[]; plan: { endsPlanned: number; blocksPlanned: number } } {
     let p = plan;
     let free = freeSlots(cur, { ...session, ...p });
     if (fresh) {
@@ -282,7 +282,9 @@ function Volleys({
       nx: hit.nx,
       ny: hit.ny,
     }));
-    return { shots: [...cur, ...added], plan: p };
+    const out = { shots: [...cur, ...added], plan: p };
+    // più frecce di quante ne restano nella volée: le altre vanno nella volée dopo
+    return added.length && added.length < hits.length ? photoVolley(out.shots, out.plan, hits.slice(added.length), true) : out;
   }
 
   function dropArrow(shot: Shot) {

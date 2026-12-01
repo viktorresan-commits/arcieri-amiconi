@@ -133,7 +133,9 @@ export function TargetRead({
   };
 
   function runPhoto(img: HTMLImageElement, forced?: Calib | null) {
-    const res = readPhoto(img, img.naturalWidth, img.naturalHeight, face, { calib: forced ?? null, known: ignoreKnown ? known : [], max: expected && expected > 0 ? expected : 12 });
+    // si leggono tutte le frecce della foto, non un numero fisso: se sono più di quante ne mancano alla
+    // volée, le altre vanno nella volée dopo
+    const res = readPhoto(img, img.naturalWidth, img.naturalHeight, face, { calib: forced ?? null, known: ignoreKnown ? known : [], max: 12 });
     setCalib(res.calib);
     setPix(res.pix);
     setRect(res.rect);
@@ -174,7 +176,7 @@ export function TargetRead({
   }
 
   function currentHits() {
-    return hits.slice(0, expected && expected > 0 ? expected : hits.length).map(({ nx, ny, score, isX, miss, tag }) => ({ nx, ny, score, isX, miss, tag: tag ?? null }));
+    return hits.map(({ nx, ny, score, isX, miss, tag }) => ({ nx, ny, score, isX, miss, tag: tag ?? null }));
   }
 
   function save() {
@@ -190,8 +192,8 @@ export function TargetRead({
     for (const file of queue) {
       const img = await loadImage(file).catch(() => null);
       if (!img) continue;
-      const res = readPhoto(img, img.naturalWidth, img.naturalHeight, face, { calib: null, known: [], max: expected && expected > 0 ? expected : 12 });
-      volleys.push(res.hits.slice(0, expected && expected > 0 ? expected : res.hits.length).map(({ nx, ny, score, isX, miss }) => ({ nx, ny, score, isX, miss, tag: null })));
+      const res = readPhoto(img, img.naturalWidth, img.naturalHeight, face, { calib: null, known: [], max: 12 });
+      volleys.push(res.hits.map(({ nx, ny, score, isX, miss }) => ({ nx, ny, score, isX, miss, tag: null })));
     }
     onApplyBatch(volleys.filter((v) => v.length));
     setQueue([]);
@@ -833,7 +835,7 @@ export function TargetRead({
       {hits.length && !applied ? (
         <div className="grid grid-cols-[1fr_auto] gap-2">
           <button type="button" className="min-h-11 rounded-full bg-primary px-3 text-sm font-semibold text-primary-fg" onClick={save}>
-            <Glyph name="save" size={16} className="mr-1.5 inline -translate-y-px" />Salva {expected && expected > 0 ? Math.min(expected, hits.length) : hits.length} frecce {volleyLabel ? `nella ${volleyLabel}` : "nella volée"}{queue.length ? " → foto dopo" : ""}
+            <Glyph name="save" size={16} className="mr-1.5 inline -translate-y-px" />Salva {hits.length} {hits.length === 1 ? "freccia" : "frecce"} {volleyLabel ? (expected && hits.length > expected ? `dalla ${volleyLabel} in poi` : `nella ${volleyLabel}`) : "nella volée"}{queue.length ? " → foto dopo" : ""}
           </button>
           <button type="button" className="min-h-11 rounded-full border border-line px-3 text-sm" onClick={() => { setHits([]); setApplied(false); }}>Svuota</button>
         </div>

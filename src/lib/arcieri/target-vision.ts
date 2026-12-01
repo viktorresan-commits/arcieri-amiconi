@@ -1258,8 +1258,18 @@ export function findShaftLines(pix: Pix, calib: Calib): Shaft[] {
   cands.sort((p, q) => q.marks - p.marks);
   const kept: Cand[] = [];
   const COS = Math.cos((16 * Math.PI) / 180);
+  // dalla punta al bordo della foto, nella direzione dell'asta
+  const toBorder = (c: Cand) => {
+    const tx = c.ux > 1e-6 ? (w - 1 - c.tip.x) / c.ux : c.ux < -1e-6 ? c.tip.x / -c.ux : Infinity;
+    const ty = c.uy > 1e-6 ? (h - 1 - c.tip.y) / c.uy : c.uy < -1e-6 ? c.tip.y / -c.uy : Infinity;
+    return Math.min(tx, ty);
+  };
   for (const c of cands) {
-    if (kept.length >= 8) break;
+    if (kept.length >= 12) break;
+    // quante frecce: non un numero fisso, ma le aste piene almeno la metà della più piena (sotto sono
+    // bordi di anelli, carta, fori allineati per caso), o che arrivano fino al bordo della foto (l'asta
+    // esce dall'inquadratura e se ne vede solo un pezzo)
+    if (kept.length && c.marks < kept[0].marks * 0.5 && c.len < toBorder(c) * 0.85) continue;
     const same = kept.some((k) => {
       if (Math.abs(k.ux * c.ux + k.uy * c.uy) < COS) return Math.hypot(k.tip.x - c.tip.x, k.tip.y - c.tip.y) < R * 0.03;
       const dx = c.tip.x - k.tip.x;
