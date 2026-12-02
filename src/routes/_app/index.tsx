@@ -254,7 +254,9 @@ function Home() {
             {recent.length ? (
               recent.map((s, index) => {
                 const d = new Date(s.startedAt);
-                const good = s.avg >= 8 ? "#7cf0a8" : s.avg >= 6 ? "#ffd27a" : "#ff8a7a";
+                // solo frecce dichiarate (allenamento già fatto senza bersaglio): niente media
+                const scored = s.scored > 0;
+                const good = !scored ? "rgba(255,255,255,0.45)" : s.avg >= 8 ? "#7cf0a8" : s.avg >= 6 ? "#ffd27a" : "#ff8a7a";
                 return (
                   <HoldDelete key={s.id} hint={false} label="Eliminare questo allenamento?" onDelete={() => deleteSession({ data: { id: s.id } }).then(() => setNonce((n) => n + 1))}>
                     <Link to="/allenamento/$id" params={{ id: String(s.id) }} className={cx("aa-press flex items-center gap-3 rounded-xl px-2 py-2", index > 0 && "border-t border-white/[0.07]")}>
@@ -265,13 +267,15 @@ function Home() {
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-[0.86rem] font-semibold">{s.distanceM} m · {s.arrows} frecce{programById(s.program) ? ` · ${programById(s.program)?.title}` : ""}</p>
                         <p className="truncate text-[0.7rem] text-muted">{fmtWhen(s.startedAt)}{s.place ? ` · ${s.place}` : ""}</p>
-                        <div className="mt-1 h-1 overflow-hidden rounded-full bg-white/10">
-                          <div className="aa-grow h-full rounded-full" style={{ width: `${Math.min(100, (s.avg / 10) * 100)}%`, background: good }} />
-                        </div>
+                        {scored ? (
+                          <div className="mt-1 h-1 overflow-hidden rounded-full bg-white/10">
+                            <div className="aa-grow h-full rounded-full" style={{ width: `${Math.min(100, (s.avg / 10) * 100)}%`, background: good }} />
+                          </div>
+                        ) : null}
                       </div>
                       <div className="grid shrink-0 justify-items-end leading-none">
-                        <span className="font-display text-[1.7rem] tabular-nums" style={{ color: good }}>{num(s.avg, 2)}</span>
-                        <span className="text-[0.62rem] text-muted">media</span>
+                        <span className="font-display text-[1.7rem] tabular-nums" style={{ color: good }}>{scored ? num(s.avg, 2) : "—"}</span>
+                        <span className="text-[0.62rem] text-muted">{scored ? "media" : "senza punti"}</span>
                       </div>
                     </Link>
                   </HoldDelete>

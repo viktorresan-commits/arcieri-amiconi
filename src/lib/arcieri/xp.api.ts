@@ -29,9 +29,10 @@ export async function xpPartsAll(sql: Sql, opts: { userId?: string; loads?: Map<
   // allenamenti
   const s = await sql<{ user_id: string; n: number; pts: number }>`
     select user_id, count(*)::int as n, coalesce(sum(least(${XP_RULES.trainingArrowsMax}, floor(arrows / 10.0) * ${XP_RULES.trainingPer10Arrows})), 0)::int as pts from (
-      select s.user_id, count(sh.id)::int as arrows from sessions s join shots sh on sh.session_id = s.id
+      select s.user_id, greatest(count(sh.id), coalesce(s.arrows_declared, 0))::int as arrows
+      from sessions s left join shots sh on sh.session_id = s.id
       where (${only}::text is null or s.user_id = ${only})
-      group by s.id, s.user_id having count(sh.id) >= 6
+      group by s.id, s.user_id having greatest(count(sh.id), coalesce(s.arrows_declared, 0)) >= 6
     ) t group by user_id`.catch(() => [] as { user_id: string; n: number; pts: number }[]);
   for (const r of s) bag(r.user_id).allenamenti += asNum(r.n) * XP_RULES.training + asNum(r.pts);
   // gare fatte e podi: le stesse gare del profilo

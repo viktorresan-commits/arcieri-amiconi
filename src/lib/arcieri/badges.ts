@@ -38,10 +38,11 @@ export async function syncBadges(sql: Sql, userId: string, loadsIn?: GaraLoad[])
     arrows_per_end: number;
     ends_planned: number;
     blocks_planned: number;
+    arrows_declared: number | null;
     arrows: number;
     points: number;
   }>`
-    select s.id, s.started_at, s.arrows_per_end, s.ends_planned, s.blocks_planned,
+    select s.id, s.started_at, s.arrows_per_end, s.ends_planned, s.blocks_planned, s.arrows_declared,
       count(sh.id)::int as arrows, coalesce(sum(sh.score), 0)::int as points
     from sessions s
     left join shots sh on sh.session_id = s.id
@@ -51,16 +52,18 @@ export async function syncBadges(sql: Sql, userId: string, loadsIn?: GaraLoad[])
   const mapped = sessions
     .map((s) => ({
       startedAt: asIso(s.started_at),
+      // arrows: segnate sul bersaglio (per le medie); volume: anche quelle dichiarate senza bersaglio
       arrows: asNum(s.arrows),
+      volume: Math.max(asNum(s.arrows), asNum(s.arrows_declared)),
       points: asNum(s.points),
       planned: asNum(s.arrows_per_end) * asNum(s.ends_planned) * asNum(s.blocks_planned),
     }))
-    .filter((s) => s.arrows > 0);
+    .filter((s) => s.volume > 0);
 
-  const totalArrows = mapped.reduce((a, s) => a + s.arrows, 0);
+  const totalArrows = mapped.reduce((a, s) => a + s.volume, 0);
   const completeArrows = mapped
-    .filter((s) => s.planned > 0 && s.arrows >= s.planned)
-    .reduce((a, s) => a + s.arrows, 0);
+    .filter((s) => s.planned > 0 && s.volume >= s.planned)
+    .reduce((a, s) => a + s.volume, 0);
   const days = [...new Set(mapped.map((s) => romeDayKey(s.startedAt)))].sort();
   const avgs = mapped
     .filter((s) => s.arrows >= 6)

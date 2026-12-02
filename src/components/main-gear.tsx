@@ -64,7 +64,7 @@ export function MainGearCard({ compact = false }: { compact?: boolean }) {
     ["Frecce", a.qty ? `${a.qty}` : "—"],
     ["Spine", a.spine || "—"],
     ["Tirate", bowStat?.arrows || arrowStat?.arrows ? `${(arrowStat?.arrows ?? bowStat?.arrows ?? 0).toLocaleString("it-IT")}` : "0"],
-    ["Media", arrowStat?.arrows ? arrowStat.avg.toFixed(2).replace(".", ",") : bowStat?.arrows ? bowStat.avg.toFixed(2).replace(".", ",") : "—"],
+    ["Media", arrowStat?.scored ? arrowStat.avg.toFixed(2).replace(".", ",") : bowStat?.scored ? bowStat.avg.toFixed(2).replace(".", ",") : "—"],
   ];
   const list = setups.data ?? [];
 

@@ -3,6 +3,7 @@
  * Frecce, allenamenti, media, miglior volée, la rosata e il posto nella compagnia.
  */
 import { createServerFn } from "@tanstack/react-start";
+import type { Sql } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { asNum, db, ensureMember } from "./access";
 import { companyPeers, myMembership } from "./compagnie.api";
@@ -13,6 +14,17 @@ import { weekStreak } from "./week-streak";
 import { avgRise, busiestMonth, recapYearFor } from "./year-recap";
 
 const MONTHS = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
+
+/** frecce tirate da ciascuno nel periodo: per ogni allenamento le segnate o, se di più, le dichiarate */
+async function volumeByUser(sql: Sql, start: string, end: string) {
+  return sql<{ user_id: string; n: number }>`
+    select user_id, sum(n)::int as n from (
+      select s.user_id, greatest(count(sh.id), coalesce(s.arrows_declared, 0)) as n
+      from sessions s left join shots sh on sh.session_id = s.id
+      where s.started_at >= ${start} and s.started_at < ${end}
+      group by s.id
+    ) t group by user_id`;
+}
 
 function mean(xs: number[]) {
   return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0;
@@ -60,6 +72,18 @@ export const monthSummary = createServerFn({ method: "POST" })
 
     const sessions = new Set(inMonth.map((r) => r.session_id));
     const days = new Set(inMonth.map((r) => (r.started_at instanceof Date ? r.started_at.toISOString() : String(r.started_at)).slice(0, 10)));
+    // frecce dichiarate senza bersaglio: contano come tirate (e come uscita), mai nella media
+    const declaredRows = await sql<{ id: number; started_at: unknown; extra: number }>`
+      select s.id, s.started_at, greatest(s.arrows_declared - count(sh.id), 0)::int as extra
+      from sessions s left join shots sh on sh.session_id = s.id
+      where s.user_id = ${context.userId} and s.started_at >= ${start} and s.started_at < ${end} and s.arrows_declared is not null
+      group by s.id`;
+    let declaredExtra = 0;
+    for (const r of declaredRows) {
+      declaredExtra += asNum(r.extra);
+      sessions.add(r.id);
+      days.add((r.started_at instanceof Date ? r.started_at.toISOString() : String(r.started_at)).slice(0, 10));
+    }
     const avg = inMonth.length ? mean(inMonth.map(tenthsOf)) : null;
     const avgPrev = before.length ? mean(before.map(tenthsOf)) : null;
 
@@ -83,11 +107,7 @@ export const monthSummary = createServerFn({ method: "POST" })
     // posto nella compagnia per frecce tirate nel mese
     const peers = await companyPeers(sql, context.userId);
     peers.add(context.userId);
-    const counts = await sql<{ user_id: string; n: number }>`
-      select s.user_id, count(sh.id)::int as n
-      from sessions s join shots sh on sh.session_id = s.id
-      where s.started_at >= ${start} and s.started_at < ${end}
-      group by s.user_id`.then((r) => r.filter((x) => peers.has(x.user_id) && asNum(x.n) > 0));
+    const counts = await volumeByUser(sql, start, end).then((r) => r.filter((x) => peers.has(x.user_id) && asNum(x.n) > 0));
     counts.sort((a, b) => asNum(b.n) - asNum(a.n));
     const pos = counts.findIndex((c) => c.user_id === context.userId);
 
@@ -106,7 +126,7 @@ export const monthSummary = createServerFn({ method: "POST" })
       company: company[0]?.name ?? "",
       sessions: sessions.size,
       days: days.size,
-      arrows: inMonth.length,
+      arrows: inMonth.length + declaredExtra,
       avg,
       avgDelta: avg != null && avgPrev != null ? avg - avgPrev : null,
       best: best ? { points: best.points, max: best.max } : null,
@@ -116,7 +136,7 @@ export const monthSummary = createServerFn({ method: "POST" })
     };
   });
 
-type YearSessionRow = { id: number; started_at: unknown; face: string; n: number; pts: number; xs: number; xscore: number };
+type YearSessionRow = { id: number; started_at: unknown; face: string; arrows_declared: number | null; n: number; pts: number; xs: number; xscore: number };
 type YearEndRow = { face: string; n: number; pts: number; xs: number; xscore: number };
 
 /** punti di un gruppo di frecce con la X che vale il massimo del bersaglio (come nel mese) */
@@ -146,34 +166,42 @@ export const yearSummary = createServerFn({ method: "POST" })
     const lastKey = `${y}-12-31` < todayKey ? `${y}-12-31` : todayKey;
 
     const sessions = await sql<YearSessionRow>`
-      select s.id, s.started_at, s.face, count(sh.id)::int as n,
+      select s.id, s.started_at, s.face, s.arrows_declared, count(sh.id)::int as n,
         coalesce(sum(case when sh.miss then 0 else sh.score end), 0)::int as pts,
         coalesce(sum(case when sh.is_x and not sh.miss then 1 else 0 end), 0)::int as xs,
         coalesce(sum(case when sh.is_x and not sh.miss then sh.score else 0 end), 0)::int as xscore
-      from sessions s join shots sh on sh.session_id = s.id
+      from sessions s left join shots sh on sh.session_id = s.id
       where s.user_id = ${context.userId} and s.started_at >= ${start} and s.started_at < ${end}
-      group by s.id`;
+      group by s.id
+      having count(sh.id) > 0 or s.arrows_declared is not null`;
     const isoOf = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
     const months = new Map<string, { arrows: number; tenths: number }>();
     const arrowsByMonth: Record<string, number> = {};
     const days = new Set<string>();
+    // trainArrows/trainTenths: solo frecce segnate (per la media); trainVolume: anche le dichiarate
     let trainArrows = 0;
     let trainTenths = 0;
+    let trainVolume = 0;
+    let trainSessions = 0;
     for (const r of sessions) {
       const n = asNum(r.n);
-      if (n <= 0) continue;
+      const volume = Math.max(n, asNum(r.arrows_declared));
+      if (volume <= 0) continue;
       const day = romeDayKey(isoOf(r.started_at));
+      const key = day.slice(0, 7);
+      days.add(day);
+      trainVolume += volume;
+      trainSessions += 1;
+      arrowsByMonth[key] = (arrowsByMonth[key] ?? 0) + volume;
+      if (n <= 0) continue;
       const { points, max } = effPoints(r);
       const tenths = (points / max) * 10;
-      days.add(day);
       trainArrows += n;
       trainTenths += tenths;
-      const key = day.slice(0, 7);
       const m = months.get(key) ?? { arrows: 0, tenths: 0 };
       m.arrows += n;
       m.tenths += tenths;
       months.set(key, m);
-      arrowsByMonth[key] = (arrowsByMonth[key] ?? 0) + n;
     }
 
     // miglior volée dell'anno: la somma più alta rispetto al massimo possibile, con almeno 3 frecce
@@ -213,11 +241,7 @@ export const yearSummary = createServerFn({ method: "POST" })
     // posto nella compagnia per frecce tirate in allenamento nell'anno
     const peers = await companyPeers(sql, context.userId);
     peers.add(context.userId);
-    const counts = await sql<{ user_id: string; n: number }>`
-      select s.user_id, count(sh.id)::int as n
-      from sessions s join shots sh on sh.session_id = s.id
-      where s.started_at >= ${start} and s.started_at < ${end}
-      group by s.user_id`.then((r) => r.filter((x) => peers.has(x.user_id) && asNum(x.n) > 0));
+    const counts = await volumeByUser(sql, start, end).then((r) => r.filter((x) => peers.has(x.user_id) && asNum(x.n) > 0));
     counts.sort((a, b) => asNum(b.n) - asNum(a.n));
     const pos = counts.findIndex((c) => c.user_id === context.userId);
 
@@ -234,8 +258,8 @@ export const yearSummary = createServerFn({ method: "POST" })
       year: y,
       name: [me.given_name, me.family_name].filter(Boolean).join(" ") || me.nickname || "Arciere",
       company: company[0]?.name ?? "",
-      arrows: trainArrows + garaArrows,
-      sessions: sessions.filter((r) => asNum(r.n) > 0).length,
+      arrows: trainVolume + garaArrows,
+      sessions: trainSessions,
       days: days.size,
       gare: { count: loads.length, bestRank: bestGara?.rank ?? null, bestName: bestGara?.name ?? "" },
       avg: trainArrows ? trainTenths / trainArrows : null,

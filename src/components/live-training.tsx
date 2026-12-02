@@ -301,7 +301,20 @@ export function LiveTraining({ sessionId, openHistory = false, start }: { sessio
   }
 
   if (phase === "past") {
-    return <Setup past boot={boot} onBack={() => setPhase("choose")} onStart={(next) => { setDraft(next); setPhase("live"); }} />;
+    return (
+      <Setup
+        past
+        boot={boot}
+        onBack={() => setPhase("choose")}
+        onStart={(next) => { setDraft(next); setPhase("live"); }}
+        onSaveCount={async (next, arrows) => {
+          const saved = await saveSession({ data: { ...payload(next, true), arrowsDeclared: arrows } });
+          refreshActivity();
+          for (const badge of saved.badges) toast.success(badge);
+          void navigate({ to: "/allenamento/$id", params: { id: String(saved.id) } });
+        }}
+      />
+    );
   }
 
   if (phase === "setup" || !draft) return <Setup boot={boot} onBack={() => setPhase("choose")} onStart={(next) => { setDraft(next); setPhase("live"); }} />;
@@ -915,11 +928,14 @@ function Setup({
   boot,
   past = false,
   onStart,
+  onSaveCount,
   onBack,
 }: {
   boot: Awaited<ReturnType<typeof trainingBootstrap>>;
   past?: boolean;
   onStart: (draft: Draft) => void;
+  /** allenamento già fatto: salva solo quante frecce, senza segnarle sul bersaglio */
+  onSaveCount?: (draft: Draft, arrows: number) => Promise<void>;
   onBack: () => void;
 }) {
   const [meta, setMeta] = useState<DraftMeta>({
@@ -956,12 +972,14 @@ function Setup({
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [err, setErr] = useState("");
+  const [saving, setSaving] = useState(false);
+  const total = meta.arrowsPerEnd * meta.endsPlanned * meta.blocksPlanned;
 
   function apply(partial: Partial<DraftMeta>) {
     setMeta((m) => ({ ...m, ...partial }));
   }
 
-  function start() {
+  function build(): Draft | null {
     setErr("");
     const setup = boot.setups.find((s) => s.id === meta.setupId);
     const bow = boot.gear.find((g) => g.id === setup?.bowId);
@@ -975,20 +993,20 @@ function Setup({
       const endAt = stamp(day, to);
       if (!startAt || !endAt) {
         setErr("Metti la data, l'ora di inizio e l'ora di fine.");
-        return;
+        return null;
       }
       if (endAt.getTime() <= startAt.getTime()) {
         setErr("La fine deve essere dopo l'inizio.");
-        return;
+        return null;
       }
       if (endAt.getTime() > Date.now()) {
         setErr("Quell'orario non è ancora passato. Se era ieri sera, metti la data di ieri.");
-        return;
+        return null;
       }
       duration = endAt.getTime() - startAt.getTime();
       if (duration > 86_400_000) {
         setErr("Un allenamento può durare al massimo 24 ore.");
-        return;
+        return null;
       }
       startedAt = startAt.toISOString();
       endedAt = endAt.toISOString();
@@ -999,7 +1017,24 @@ function Setup({
       past ? null : endSec ? Number(endSec) * 1000 : null,
     );
     if (past) draft.clock = { running: false, startedAt: null, accumulatedMs: duration };
-    onStart(draft);
+    return draft;
+  }
+
+  function start() {
+    const draft = build();
+    if (draft) onStart(draft);
+  }
+
+  async function saveCount() {
+    const draft = build();
+    if (!draft || !onSaveCount) return;
+    setSaving(true);
+    try {
+      await onSaveCount(draft, total);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Salvataggio non riuscito.");
+      setSaving(false);
+    }
   }
 
   return (
@@ -1015,7 +1050,7 @@ function Setup({
       <Card className="grid gap-3">
         {past ? (
           <>
-            <p className="text-sm text-muted">Metti quando l'hai fatto. Poi segni le frecce, senza il cronometro.</p>
+            <p className="text-sm text-muted">Metti quando l'hai fatto. Poi puoi segnare le frecce sul bersaglio, senza il cronometro, oppure salvare solo quante ne hai tirate.</p>
             <Field label="Data">
               <TextInput type="date" value={day} onChange={(e) => setDay(e.target.value)} />
             </Field>
@@ -1088,7 +1123,15 @@ function Setup({
         </div>
         )}
         {err ? <ErrorNote text={err} /> : null}
-        <Button onClick={start}>{past ? "Segna le frecce" : "Inizia"}</Button>
+        <Button onClick={start} disabled={saving}>{past ? "Segna le frecce sul bersaglio" : "Inizia"}</Button>
+        {past && onSaveCount ? (
+          <>
+            <Button variant="primary" onClick={() => void saveCount()} disabled={saving}>
+              {saving ? "Salvo..." : `Salva solo ${total} ${total === 1 ? "freccia" : "frecce"}`}
+            </Button>
+            <p className="-mt-1 text-xs text-muted">Senza bersaglio contano come frecce tirate (esperienza, classifiche, riepiloghi), non nella media. Puoi segnarle anche dopo.</p>
+          </>
+        ) : null}
         <Button variant="ghost" onClick={onBack}>Torna al programma istintivo</Button>
       </Card>
     </div>
@@ -1398,7 +1441,7 @@ function History({ onNew }: { onNew: () => void }) {
                 <span className="flex items-center justify-between gap-3">
                   <span className="min-w-0">
                     <span className="block truncate font-semibold">{new Date(row.startedAt).toLocaleString("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}{row.endedAt ? ` – ${new Date(row.endedAt).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}` : ""}</span>
-                    <span className="block truncate text-sm text-muted">{row.distanceM} m · {bowLabel(row.bowType, row.bowCustom)} · {row.arrows} frecce{row.place ? ` · ${row.place}` : ""}</span>
+                    <span className="block truncate text-sm text-muted">{row.distanceM} m · {bowLabel(row.bowType, row.bowCustom)} · {row.volume} frecce{row.arrows ? "" : row.volume ? ", senza punti" : ""}{row.place ? ` · ${row.place}` : ""}</span>
                   </span>
                   <span className="font-display text-3xl tabular-nums">{row.arrows ? fmtAvg(row.avg) : "—"}</span>
                 </span>

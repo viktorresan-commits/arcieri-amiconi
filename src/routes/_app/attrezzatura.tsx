@@ -380,7 +380,7 @@ function Page() {
                 return st && st.arrows ? (
                   <div className="grid grid-cols-3 gap-1.5 text-center">
                     <span className="rounded-lg bg-white/[0.05] px-1 py-1"><b className="block font-display text-base tabular-nums">{st.arrows.toLocaleString("it-IT")}</b><span className="text-[0.6rem] uppercase tracking-wider text-muted">frecce</span></span>
-                    <span className="rounded-lg bg-white/[0.05] px-1 py-1"><b className="block font-display text-base tabular-nums">{st.avg.toFixed(2).replace(".", ",")}</b><span className="text-[0.6rem] uppercase tracking-wider text-muted">media</span></span>
+                    <span className="rounded-lg bg-white/[0.05] px-1 py-1"><b className="block font-display text-base tabular-nums">{st.scored ? st.avg.toFixed(2).replace(".", ",") : "—"}</b><span className="text-[0.6rem] uppercase tracking-wider text-muted">media</span></span>
                     <span className="rounded-lg bg-white/[0.05] px-1 py-1"><b className="block font-display text-base tabular-nums">{st.sessions}</b><span className="text-[0.6rem] uppercase tracking-wider text-muted">uscite</span></span>
                   </div>
                 ) : item.mine && (item.category === "arco" || item.category === "freccia") ? (

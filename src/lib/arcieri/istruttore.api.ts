@@ -66,11 +66,15 @@ export const coachBoard = createServerFn({ method: "POST" })
       where m.user_id is not null`.then((rows) => rows.filter((r) => (r.company_id == null ? home : asNum(r.company_id)) === companyId && r.user_id !== context.userId));
     const ids = new Set(people.map((p) => p.user_id));
 
-    const sessions = await sql<{ id: number; user_id: string; started_at: unknown; face: string; distance_m: number; n: number; avg: number }>`
-      select s.id, s.user_id, s.started_at, s.face, s.distance_m, count(sh.id)::int as n, avg(case when sh.miss then 0 else sh.score end)::float as avg
-      from sessions s join shots sh on sh.session_id = s.id
+    // n: frecce tirate (anche dichiarate senza bersaglio); scored: le segnate, le sole con la media
+    const sessions = await sql<{ id: number; user_id: string; started_at: unknown; face: string; distance_m: number; n: number; scored: number; avg: number }>`
+      select s.id, s.user_id, s.started_at, s.face, s.distance_m,
+        greatest(count(sh.id), coalesce(s.arrows_declared, 0))::int as n, count(sh.id)::int as scored,
+        avg(case when sh.miss then 0 else sh.score end)::float as avg
+      from sessions s left join shots sh on sh.session_id = s.id
       where s.started_at > now() - interval '150 days'
       group by s.id
+      having count(sh.id) > 0 or s.arrows_declared is not null
       order by s.started_at desc`.then((rows) => rows.filter((r) => ids.has(r.user_id)));
     const lastEver = await sql<{ user_id: string; at: unknown }>`select user_id, max(started_at) as at from sessions group by user_id`.then((rows) => new Map(rows.filter((r) => ids.has(r.user_id)).map((r) => [r.user_id, iso(r.at)])));
 
@@ -82,7 +86,7 @@ export const coachBoard = createServerFn({ method: "POST" })
       if (!shares) return { ...base, lastAt: null, daysAway: null, avg: null, delta: null, spark: [], arrows30: 0, sessions30: 0, lastInfo: "Non condivide i suoi allenamenti", alerts: [] };
       const mine = sessions.filter((s) => s.user_id === p.user_id);
       // media di ogni seduta in decimi del bersaglio, così bersagli diversi si confrontano
-      const scored = mine.filter((s) => asNum(s.n) >= 6).map((s) => ({ ...s, tenths: (asNum(s.avg) / (faceById(s.face).max || 10)) * 10 }));
+      const scored = mine.filter((s) => asNum(s.scored) >= 6).map((s) => ({ ...s, tenths: (asNum(s.avg) / (faceById(s.face).max || 10)) * 10 }));
       const last3 = scored.slice(0, 3).map((s) => s.tenths);
       const prev3 = scored.slice(3, 6).map((s) => s.tenths);
       const avg = last3.length ? mean(last3) : null;

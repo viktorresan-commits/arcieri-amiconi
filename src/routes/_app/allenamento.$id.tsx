@@ -28,6 +28,8 @@ function Page() {
   const { data, error, loading } = useLoad(`session-${id}-${nonce}`, () => getSession({ data: { id: numeric } }));
   const [gone, setGone] = useState("");
   const [editing, setEditing] = useState(false);
+  // allenamento senza frecce sul bersaglio: il bersaglio si apre solo se lo chiedi
+  const [marking, setMarking] = useState(false);
   if (loading && !data) return <Loading />;
   if (error) return <ErrorNote text={error} />;
   if (!data) return null;
@@ -35,14 +37,28 @@ function Page() {
   const tally = summarize(data.shots, face.max);
   const plan = programById(data.session.program);
   const prior = data.prior;
+  const volume = Math.max(tally.arrows, data.session.arrowsDeclared ?? 0);
+  const noShots = tally.arrows === 0;
   return (
     <div className="grid gap-3">
       <PageHead title={fmtWhen(data.session.startedAt)} lede={`${plan ? plan.title + " · " : ""}${data.session.distanceM} m · ${bowLabel(data.session.bowType, data.session.bowCustom)} · ${disciplineLabel(data.session.discipline)}${data.session.aimTarget ? ` · ${aimTargetLabel(data.session.aimTarget)} · ${aimAngleLabel(data.session.aimAngle)}` : ""}`} />
       <div className="grid grid-cols-3 gap-2 text-center">
-        <Card className="p-3"><p className="text-xs text-muted">Media</p><p className="font-display text-3xl tabular-nums">{fmtAvg(tally.avg)}</p></Card>
-        <Card className="p-3"><p className="text-xs text-muted">Punti</p><p className="font-display text-3xl tabular-nums">{tally.points}</p></Card>
+        {noShots ? (
+          <>
+            <Card className="p-3"><p className="text-xs text-muted">Frecce</p><p className="font-display text-3xl tabular-nums">{volume}</p></Card>
+            <Card className="p-3"><p className="text-xs text-muted">Punti</p><p className="font-display text-3xl tabular-nums">—</p></Card>
+          </>
+        ) : (
+          <>
+            <Card className="p-3"><p className="text-xs text-muted">Media</p><p className="font-display text-3xl tabular-nums">{fmtAvg(tally.avg)}</p></Card>
+            <Card className="p-3"><p className="text-xs text-muted">Punti</p><p className="font-display text-3xl tabular-nums">{tally.points}</p></Card>
+          </>
+        )}
         <Card className="p-3"><p className="text-xs text-muted">Tempo</p><p className="font-display text-3xl tabular-nums">{fmtClock(data.session.durationMs)}</p></Card>
       </div>
+      {!noShots && volume > tally.arrows ? (
+        <p className="text-sm text-muted">Frecce tirate: {volume}, di cui {tally.arrows} segnate sul bersaglio. Media e punti contano solo quelle segnate.</p>
+      ) : null}
       {editing ? (
         <Editor
           session={data.session}
@@ -54,6 +70,8 @@ function Page() {
             setNonce((n) => n + 1);
           }}
         />
+      ) : noShots && !marking ? (
+        <NoTarget session={data.session} onMark={() => setMarking(true)} onSaved={() => setNonce((n) => n + 1)} />
       ) : (
         <Volleys
           session={data.session}
@@ -105,6 +123,92 @@ function Page() {
 type Session = Awaited<ReturnType<typeof getSession>>["session"];
 type Shot = Omit<Awaited<ReturnType<typeof getSession>>["shots"][number], "tag" | "set"> & { tag?: number | null; set?: number | null };
 
+/** i dati dell'allenamento così come sono, da rimandare al salvataggio cambiando solo quello che serve */
+function baseData(session: Session) {
+  return {
+    clientKey: session.clientKey,
+    startedAt: session.startedAt,
+    endedAt: session.endedAt,
+    place: session.place,
+    distanceM: session.distanceM,
+    discipline: session.discipline,
+    bowType: session.bowType,
+    bowCustom: session.bowCustom,
+    face: session.face,
+    setupId: session.setupId,
+    arrowsPerEnd: session.arrowsPerEnd,
+    endsPlanned: session.endsPlanned,
+    blocksPlanned: session.blocksPlanned,
+    weather: session.weather,
+    feeling: session.feeling,
+    rating: session.rating,
+    notes: session.notes,
+    durationMs: session.durationMs,
+    timerLimitMs: session.timerLimitMs,
+    endLimitMs: session.endLimitMs,
+    gearSnapshot: session.gearSnapshot,
+    stringNote: session.stringNote,
+    program: session.program,
+    body: session.body,
+    dispersion: session.dispersion,
+    errors: session.errors,
+    targetPhoto: session.targetPhoto,
+    aimTarget: session.aimTarget || "padiglione",
+    aimAngle: session.aimAngle || "frontale",
+  };
+}
+
+/**
+ * Allenamento senza frecce sul bersaglio: va bene così. Si possono segnare dopo,
+ * oppure salvare (o cambiare) solo quante frecce sono state tirate.
+ */
+function NoTarget({ session, onMark, onSaved }: { session: Session; onMark: () => void; onSaved: () => void }) {
+  const planned = session.arrowsPerEnd * session.endsPlanned * session.blocksPlanned;
+  const declared = session.arrowsDeclared;
+  const [count, setCount] = useState(String(declared ?? planned));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const n = Math.round(Number(count));
+  const changed = n !== declared;
+
+  async function save() {
+    setErr("");
+    if (!Number.isFinite(n) || n < 1 || n > 60000) {
+      setErr("Metti quante frecce hai tirato, da 1 a 60000.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await saveSession({ data: { ...baseData(session), arrowsDeclared: n, shots: [] } });
+      onSaved();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Salvataggio non riuscito.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card className="grid gap-3">
+      {declared ? (
+        <p className="text-sm">
+          <b>{declared} {declared === 1 ? "freccia tirata" : "frecce tirate"}</b>, senza punti. Contano per esperienza, classifiche e riepiloghi; la media resta quella delle frecce segnate sul bersaglio.
+        </p>
+      ) : (
+        <p className="text-sm">Nessuna freccia sul bersaglio. Va bene anche così: puoi salvare solo quante frecce hai tirato.</p>
+      )}
+      <Field label={declared ? "Frecce tirate" : `Frecce tirate (il piano ne prevede ${planned})`}>
+        <div className="flex gap-2">
+          <TextInput inputMode="numeric" value={count} onChange={(e) => setCount(e.target.value.replace(/[^0-9]/g, ""))} className="flex-1" />
+          <Button disabled={busy || !changed} onClick={() => void save()}>{busy ? "Salvo..." : declared ? "Cambia" : "Salva"}</Button>
+        </div>
+      </Field>
+      {err ? <ErrorNote text={err} /> : null}
+      <Button variant="ghost" onClick={onMark}>Segna le frecce sul bersaglio</Button>
+    </Card>
+  );
+}
+
 function Volleys({
   session,
   initial,
@@ -148,35 +252,9 @@ function Volleys({
     if (plan) planRef.current = plan;
     await saveSession({
       data: {
-        clientKey: session.clientKey,
-        startedAt: session.startedAt,
-        endedAt: session.endedAt,
-        place: session.place,
-        distanceM: session.distanceM,
-        discipline: session.discipline,
-        bowType: session.bowType,
-        bowCustom: session.bowCustom,
-        face: session.face,
-        setupId: session.setupId,
-        arrowsPerEnd: session.arrowsPerEnd,
+        ...baseData(session),
         endsPlanned: planRef.current.endsPlanned,
         blocksPlanned: planRef.current.blocksPlanned,
-        weather: session.weather,
-        feeling: session.feeling,
-        rating: session.rating,
-        notes: session.notes,
-        durationMs: session.durationMs,
-        timerLimitMs: session.timerLimitMs,
-        endLimitMs: session.endLimitMs,
-        gearSnapshot: session.gearSnapshot,
-        stringNote: session.stringNote,
-        program: session.program,
-        body: session.body,
-        dispersion: session.dispersion,
-        errors: session.errors,
-        targetPhoto: session.targetPhoto,
-        aimTarget: session.aimTarget || "padiglione",
-        aimAngle: session.aimAngle || "frontale",
         shots: next,
       },
     });
@@ -486,6 +564,9 @@ function Editor({
   const [body, setBody] = useState(session.body);
   const [dispersion, setDispersion] = useState(session.dispersion);
   const [errors, setErrors] = useState(session.errors);
+  // frecce tirate senza segnarle sul bersaglio: il campo c'è se sono già dichiarate o se non ce n'è nessuna segnata
+  const askDeclared = session.arrowsDeclared != null || shots.length === 0;
+  const [declared, setDeclared] = useState(session.arrowsDeclared == null ? "" : String(session.arrowsDeclared));
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   // attrezzatura dell'allenamento: si può passare a un'altra configurazione (anche a quella nuova)
@@ -525,6 +606,11 @@ function Editor({
       setErr("Un allenamento può durare al massimo 24 ore.");
       return;
     }
+    const declaredN = declared.trim() === "" ? null : Math.round(Number(declared));
+    if (declaredN != null && (!Number.isFinite(declaredN) || declaredN < 1 || declaredN > 60000)) {
+      setErr("Le frecce tirate vanno da 1 a 60000, oppure lascia vuoto.");
+      return;
+    }
     setBusy(true);
     try {
       await saveSession({
@@ -558,6 +644,7 @@ function Editor({
           targetPhoto: session.targetPhoto,
           aimTarget,
           aimAngle,
+          ...(askDeclared ? { arrowsDeclared: declaredN } : {}),
           shots: fitToPlan(shots, countOf(arrowsPerEnd, session.arrowsPerEnd, 24), countOf(endsPlanned, session.endsPlanned, 60), countOf(blocksPlanned, session.blocksPlanned, 40)),
         },
       });
@@ -621,6 +708,12 @@ function Editor({
       <p className="text-sm text-muted">Totale previsto: {countOf(arrowsPerEnd, session.arrowsPerEnd, 24) * countOf(endsPlanned, session.endsPlanned, 60) * countOf(blocksPlanned, session.blocksPlanned, 40)} frecce. Le frecce segnate si rimettono in fila nel piano nuovo; se aumenti i numeri, aggiungile da Correggi frecce.</p>
       {shots.length > countOf(arrowsPerEnd, session.arrowsPerEnd, 24) * countOf(endsPlanned, session.endsPlanned, 60) * countOf(blocksPlanned, session.blocksPlanned, 40) ? (
         <p className="rounded-xl border border-danger/50 bg-danger/10 p-2 text-sm"><StatusMark state="warn" />Hai {shots.length} frecce segnate: salvando, restano solo le prime {countOf(arrowsPerEnd, session.arrowsPerEnd, 24) * countOf(endsPlanned, session.endsPlanned, 60) * countOf(blocksPlanned, session.blocksPlanned, 40)} e le altre vengono tolte.</p>
+      ) : null}
+      {askDeclared ? (
+        <Field label="Frecce tirate senza segnarle">
+          <TextInput inputMode="numeric" value={declared} onChange={(e) => setDeclared(e.target.value.replace(/[^0-9]/g, ""))} placeholder="vuoto: solo le frecce segnate" />
+          <p className="mt-1 text-xs text-muted">Contano come frecce tirate (esperienza, classifiche, riepiloghi), non nella media.</p>
+        </Field>
       ) : null}
       <Field label="Obiettivo">
         <Select value={program} onChange={(e) => setProgram(e.target.value)}>

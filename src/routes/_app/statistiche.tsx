@@ -95,8 +95,9 @@ function Page() {
   const before = Date.now() - 2 * days * 86_400_000;
   const inPeriod = all.filter((s) => new Date(s.startedAt).getTime() >= since);
   const prevPeriod = period === "all" ? [] : all.filter((s) => { const t = new Date(s.startedAt).getTime(); return t >= before && t < since; });
-  const sumArrows = (l: typeof all) => l.reduce((a, s) => a + s.arrows, 0);
-  const wAvg = (l: typeof all) => { const n = sumArrows(l); return n ? l.reduce((a, s) => a + s.avg * s.arrows, 0) / n : 0; };
+  // frecce tirate (anche quelle dichiarate senza bersaglio); la media solo sulle frecce segnate
+  const sumArrows = (l: typeof all) => l.reduce((a, s) => a + s.volume, 0);
+  const wAvg = (l: typeof all) => { const n = l.reduce((a, s) => a + s.arrows, 0); return n ? l.reduce((a, s) => a + s.avg * s.arrows, 0) / n : 0; };
   const arrowsNow = sumArrows(inPeriod);
   const avgNow = wAvg(inPeriod);
   const avgPrev = wAvg(prevPeriod);
@@ -107,7 +108,7 @@ function Page() {
   for (const s of inPeriod) {
     const k = mondayKey(s.startedAt);
     const row = weeks.get(k) ?? { _pts: 0, _n: 0 };
-    row[s.bowType] = (row[s.bowType] ?? 0) + s.arrows;
+    row[s.bowType] = (row[s.bowType] ?? 0) + s.volume;
     row._pts += s.avg * s.arrows;
     row._n += s.arrows;
     weeks.set(k, row);
@@ -118,8 +119,8 @@ function Page() {
     return out;
   });
   const heat: Record<string, number> = {};
-  for (const s of all) heat[s.day] = (heat[s.day] ?? 0) + s.arrows;
-  const line = inPeriod.slice(-20).map((s) => ({ name: s.day.slice(5).split("-").reverse().join("/"), avg: Number(s.avg.toFixed(2)) }));
+  for (const s of all) heat[s.day] = (heat[s.day] ?? 0) + s.volume;
+  const line = inPeriod.filter((s) => s.arrows > 0).slice(-20).map((s) => ({ name: s.day.slice(5).split("-").reverse().join("/"), avg: Number(s.avg.toFixed(2)) }));
   const dist = data?.distribution ?? [];
   const bars = dist.map((d) => ({ name: d.isX ? `${d.score}X` : String(d.score), n: d.n }));
   const distTotal = dist.reduce((a, d) => a + d.n, 0);
@@ -325,7 +326,7 @@ function AnimalStat({ title, label, src, avg, n }: { title: string; label: strin
 function AimCard({ series }: { series: { aimTarget: string; aimAngle: string; arrows: number; avg: number }[] }) {
   const groups = new Map<string, { target: string; angle: string; sessions: number; arrows: number; points: number }>();
   for (const row of series) {
-    if (!row.aimTarget) continue;
+    if (!row.aimTarget || row.arrows <= 0) continue;
     const key = `${row.aimTarget}|${row.aimAngle}`;
     const cur = groups.get(key) ?? { target: row.aimTarget, angle: row.aimAngle, sessions: 0, arrows: 0, points: 0 };
     cur.sessions += 1;

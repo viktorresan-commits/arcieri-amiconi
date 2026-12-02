@@ -54,7 +54,7 @@ export async function publishNews(sql: Sql, userId: string) {
     select s.user_id, s.id
     from sessions s
     where s.started_at >= now() - interval '21 days'
-      and exists (select 1 from shots sh where sh.session_id = s.id)
+      and (exists (select 1 from shots sh where sh.session_id = s.id) or s.arrows_declared is not null)
     order by s.started_at desc
     limit 30`;
   const scored = await sql<{ user_id: string; competition_id: number; name: string }>`
@@ -75,8 +75,21 @@ export async function publishNews(sql: Sql, userId: string) {
     select p.user_id, p.arrows, e.target_kind
     from piazzole p
     join competition_entries e on e.competition_id = p.competition_id and e.user_id = p.user_id`;
+  // frecce dichiarate senza bersaglio, oltre a quelle segnate: contano nelle frecce, non nella precisione
+  const declared = await sql<{ user_id: string; extra: number }>`
+    select user_id, sum(extra)::int as extra from (
+      select s.user_id, greatest(s.arrows_declared - count(sh.id), 0) as extra
+      from sessions s left join shots sh on sh.session_id = s.id
+      where s.arrows_declared is not null
+      group by s.id
+    ) t group by user_id`;
   const bag = new Map<string, { arrows: number; high: number; zeros: number }>();
   for (const row of shots) bag.set(row.user_id, { arrows: asNum(row.arrows), high: asNum(row.high), zeros: asNum(row.zeros) });
+  for (const row of declared) {
+    const cur = bag.get(row.user_id) ?? { arrows: 0, high: 0, zeros: 0 };
+    cur.arrows += asNum(row.extra);
+    bag.set(row.user_id, cur);
+  }
   for (const row of lanes) {
     const parts = String(row.arrows ?? "").split("+").map((part) => part.trim()).filter(Boolean).map((part) => asNum(part)).filter((part) => Number.isInteger(part) && part >= 0);
     if (!parts.length) continue;

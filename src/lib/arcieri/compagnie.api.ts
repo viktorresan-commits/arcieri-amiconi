@@ -147,11 +147,14 @@ export const listCompanies = createServerFn({ method: "GET" })
       join "user" u on u.id = m.user_id
       left join company_members cm on cm.user_id = m.user_id
       where m.user_id is not null`;
-    const train = await sql<{ user_id: string; sessions: number; arrows: number; points: number }>`
-      select s.user_id, count(distinct s.id) as sessions, count(sh.id) as arrows, coalesce(sum(sh.score), 0) as points
-      from sessions s
-      left join shots sh on sh.session_id = s.id
-      group by s.user_id`;
+    // arrows: frecce tirate (anche dichiarate senza bersaglio); scored: le segnate, per la media
+    const train = await sql<{ user_id: string; sessions: number; arrows: number; scored: number; points: number }>`
+      select user_id, count(*) as sessions, sum(arrows) as arrows, sum(scored) as scored, sum(points) as points from (
+        select s.user_id, greatest(count(sh.id), coalesce(s.arrows_declared, 0)) as arrows, count(sh.id) as scored, coalesce(sum(sh.score), 0) as points
+        from sessions s
+        left join shots sh on sh.session_id = s.id
+        group by s.id
+      ) t group by user_id`;
     const comps = await sql<{ user_id: string; gare: number; points: number }>`
       select user_id, count(distinct competition_id) as gare, coalesce(sum(score), 0) as points
       from competition_entries
@@ -182,7 +185,7 @@ export const listCompanies = createServerFn({ method: "GET" })
         const c = compOf.get(p.user_id);
         const v = volOf(p.user_id);
         arrows += asNum(t?.arrows) + v.arrows;
-        avgArrows += asNum(t?.arrows) + v.pointArrows;
+        avgArrows += asNum(t?.scored) + v.pointArrows;
         avgPoints += asNum(t?.points) + v.points;
         trainPoints += asNum(t?.points);
         sessions += asNum(t?.sessions);

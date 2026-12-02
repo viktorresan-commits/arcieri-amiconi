@@ -60,11 +60,16 @@ export const avatarChallenge = createServerFn({ method: "GET" })
           row_number() over (partition by s.user_id order by s.started_at desc, sh.id desc) as rn
         from shots sh join sessions s on s.id = sh.session_id
       ) t where rn <= 60`.then((r) => r.filter((x) => peers.has(x.user_id)));
+    // frecce di ogni giorno: per ogni allenamento le segnate o, se di più, le dichiarate senza bersaglio
     const days = await sql<{ user_id: string; day: string; arrows: number; points: number; started_at: unknown }>`
-      select s.user_id, to_char(s.started_at, 'YYYY-MM-DD') as day, count(sh.id)::int as arrows, coalesce(sum(sh.score), 0)::int as points, max(s.started_at) as started_at
-      from sessions s join shots sh on sh.session_id = s.id
-      where s.started_at > now() - interval '60 days'
-      group by s.user_id, to_char(s.started_at, 'YYYY-MM-DD')`.then((r) => r.filter((x) => peers.has(x.user_id)));
+      select user_id, day, sum(arrows)::int as arrows, sum(points)::int as points, max(started_at) as started_at from (
+        select s.user_id, to_char(s.started_at, 'YYYY-MM-DD') as day, s.started_at,
+          greatest(count(sh.id), coalesce(s.arrows_declared, 0)) as arrows, coalesce(sum(sh.score), 0) as points
+        from sessions s left join shots sh on sh.session_id = s.id
+        where s.started_at > now() - interval '60 days'
+        group by s.id
+      ) t where arrows > 0
+      group by user_id, day`.then((r) => r.filter((x) => peers.has(x.user_id)));
     const gare = await sql<{ user_id: string; n: number }>`
       select e.user_id, count(distinct e.competition_id)::int as n
       from competition_entries e join competitions c on c.id = e.competition_id

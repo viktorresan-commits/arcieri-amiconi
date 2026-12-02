@@ -467,7 +467,25 @@ export const challengeBoard = createServerFn({ method: "POST" })
         sh.block_index, sh.end_index, sh.arrow_index, sh.score, sh.is_x, sh.miss
       from sessions s join shots sh on sh.session_id = s.id
       where s.started_at >= ${prevFrom.toISOString()}::timestamptz and s.started_at < ${to.toISOString()}::timestamptz`;
-    const grouped = new Map<number, { userId: string; startedAt: string; distanceM: number; bowType: string; face: string; discipline: string; shots: TallyShot[] }>();
+    const grouped = new Map<number, { userId: string; startedAt: string; distanceM: number; bowType: string; face: string; discipline: string; shots: TallyShot[]; declared?: number | null }>();
+    // allenamenti con le frecce dichiarate senza bersaglio: contano come uscita, mai nei punti
+    const declared = await sql<{ id: number; user_id: string; started_at: unknown; distance_m: unknown; bow_type: string; face: string; discipline: string; arrows_declared: number }>`
+      select s.id, s.user_id, s.started_at, s.distance_m, s.bow_type, s.face, s.discipline, s.arrows_declared
+      from sessions s
+      where s.arrows_declared is not null and s.started_at >= ${prevFrom.toISOString()}::timestamptz and s.started_at < ${to.toISOString()}::timestamptz`;
+    for (const row of declared) {
+      if (!allowed.has(row.user_id)) continue;
+      grouped.set(asNum(row.id), {
+        userId: row.user_id,
+        startedAt: asIso(row.started_at),
+        distanceM: asNum(row.distance_m),
+        bowType: row.bow_type,
+        face: row.face,
+        discipline: row.discipline,
+        shots: [],
+        declared: asNum(row.arrows_declared),
+      });
+    }
     for (const shot of shots) {
       if (!allowed.has(shot.user_id)) continue;
       let bucket = grouped.get(asNum(shot.session_id));
@@ -1145,18 +1163,20 @@ async function archerStats(sql: Awaited<ReturnType<typeof db>>, userId: string, 
   const inSeason = done.filter((g) => g.day >= season.from && g.day <= season.to);
   const inSeasonPodiums = inSeason.filter((g) => g.rank != null && g.rank <= 3).length;
   const scores = done.map((g) => g.score).filter((v): v is number => v != null);
-  const sessions = await sql<{ arrows: number; points: number }>`
-    select count(sh.id)::int as arrows, coalesce(sum(sh.score), 0)::int as points
+  // arrows: frecce segnate (per la media); volume: anche quelle dichiarate senza bersaglio
+  const sessions = await sql<{ arrows: number; volume: number; points: number }>`
+    select count(sh.id)::int as arrows, greatest(count(sh.id), coalesce(s.arrows_declared, 0))::int as volume, coalesce(sum(sh.score), 0)::int as points
     from sessions s left join shots sh on sh.session_id = s.id
     where s.user_id = ${userId}
     group by s.id`;
-  const real = sessions.filter((x) => asNum(x.arrows) > 0);
-  const trainArrows = real.reduce((sum, x) => sum + asNum(x.arrows), 0);
+  const real = sessions.filter((x) => asNum(x.volume) > 0);
+  const trainArrows = real.reduce((sum, x) => sum + asNum(x.volume), 0);
+  const scoredArrows = real.reduce((sum, x) => sum + asNum(x.arrows), 0);
   const trainPoints = real.reduce((sum, x) => sum + asNum(x.points), 0);
   // le gare contano sempre: piazzole e frecce dal cartellino, dalle piazzole inserite o stimate (20 piazzole × 3 frecce)
   const vol = sumLoads(loads);
   const arrows = trainArrows + vol.arrows;
-  const avgArrows = trainArrows + vol.pointArrows;
+  const avgArrows = scoredArrows + vol.pointArrows;
   const game = await sql<{ rounds: number; best: number; max_points: number }>`
     select coalesce(sum(rounds), 0)::int as rounds, coalesce(max(best), 0)::int as best, coalesce(max(max_points), 0)::int as max_points from game_records where user_id = ${userId}`.catch(() => []);
   // il posto vero nel campionato FITAST: in categoria, assoluto, nella divisione e in compagnia
@@ -1392,6 +1412,12 @@ export const listGoals = createServerFn({ method: "GET" })
     const shots = await sql<{ user_id: string; started_at: unknown; bow_type: string; distance_m: unknown; score: number; session_id: number }>`
       select s.user_id, s.started_at, s.bow_type, s.distance_m, sh.score, s.id as session_id
       from sessions s join shots sh on sh.session_id = s.id`;
+    // frecce dichiarate senza bersaglio (oltre a quelle segnate): contano per frecce, uscite e giorni, non per la media
+    const declared = await sql<{ user_id: string; started_at: unknown; bow_type: string; distance_m: unknown; session_id: number; extra: number }>`
+      select s.user_id, s.started_at, s.bow_type, s.distance_m, s.id as session_id, greatest(s.arrows_declared - count(sh.id), 0)::int as extra
+      from sessions s left join shots sh on sh.session_id = s.id
+      where s.arrows_declared is not null
+      group by s.id`;
     const badges = await sql<{ code: string; unlocked_at: unknown; title: string }>`
       select u.code, u.unlocked_at, a.title from user_achievements u
       join achievements a on a.code = u.code
@@ -1404,17 +1430,20 @@ export const listGoals = createServerFn({ method: "GET" })
       order by u.unlocked_at desc limit 20`;
     return {
       goals: goals.map((g) => {
-        const relevant = shots.filter((s) => {
+        const fits = (s: { user_id: string; bow_type: string; distance_m: unknown }) => {
           if (g.user_id && s.user_id !== g.user_id) return false;
           if (g.bow_type && s.bow_type !== g.bow_type) return false;
           if (g.distance_m != null && Math.abs(asNum(s.distance_m) - asNum(g.distance_m)) > 0.05) return false;
           return true;
-        });
-        const arrows = relevant.length;
-        const sessions = new Set(relevant.map((s) => s.session_id)).size;
+        };
+        const relevant = shots.filter(fits);
+        const extra = declared.filter(fits);
+        const scored = relevant.length;
+        const arrows = scored + extra.reduce((a, s) => a + asNum(s.extra), 0);
+        const sessions = new Set([...relevant, ...extra].map((s) => asNum(s.session_id))).size;
         const points = relevant.reduce((a, s) => a + asNum(s.score), 0);
-        const days = new Set(relevant.map((s) => asIso(s.started_at).slice(0, 10))).size;
-        const progress = g.metric === "arrows" ? arrows : g.metric === "sessions" ? sessions : g.metric === "days" ? days : arrows ? points / arrows : 0;
+        const days = new Set([...relevant, ...extra].map((s) => asIso(s.started_at).slice(0, 10))).size;
+        const progress = g.metric === "arrows" ? arrows : g.metric === "sessions" ? sessions : g.metric === "days" ? days : scored ? points / scored : 0;
         return {
           id: asNum(g.id), title: g.title, metric: g.metric, target: asNum(g.target), collective: !g.user_id,
           bowType: g.bow_type, distanceM: asNumOrNull(g.distance_m), progress, mine: g.created_by === context.userId,
@@ -1546,14 +1575,17 @@ export const squadBoard = createServerFn({ method: "GET" })
     const act = await allActivityXp(sql, loadsOf).catch(() => new Map<string, number>());
     const xpOf = new Map<string, number>(people.map((row) => [row.user_id, asNum(row.xp) + (act.get(row.user_id) ?? 0)]));
 
-    const train = await sql<{ user_id: string; sessions: number; arrows: number; points: number }>`
-      select s.user_id,
-        count(distinct s.id) as sessions,
-        count(sh.id) as arrows,
-        coalesce(sum(sh.score), 0) as points
-      from sessions s
-      left join shots sh on sh.session_id = s.id
-      group by s.user_id`;
+    // arrows: frecce tirate (anche dichiarate senza bersaglio); scored: le segnate, per la media
+    const train = await sql<{ user_id: string; sessions: number; arrows: number; scored: number; points: number }>`
+      select user_id, count(*) as sessions, sum(arrows) as arrows, sum(scored) as scored, sum(points) as points from (
+        select s.user_id,
+          greatest(count(sh.id), coalesce(s.arrows_declared, 0)) as arrows,
+          count(sh.id) as scored,
+          coalesce(sum(sh.score), 0) as points
+        from sessions s
+        left join shots sh on sh.session_id = s.id
+        group by s.id
+      ) t group by user_id`;
 
     const entries = await sql<{
       user_id: string; competition_id: number; score: number | null; championship_points: number | null;
@@ -1683,6 +1715,7 @@ export const squadBoard = createServerFn({ method: "GET" })
       people: people.map((row) => {
         const shot = trainOf.get(row.user_id);
         const arrows = asNum(shot?.arrows);
+        const scoredArrows = asNum(shot?.scored);
         const points = asNum(shot?.points);
         // gare, frecce di gara, media gara e punti campionato della stagione: gli stessi numeri del profilo
         const done = (loadsOf.get(row.user_id) ?? []).filter((l) => l.day <= today);
@@ -1722,7 +1755,7 @@ export const squadBoard = createServerFn({ method: "GET" })
           arrows: arrows + garaArrows,
           trainArrows: arrows,
           garaArrows,
-          avg: arrows > 0 ? points / arrows : null,
+          avg: scoredArrows > 0 ? points / scoredArrows : null,
           gare: Math.max(done.length, gareOf.get(row.user_id)?.size ?? 0),
           podi,
           trend,
@@ -2097,25 +2130,37 @@ export const gearStats = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     const sql = await db();
-    const rows = await sql<{ id: number; sessions: number; arrows: number; points: number; last: unknown }>`
+    // arrows: frecce tirate con l'attrezzo (anche dichiarate senza bersaglio); scored: le segnate, per la media
+    const rows = await sql<{ id: number; sessions: number; arrows: number; scored: number; points: number; last: unknown }>`
       select eq.id,
-        count(distinct s.id)::int as sessions,
-        count(sh.id)::int as arrows,
-        coalesce(sum(sh.score), 0)::int as points,
-        max(s.started_at) as last
+        count(distinct t.id)::int as sessions,
+        coalesce(sum(t.arrows), 0)::int as arrows,
+        coalesce(sum(t.scored), 0)::int as scored,
+        coalesce(sum(t.points), 0)::int as points,
+        max(t.started_at) as last
       from equipment eq
       join setups su on su.user_id = ${context.userId} and (su.bow_id = eq.id or su.arrow_id = eq.id)
-      join sessions s on s.setup_id = su.id and s.user_id = ${context.userId}
-      left join shots sh on sh.session_id = s.id
+      join (
+        select s.id, s.setup_id, s.started_at,
+          greatest(count(sh.id), coalesce(s.arrows_declared, 0)) as arrows,
+          count(sh.id) as scored,
+          coalesce(sum(sh.score), 0) as points
+        from sessions s
+        left join shots sh on sh.session_id = s.id
+        where s.user_id = ${context.userId}
+        group by s.id
+      ) t on t.setup_id = su.id
       where eq.user_id = ${context.userId}
       group by eq.id`;
     return rows.map((r) => {
       const arrows = Number(r.arrows) || 0;
+      const scored = Number(r.scored) || 0;
       return {
         id: Number(r.id),
         sessions: Number(r.sessions) || 0,
         arrows,
-        avg: arrows ? (Number(r.points) || 0) / arrows : 0,
+        scored,
+        avg: scored ? (Number(r.points) || 0) / scored : 0,
         last: r.last ? new Date(String(r.last)).toISOString().slice(0, 10) : "",
       };
     });

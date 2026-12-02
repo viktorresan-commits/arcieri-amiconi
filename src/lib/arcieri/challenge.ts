@@ -50,6 +50,8 @@ export type ChallengeSession = {
   face: string;
   discipline: string;
   shots: TallyShot[];
+  /** frecce dichiarate senza bersaglio: contano come uscita, mai nei punti */
+  declared?: number | null;
 };
 
 export function rulesFair(rule: Rule): string | null {
@@ -132,14 +134,14 @@ export function challengeScores(
 
   for (const [userId, list] of byUser) {
     if (rule.metric === "sessions") {
-      const n = list.filter((s) => s.shots.length > 0).length;
+      const n = list.filter((s) => s.shots.length > 0 || (s.declared ?? 0) > 0).length;
       if (n > 0) rows.push({ userId, value: n });
       continue;
     }
     const samples: number[] = [];
     for (const s of list) {
       const shots = sliceShots(s, rule.arrows);
-      if (!shots) continue;
+      if (!shots?.length) continue;
       if (rule.metric === "total") samples.push(shots.reduce((a, x) => a + x.score, 0));
       if (rule.metric === "avg") samples.push(shots.reduce((a, x) => a + x.score, 0) / shots.length);
       if (rule.metric === "tens") samples.push(shots.filter((x) => x.isX || x.score === 10).length);

@@ -57,7 +57,7 @@ export const manageProfile = createServerFn({ method: "GET" })
     const items: ManageItem[] = [];
     if (uid) {
       for (const r of await safe(sql<{ id: number; started_at: unknown; place: string; distance_m: number; n: number; total: number }>`
-        select s.id, s.started_at, s.place, s.distance_m, count(x.id)::int as n, coalesce(sum(x.score), 0)::int as total
+        select s.id, s.started_at, s.place, s.distance_m, greatest(count(x.id), coalesce(s.arrows_declared, 0))::int as n, coalesce(sum(x.score), 0)::int as total
         from sessions s left join shots x on x.session_id = s.id
         where s.user_id = ${uid} group by s.id order by s.started_at desc limit 400`))
         items.push({ kind: "allenamento", id: String(r.id), title: `${asNum(r.distance_m)} m${r.place ? ` · ${r.place}` : ""}`, sub: `${r.n} frecce · ${r.total} punti`, at: asIso(r.started_at) });

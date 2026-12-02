@@ -4,7 +4,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { asBool, asIso, asNum, asNumOrNull, canScore, cleanPhoto, clip, db, ensureMember, type MemberRow } from "./access";
 import { syncBadges } from "./badges";
 import { faceById, scoreAllowed, summarize, asAimAngle, asAimTarget, type TallyShot } from "./scoring";
-import { buildRanks, sortRanks, type RankMetric, type RankShot } from "./rank";
+import { buildRanks, sortRanks, type DeclaredSession, type RankMetric, type RankShot } from "./rank";
 import { periodBounds, romeDayKey, type PeriodKind } from "./time";
 import { weekStreak } from "./week-streak";
 import { publishNews } from "./news";
@@ -68,6 +68,10 @@ export const saveSession = createServerFn({ method: "POST" })
     const body = clip(raw.body, 20);
     if (!["", "A", "B", "C", "D", "E"].includes(program)) throw new Error("Obiettivo non valido.");
     if (!["", "fresco", "normale", "affaticato"].includes(body)) throw new Error("Stato fisico non valido.");
+    // frecce dichiarate (allenamento già fatto senza bersaglio): se il campo manca resta il valore salvato
+    const declaredGiven = Object.prototype.hasOwnProperty.call(raw, "arrowsDeclared");
+    const declared = raw.arrowsDeclared == null || raw.arrowsDeclared === "" ? null : Math.round(asNum(raw.arrowsDeclared, Number.NaN));
+    if (declared != null && (!Number.isFinite(declared) || declared < 1 || declared > 60000)) throw new Error("Numero di frecce non valido.");
     return {
       clientKey,
       startedAt: started.toISOString(),
@@ -99,6 +103,8 @@ export const saveSession = createServerFn({ method: "POST" })
       targetPhoto: raw.targetPhoto == null || raw.targetPhoto === "" ? "" : (cleanPhoto(raw.targetPhoto) ?? ""),
       aimTarget: asAimTarget(raw.aimTarget),
       aimAngle: asAimAngle(raw.aimAngle),
+      arrowsDeclared: declared,
+      declaredGiven,
       shots,
     };
   })
@@ -146,6 +152,8 @@ export const saveSession = createServerFn({ method: "POST" })
       data.targetPhoto,
       data.aimTarget,
       data.aimAngle,
+      data.arrowsDeclared,
+      data.declaredGiven,
     ];
     // serie di frecce: solo schede "freccia" di chi salva
     const wanted = [...new Set(data.shots.map((s) => s.set).filter((v): v is number => v != null))];
@@ -157,7 +165,7 @@ export const saveSession = createServerFn({ method: "POST" })
     const shotParams: unknown[] = [];
     const tuples: string[] = [];
     data.shots.forEach((s, i) => {
-      const b = 32 + i * 10;
+      const b = 34 + i * 10;
       tuples.push(`($${b}::int,$${b + 1}::int,$${b + 2}::int,$${b + 3}::int,$${b + 4}::boolean,$${b + 5}::boolean,$${b + 6}::float8,$${b + 7}::float8,$${b + 8}::int,$${b + 9}::int)`);
       shotParams.push(s.block, s.end, s.arrow, s.score, s.isX, s.miss, s.nx, s.ny, s.tag, s.set != null && mySets.has(s.set) ? s.set : null);
     });
@@ -168,11 +176,11 @@ export const saveSession = createServerFn({ method: "POST" })
           bow_type, bow_custom, face, max_arrow, setup_id, arrows_per_end, ends_planned,
           blocks_planned, weather, feeling, rating, notes, duration_ms, timer_limit_ms,
           end_limit_ms, gear_snapshot, string_note, program, body, dispersion, tech_errors,
-          target_photo, aim_target, aim_angle, updated_at
+          target_photo, aim_target, aim_angle, arrows_declared, updated_at
         ) values (
           $1,$2,$3::timestamptz,$4::timestamptz,$5,$6::float8,$7,$8,$9,$10,$11::int,$12::int,
           $13::int,$14::int,$15::int,$16,$17,$18::int,$19,$20::int,$21::int,$22::int,$23,$24,
-          $25,$26,$27,$28,$29,$30,$31, now()
+          $25,$26,$27,$28,$29,$30,$31,$32::int, now()
         )
         on conflict (client_key) do update set
           started_at = excluded.started_at,
@@ -205,6 +213,7 @@ export const saveSession = createServerFn({ method: "POST" })
           target_photo = excluded.target_photo,
           aim_target = excluded.aim_target,
           aim_angle = excluded.aim_angle,
+          arrows_declared = case when $33::boolean then excluded.arrows_declared else sessions.arrows_declared end,
           updated_at = now()
         where sessions.user_id = $2
         returning id
@@ -285,6 +294,7 @@ type SessionRow = {
   target_photo: string;
   aim_target: string;
   aim_angle: string;
+  arrows_declared: number | null;
   arrows: number;
   points: number;
 };
@@ -325,7 +335,12 @@ function card(row: SessionRow, withNotes: boolean) {
     targetPhoto: withNotes ? (row.target_photo ?? "") : "",
     aimTarget: row.aim_target ?? "",
     aimAngle: row.aim_angle ?? "",
+    /** frecce segnate sul bersaglio: sono le sole che contano per punti e media */
     arrows,
+    /** frecce dichiarate senza bersaglio (allenamento già fatto), null se non dichiarate */
+    arrowsDeclared: asNumOrNull(row.arrows_declared),
+    /** frecce tirate: le segnate o, se di più, le dichiarate */
+    volume: Math.max(arrows, asNum(row.arrows_declared)),
     points,
     avg: arrows ? points / arrows : 0,
   };
@@ -486,6 +501,24 @@ async function flatShots(from: string | null, to: string | null, bow: string, di
   );
 }
 
+/** allenamenti con le frecce dichiarate senza bersaglio, con gli stessi filtri delle classifiche */
+async function flatDeclared(from: string | null, to: string | null, bow: string, distance: number | null, face: string, discipline: string): Promise<DeclaredSession[]> {
+  const sql = await db();
+  const rows = await sql.query<{ user_id: string; id: number; started_at: unknown; arrows_declared: number }>(
+    `select s.user_id, s.id, s.started_at, s.arrows_declared
+     from sessions s
+     where s.arrows_declared is not null
+       and ($1::timestamptz is null or s.started_at >= $1::timestamptz)
+       and ($2::timestamptz is null or s.started_at < $2::timestamptz)
+       and ($3::text = '' or s.bow_type = $3)
+       and ($4::float8 is null or abs(s.distance_m - $4::float8) < 0.05)
+       and ($5::text = '' or s.face = $5)
+       and ($6::text = '' or s.discipline = $6)`,
+    [from, to, bow, distance, face, discipline],
+  );
+  return rows.map((r) => ({ userId: r.user_id, sessionId: asNum(r.id), startedAt: asIso(r.started_at), arrows: asNum(r.arrows_declared) }));
+}
+
 function toRankShots(rows: FlatShot[]): RankShot[] {
   return rows.map((r) => ({
     userId: r.user_id,
@@ -554,7 +587,8 @@ export const rankings = createServerFn({ method: "POST" })
     const previous = bounds.prevFrom
       ? toRankShots(await flatShots(bounds.prevFrom, bounds.prevTo, data.bow, data.distance, data.face, data.discipline))
       : [];
-    const ranked = sortRanks(buildRanks(current, previous, bounds.days), data.metric);
+    const declared = await flatDeclared(bounds.from, bounds.to, data.bow, data.distance, data.face, data.discipline);
+    const ranked = sortRanks(buildRanks(current, previous, bounds.days, declared), data.metric);
     const members = await sql<MemberRow>`select * from members where user_id is not null`;
     const cats = await sql<{ user_id: string; category: string; starts_on: string }>`
       select e.user_id, e.category, c.starts_on::text as starts_on
@@ -614,6 +648,7 @@ export const rankings = createServerFn({ method: "POST" })
         division: divisionByUser.get(member.user_id) ?? "",
         userId: member.user_id,
         arrows: 0,
+        scored: 0,
         points: 0,
         sessions: 0,
         lanes: 0,
@@ -691,7 +726,7 @@ export const dashboard = createServerFn({ method: "GET" })
     const sum = (list: typeof cards) => {
       const arrows = list.reduce((a, s) => a + s.arrows, 0);
       const points = list.reduce((a, s) => a + s.points, 0);
-      return { sessions: list.filter((s) => s.arrows > 0).length, arrows, points, avg: arrows ? points / arrows : 0 };
+      return { sessions: list.filter((s) => s.volume > 0).length, arrows, points, avg: arrows ? points / arrows : 0 };
     };
     const today = new Date().toISOString().slice(0, 10);
     const comps = await sql<{
@@ -775,6 +810,8 @@ export const dashboard = createServerFn({ method: "GET" })
 
     const bag = { arrows: 0, points: 0 };
     const monthBag = { arrows: 0, points: 0 };
+    let declaredAll = 0;
+    let declaredMonth = 0;
     let highN = 0;
     let zeroN = 0;
     const bySession = new Map<number, { arrows: number; points: number; day: string }>();
@@ -855,7 +892,14 @@ export const dashboard = createServerFn({ method: "GET" })
         monthBag.points += extraPoints;
       }
     }
-    let monthEvents = monthCards.filter((session) => session.arrows > 0).length;
+    // frecce dichiarate senza bersaglio: contano come frecce tirate, non nella media
+    for (const c of cards) {
+      const extra = c.volume - c.arrows;
+      if (extra <= 0) continue;
+      declaredAll += extra;
+      if (c.startedAt >= (month.from ?? "") && c.startedAt < (month.to ?? "9999")) declaredMonth += extra;
+    }
+    let monthEvents = monthCards.filter((session) => session.volume > 0).length;
     const seenMonth = new Set<number>();
     for (const row of entryRows) {
       const day = String(row.starts_on).slice(0, 10);
@@ -951,7 +995,7 @@ export const dashboard = createServerFn({ method: "GET" })
     }));
     let lastMs = 0;
     for (const session of cards) {
-      if (session.arrows <= 0) continue;
+      if (session.volume <= 0) continue;
       const time = new Date(session.startedAt).getTime();
       if (time > lastMs) lastMs = time;
     }
@@ -971,15 +1015,15 @@ export const dashboard = createServerFn({ method: "GET" })
     const monthTrain = sum(monthCards);
     // coinvolgimento: settimane di fila con almeno due giorni di tiro (allenamenti e gare, ora di Roma)
     // e frecce della settimana (da lunedì)
-    const shotDays = [...cards.filter((c) => c.arrows > 0).map((c) => romeDayKey(c.startedAt)), ...garaDays];
+    const shotDays = [...cards.filter((c) => c.volume > 0).map((c) => romeDayKey(c.startedAt)), ...garaDays];
     const streak = weekStreak(shotDays, romeDayKey(new Date().toISOString()));
     const monday = new Date();
     monday.setHours(0, 0, 0, 0);
     monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-    const weekArrows = cards.filter((c) => new Date(c.startedAt) >= monday).reduce((a, c) => a + c.arrows, 0);
+    const weekArrows = cards.filter((c) => new Date(c.startedAt) >= monday).reduce((a, c) => a + c.volume, 0);
     return {
-      month: { sessions: monthEvents, arrows: monthBag.arrows, points: monthBag.points, avg: monthBag.arrows ? monthBag.points / monthBag.arrows : monthTrain.avg },
-      all: { ...allTrain, arrows: bag.arrows, points: bag.points, avg: bag.arrows ? bag.points / bag.arrows : 0, bestAvg: best, precisePct: compared ? (highN / compared) * 100 : null },
+      month: { sessions: monthEvents, arrows: monthBag.arrows + declaredMonth, points: monthBag.points, avg: monthBag.arrows ? monthBag.points / monthBag.arrows : monthTrain.avg },
+      all: { ...allTrain, arrows: bag.arrows + declaredAll, points: bag.points, avg: bag.arrows ? bag.points / bag.arrows : 0, bestAvg: best, precisePct: compared ? (highN / compared) * 100 : null },
       bestDistance: bestDistance || null,
       since,
       trend,
@@ -992,7 +1036,9 @@ export const dashboard = createServerFn({ method: "GET" })
         startedAt: s.startedAt,
         distanceM: s.distanceM,
         place: s.place,
-        arrows: s.arrows,
+        arrows: s.volume,
+        /** frecce segnate sul bersaglio (0 = solo dichiarate, senza media) */
+        scored: s.arrows,
         avg: s.avg,
         program: s.program,
       })),
@@ -1088,18 +1134,21 @@ export const statsSeries = createServerFn({ method: "POST" })
       discipline: string;
       aim_target: string;
       aim_angle: string;
+      arrows_declared: number | null;
       arrows: number;
       points: number;
     }>(
-      `select s.id, s.started_at, s.distance_m, s.bow_type, s.face, s.discipline, s.aim_target, s.aim_angle,
+      `select s.id, s.started_at, s.distance_m, s.bow_type, s.face, s.discipline, s.aim_target, s.aim_angle, s.arrows_declared,
               count(sh.id)::int as arrows, coalesce(sum(sh.score),0)::int as points
-       from sessions s join shots sh on sh.session_id = s.id
+       from sessions s left join shots sh on sh.session_id = s.id
        where s.user_id = $1
          and ($2::text = '' or s.bow_type = $2)
          and ($3::float8 is null or abs(s.distance_m - $3::float8) < 0.05)
          and ($4::text = '' or s.face = $4)
          and ($5::text = '' or s.discipline = $5)
-       group by s.id order by s.started_at`,
+       group by s.id
+       having count(sh.id) > 0 or s.arrows_declared is not null
+       order by s.started_at`,
       [context.userId, data.bow, data.distance, data.face, data.discipline],
     );
     const dist = await sql.query<{ score: number; is_x: boolean; n: number }>(
@@ -1138,7 +1187,10 @@ export const statsSeries = createServerFn({ method: "POST" })
         discipline: r.discipline,
         aimTarget: r.aim_target ?? "",
         aimAngle: r.aim_angle ?? "",
+        /** frecce segnate: le sole che pesano sulla media (0 = solo dichiarate) */
         arrows,
+        /** frecce tirate, comprese quelle dichiarate senza bersaglio */
+        volume: Math.max(arrows, asNum(r.arrows_declared)),
         avg: arrows ? points / arrows : 0,
       };
     });
@@ -1261,7 +1313,8 @@ export const compareArchers = createServerFn({ method: "POST" })
     await ensureMember(sql, context.userId);
     const bounds = periodBounds(data.period);
     const rows = toRankShots(await flatShots(bounds.from, bounds.to, data.bow, data.distance, data.face, data.discipline));
-    const table = buildRanks(rows, [], bounds.days);
+    const declared = await flatDeclared(bounds.from, bounds.to, data.bow, data.distance, data.face, data.discipline);
+    const table = buildRanks(rows, [], bounds.days, declared);
     const pick = (id: string) => table.find((r) => r.userId === id) ?? null;
     return { a: pick(data.a), b: pick(data.b), fair: true };
   });
