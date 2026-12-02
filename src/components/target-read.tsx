@@ -19,6 +19,7 @@ import {
   type Pix,
 } from "@/lib/arcieri/target-vision";
 import { MediaPick } from "@/components/media-pick";
+import { BADGE_DX, BADGE_DY, BADGE_R, tapTarget } from "@/lib/arcieri/hit-badge";
 
 type Hit = { nx: number; ny: number; score: number; isX: boolean; miss: boolean; tag?: number | null; t?: number; kind?: string; tail?: { x: number; y: number } | null };
 type Apply = (hits: { nx: number; ny: number; score: number; isX: boolean; miss: boolean; tag?: number | null }[]) => void;
@@ -82,7 +83,7 @@ export function TargetRead({
   const videoRef = useRef<HTMLVideoElement>(null);
   const photoCanvas = useRef<HTMLCanvasElement>(null);
   const rectCanvas = useRef<HTMLCanvasElement>(null);
-  const drag = useRef<{ index: number; moved: boolean; x: number; y: number } | null>(null);
+  const drag = useRef<{ index: number; moved: boolean; x: number; y: number; del?: boolean } | null>(null);
   const [showFace, setShowFace] = useState(true);
   /** calibrazione a tocchi: 4 punti sul bordo, oppure centro + bordo */
   const [tapKind, setTapKind] = useState<4 | 2>(4);
@@ -96,6 +97,8 @@ export function TargetRead({
   // dito fermo su una freccia: cambio il suo numero
   const press = useRef<number | null>(null);
   const [renumber, setRenumber] = useState<number | null>(null);
+  // l'ultima freccia tolta con la ×, per rimetterla se il dito ha sbagliato
+  const [removed, setRemoved] = useState<{ hit: Hit; index: number } | null>(null);
   const loupeCanvas = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -141,6 +144,7 @@ export function TargetRead({
     setRect(res.rect);
     setFacePx(res.facePx);
     setDims({ w: img.naturalWidth, h: img.naturalHeight });
+    setRemoved(null);
     setHits(res.hits.map((h) => ({ nx: h.nx, ny: h.ny, score: h.score, isX: h.isX, miss: h.miss, kind: h.kind, tail: h.tailPx != null && res.calib && res.pix ? toFace(res.calib, (h.tailPx ?? 0) * res.pix.w, (h.tailPy ?? 0) * res.pix.h) : null })));
     setApplied(false);
     if (!res.found) setNote(res.note);
@@ -148,7 +152,7 @@ export function TargetRead({
       const where = forced ? "Padiglione sistemato a mano." : res.paper ? "Faccia di carta trovata." : "Faccia trovata dai colori.";
       const how = res.shafts ? ` ${res.shafts} aste seguite fino alla punta (i fori vecchi non contano).` : "";
       setNote(res.hits.length
-        ? `${where}${how} ${res.hits.length} frecce stimate: controlla. Se il padiglione non combacia, «Regola il padiglione». Trascina un punto per spostarlo, toccalo per toglierlo, tocca un punto vuoto per aggiungere.`
+        ? `${where}${how} ${res.hits.length} frecce stimate: controlla. Se il padiglione non combacia, «Regola il padiglione». Tocca la × per togliere una freccia, trascina un punto per spostarlo, tocca un punto vuoto per aggiungere.`
         : `${where} Frecce non abbastanza nette: tocca dove sono entrate (meglio sul bersaglio raddrizzato).`);
     }
   }
@@ -327,7 +331,7 @@ export function TargetRead({
           ctx.lineWidth = 2;
           ctx.stroke();
         }
-        mark(ctx, p.x * sx, p.y * sy, index, hit, 13);
+        mark(ctx, p.x * sx, p.y * sy, index, hit, 13, W / (canvas.clientWidth || 360), !taps);
       });
     }
     if (taps) {
@@ -406,7 +410,7 @@ export function TargetRead({
     }
     hits.forEach((hit, index) => {
       const p = faceToRect(hit.nx, hit.ny);
-      mark(ctx, p.i * k, p.j * k, index, hit, 14);
+      mark(ctx, p.i * k, p.j * k, index, hit, 14, canvas.width / (canvas.clientWidth || canvas.width), true);
     });
   }, [rect, hits, view, group, face]);
 
@@ -470,13 +474,11 @@ export function TargetRead({
       setLoupe({ u, v });
       return;
     }
-    const index = hits.findIndex((hit) => {
-      const s = screenOf(hit, box);
-      return Math.hypot(s.x - u * box.width, s.y - v * box.height) < 22;
-    });
-    drag.current = { index, moved: false, x: event.clientX, y: event.clientY };
+    const target = tapTarget(hits.map((hit) => screenOf(hit, box)), u * box.width, v * box.height);
+    const index = target.index;
+    drag.current = { index, moved: false, x: event.clientX, y: event.clientY, del: target.kind === "togli" };
     if (press.current) window.clearTimeout(press.current);
-    if (index >= 0) {
+    if (index >= 0 && target.kind === "freccia") {
       press.current = window.setTimeout(() => {
         const d = drag.current;
         if (!d || d.moved || d.index !== index) return;
@@ -517,7 +519,7 @@ export function TargetRead({
       return;
     }
     const d = drag.current;
-    if (!d || d.index < 0) return;
+    if (!d || d.index < 0 || d.del) return;
     if (!d.moved && Math.hypot(event.clientX - d.x, event.clientY - d.y) < 6) return;
     d.moved = true;
     if (press.current) window.clearTimeout(press.current);
@@ -569,6 +571,16 @@ export function TargetRead({
     const d = drag.current;
     drag.current = null;
     if (!d || d.moved) return;
+    if (d.del && d.index >= 0) {
+      // la ×: la freccia sparisce subito (si può rimettere con «Rimetti»)
+      const from = d.index;
+      const gone = hits[from];
+      if (navigator.vibrate) navigator.vibrate(12);
+      if (gone) setRemoved({ hit: gone, index: from });
+      setHits((list) => list.filter((_, i) => i !== from));
+      setApplied(false);
+      return;
+    }
     if (d.index >= 0) {
       // tocco su una freccia: si apre la scelta (numero dell'attrezzatura, ordine, togli)
       if (navigator.vibrate) navigator.vibrate(12);
@@ -784,7 +796,21 @@ export function TargetRead({
         </div>
       ) : null}
       {note ? <p className="text-sm">{note}</p> : null}
-      {hits.length && !adjust ? <p className="text-[0.7rem] text-muted">Tocca una freccia per darle il numero o toglierla, trascinala per spostarla. Con due dita sposti e ingrandisci il padiglione.</p> : null}
+      {hits.length && !adjust ? <p className="text-[0.7rem] text-muted">Tocca la × per togliere una freccia, tocca la freccia per darle il numero, trascinala per spostarla. Con due dita sposti e ingrandisci il padiglione.</p> : null}
+      {removed && hits.length < 24 ? (
+        <button
+          type="button"
+          className="min-h-9 justify-self-start rounded-full border border-line px-3 text-xs"
+          onClick={() => {
+            const r = removed;
+            setHits((list) => [...list.slice(0, r.index), r.hit, ...list.slice(r.index)]);
+            setApplied(false);
+            setRemoved(null);
+          }}
+        >
+          Rimetti la freccia tolta
+        </button>
+      ) : null}
 
       {has ? (
         <div className="grid gap-2 rounded-xl border border-line p-3 text-sm">
@@ -874,7 +900,8 @@ function loadImage(file: File) {
   });
 }
 
-function mark(ctx: CanvasRenderingContext2D, x: number, y: number, index: number, hit: Hit, r: number) {
+/** px: unità del canvas per pixel dello schermo, così la × resta piccola ma uguale a ogni zoom */
+function mark(ctx: CanvasRenderingContext2D, x: number, y: number, index: number, hit: Hit, r: number, px = 1, badge = false) {
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fillStyle = "rgba(20,24,28,0.35)";
@@ -893,6 +920,27 @@ function mark(ctx: CanvasRenderingContext2D, x: number, y: number, index: number
   ctx.strokeText(label, x + r + 3, y - r + 2);
   ctx.fillStyle = "#fff";
   ctx.fillText(label, x + r + 3, y - r + 2);
+  if (!badge) return;
+  // × per togliere la freccia con un tocco
+  const bx = x + BADGE_DX * px;
+  const by = y + BADGE_DY * px;
+  const br = BADGE_R * px;
+  ctx.beginPath();
+  ctx.arc(bx, by, br, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(20,24,28,0.85)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.85)";
+  ctx.lineWidth = 1.2 * px;
+  ctx.stroke();
+  const a = br * 0.45;
+  ctx.beginPath();
+  ctx.moveTo(bx - a, by - a);
+  ctx.lineTo(bx + a, by + a);
+  ctx.moveTo(bx + a, by - a);
+  ctx.lineTo(bx - a, by + a);
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = 2 * px;
+  ctx.stroke();
 }
 
 function clock(x: number, y: number) {
