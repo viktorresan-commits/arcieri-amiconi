@@ -20,6 +20,7 @@ import { nameKey } from "./fitast-rank";
 import { categoryGroup, teamKey as teamKeyOf, titleName } from "./fitast-league";
 import type { TallyShot } from "./scoring";
 import { aimSpot, faceById, ringPoint, scoreAtRadius } from "./scoring";
+import { packDots, packSagoma } from "./dots-pack";
 
 const METRICS: Metric[] = ["total", "avg", "tens", "sessions", "improvement", "best", "rounds", "points", "champ", "rank"];
 
@@ -1555,11 +1556,48 @@ export const squadBoard = createServerFn({ method: "GET" })
     // si vedono solo gli arcieri della propria compagnia
     const peers = await companyPeers(sql, context.userId);
     const people = everyone.filter((row) => peers.has(row.user_id));
+    const ids = people.map((row) => row.user_id);
+    // le letture che non dipendono l'una dall'altra partono insieme, e solo per gli arcieri della compagnia.
+    // I tiri sul bersaglio non sono qui: pesano (decine di migliaia) e servono solo in Gare › Bersaglio (squadTargets)
+    const [gen, homeRows, loadsOf, train, entries, distances, lanes] = await Promise.all([
+      loadGenerale(sql),
+      sql<{ user_id: string; name: string; fitast_name: string }>`
+        select cm.user_id, c.name, c.fitast_name from company_members cm join companies c on c.id = cm.company_id
+        where cm.user_id = any(${ids}::text[])`.catch(() => [] as { user_id: string; name: string; fitast_name: string }[]),
+      // le gare di ognuno come sul suo profilo: app, classifiche del portale e archivio FITAST dal 2019
+      garaLoads(sql).catch(() => new Map<string, GaraLoad[]>()),
+      // arrows: frecce tirate (anche dichiarate senza bersaglio); scored: le segnate, per la media
+      sql<{ user_id: string; sessions: number; arrows: number; scored: number; points: number }>`
+        select user_id, count(*) as sessions, sum(arrows) as arrows, sum(scored) as scored, sum(points) as points from (
+          select s.user_id,
+            greatest(count(sh.id), coalesce(s.arrows_declared, 0)) as arrows,
+            count(sh.id) as scored,
+            coalesce(sum(sh.score), 0) as points
+          from sessions s
+          left join shots sh on sh.session_id = s.id
+          where s.user_id = any(${ids}::text[])
+          group by s.id
+        ) t group by user_id`,
+      sql<{
+        user_id: string; competition_id: number; score: number | null; championship_points: number | null;
+        category: string; lane_count: number | null; spot: number | null; starts_on: string;
+      }>`
+        select e.user_id, e.competition_id, e.score, e.championship_points, e.category, e.lane_count, e.spot, c.starts_on::text as starts_on
+        from competition_entries e
+        join competitions c on c.id = e.competition_id
+        where e.user_id = any(${ids}::text[])`,
+      sql<{ user_id: string; best: number }>`
+        select user_id, max(distance_m) as best
+        from sessions
+        where distance_m > 0 and user_id = any(${ids}::text[])
+        group by user_id`,
+      sql<{ user_id: string; arrows: string; distance_m: number | null }>`
+        select p.user_id, p.arrows, p.distance_m
+        from piazzole p
+        where p.user_id = any(${ids}::text[])`,
+    ]);
     // l'arco con cui tira nel campionato: quello della sua categoria FITAST (es. «Madonne · Tradizionale»),
     // altrimenti quello scritto nel profilo. Così i podi per arco seguono le classifiche del portale
-    const gen = await loadGenerale(sql);
-    const homeRows = await sql<{ user_id: string; name: string; fitast_name: string }>`
-      select cm.user_id, c.name, c.fitast_name from company_members cm join companies c on c.id = cm.company_id`.catch(() => []);
     const homeName = new Map(homeRows.map((h) => [h.user_id, h.fitast_name || h.name]));
     const bowOf = new Map<string, string>();
     for (const row of people) {
@@ -1568,49 +1606,10 @@ export const squadBoard = createServerFn({ method: "GET" })
       bowOf.set(row.user_id, bowIdOf(tip) || row.bow_type);
     }
     // livello di ognuno: punti del telefono più allenamenti e gare registrati
-    // le gare di ognuno come sul suo profilo: app, classifiche del portale e archivio FITAST dal 2019
-    const loadsOf = await garaLoads(sql).catch(() => new Map<string, GaraLoad[]>());
     const today = new Date().toISOString().slice(0, 10);
     const season = champSeasonOf(today);
     const act = await allActivityXp(sql, loadsOf).catch(() => new Map<string, number>());
     const xpOf = new Map<string, number>(people.map((row) => [row.user_id, asNum(row.xp) + (act.get(row.user_id) ?? 0)]));
-
-    // arrows: frecce tirate (anche dichiarate senza bersaglio); scored: le segnate, per la media
-    const train = await sql<{ user_id: string; sessions: number; arrows: number; scored: number; points: number }>`
-      select user_id, count(*) as sessions, sum(arrows) as arrows, sum(scored) as scored, sum(points) as points from (
-        select s.user_id,
-          greatest(count(sh.id), coalesce(s.arrows_declared, 0)) as arrows,
-          count(sh.id) as scored,
-          coalesce(sum(sh.score), 0) as points
-        from sessions s
-        left join shots sh on sh.session_id = s.id
-        group by s.id
-      ) t group by user_id`;
-
-    const entries = await sql<{
-      user_id: string; competition_id: number; score: number | null; championship_points: number | null;
-      category: string; lane_count: number | null; spot: number | null; starts_on: string;
-    }>`
-      select e.user_id, e.competition_id, e.score, e.championship_points, e.category, e.lane_count, e.spot, c.starts_on::text as starts_on
-      from competition_entries e
-      join competitions c on c.id = e.competition_id`;
-
-    const dots = await sql<{ user_id: string; score: number; is_x: boolean; miss: boolean; nx: number | null; ny: number | null; face: string; aim_target: string; aim_angle: string; distance_m: number | null }>`
-      select s.user_id, sh.score, sh.is_x, sh.miss, sh.nx, sh.ny, s.face, s.aim_target, s.aim_angle, s.distance_m
-      from shots sh
-      join sessions s on s.id = sh.session_id
-      order by s.started_at desc, sh.id desc`;
-
-    const distances = await sql<{ user_id: string; best: number }>`
-      select user_id, max(distance_m) as best
-      from sessions
-      where distance_m > 0
-      group by user_id`;
-
-    const lanes = await sql<{ user_id: string; arrows: string; score: number; distance_m: number | null; aim_angle: string; target_kind: string }>`
-      select p.user_id, p.arrows, p.score, p.distance_m, p.aim_angle, coalesce(e.target_kind, '') as target_kind
-      from piazzole p
-      left join competition_entries e on e.competition_id = p.competition_id and e.user_id = p.user_id`;
 
     const trainOf = new Map(train.map((row) => [row.user_id, row]));
     const gareOf = new Map<string, Set<number>>();
@@ -1640,77 +1639,17 @@ export const squadBoard = createServerFn({ method: "GET" })
       if (!prev || day > prev.day) divisionOfEntry.set(row.user_id, { day, name });
     }
 
-    const shotsOf = new Map<string, { nx: number; ny: number }[]>();
-    for (const dot of dots) {
-      const animal = dot.aim_target === "sagoma" || String(dot.face || "").startsWith("sagoma");
-      const list = shotsOf.get(dot.user_id) ?? [];
-      const face = faceById(animal ? "wa10" : (dot.face || "wa10"));
-      const score = asNum(dot.score);
-      const isX = asBool(dot.is_x);
-      const miss = asBool(dot.miss) || score <= 0;
-      const rawX = dot.nx == null ? Number.NaN : asNum(dot.nx, Number.NaN);
-      const rawY = dot.ny == null ? Number.NaN : asNum(dot.ny, Number.NaN);
-      const stored = Number.isFinite(rawX) && Number.isFinite(rawY) ? { nx: rawX, ny: rawY } : null;
-      let spot = !animal && stored ? stored : null;
-      if (spot) {
-        const hit = scoreAtRadius(face, Math.hypot(spot.nx, spot.ny));
-        const same = miss ? hit.miss : isX ? hit.isX : !hit.miss && !hit.isX && hit.score === score;
-        if (!same) spot = null;
-      }
-      if (!spot) {
-        spot = animal
-          ? aimSpot(miss ? 0 : score, String(dot.aim_angle ?? ""), dot.distance_m == null ? null : asNum(dot.distance_m), list.length, "padiglione")
-          : ringPoint(face, score, isX, miss, list.length);
-      }
-      list.push({ nx: Math.max(-1.15, Math.min(1.15, spot.nx)), ny: Math.max(-1.15, Math.min(1.15, spot.ny)) });
-      shotsOf.set(dot.user_id, list);
-    }
-
     const garaArrowsOf = new Map<string, number>();
     const bestDistanceOf = new Map<string, number>();
-    const sagomaOf = new Map<string, { score: number; nx: number | null; ny: number | null; angle: string; distance: number | null }[]>();
     for (const row of distances) {
       const best = asNum(row.best);
       if (best > 0) bestDistanceOf.set(row.user_id, best);
     }
     for (const row of lanes) {
-      const parts = arrowMarks(row.arrows);
-      garaArrowsOf.set(row.user_id, (garaArrowsOf.get(row.user_id) ?? 0) + parts.length);
+      garaArrowsOf.set(row.user_id, (garaArrowsOf.get(row.user_id) ?? 0) + arrowMarks(row.arrows).length);
       const distance = row.distance_m == null ? 0 : asNum(row.distance_m);
       if (distance > 0) bestDistanceOf.set(row.user_id, Math.max(bestDistanceOf.get(row.user_id) ?? 0, distance));
-      const sagoma = /sagoma|3d|threed/i.test(row.target_kind || "");
-      const scores = parts.length ? parts : sagoma ? [asNum(row.score)].filter((score) => score === 8 || score === 5 || score === 0 || score === 10 || score === 11) : [];
-      if (!scores.length) continue;
-      const faceList = shotsOf.get(row.user_id) ?? [];
-      for (const score of scores) {
-        faceList.push(aimSpot(score, String(row.aim_angle ?? ""), row.distance_m == null ? null : asNum(row.distance_m), faceList.length, "padiglione"));
-      }
-      shotsOf.set(row.user_id, faceList);
-      if (!sagoma) continue;
-      const list = sagomaOf.get(row.user_id) ?? [];
-      for (const score of scores) {
-        const meters = row.distance_m == null ? null : asNum(row.distance_m);
-        const spot = aimSpot(score, String(row.aim_angle ?? ""), meters, list.length, "sagoma");
-        list.push({ score, ...spot, angle: String(row.aim_angle ?? ""), distance: meters });
-      }
-      sagomaOf.set(row.user_id, list);
     }
-    const trainSagoma = await sql<{ user_id: string; score: number; nx: number | null; ny: number | null; aim_angle: string; distance_m: number | null }>`
-      select s.user_id, sh.score, sh.nx, sh.ny, s.aim_angle, s.distance_m
-      from sessions s
-      join shots sh on sh.session_id = s.id
-      where s.aim_target = 'sagoma' or s.face like 'sagoma%'`;
-    for (const row of trainSagoma) {
-      const list = sagomaOf.get(row.user_id) ?? [];
-      const nx = row.nx == null ? null : asNum(row.nx, Number.NaN);
-      const ny = row.ny == null ? null : asNum(row.ny, Number.NaN);
-      const known = nx != null && ny != null && Number.isFinite(nx) && Number.isFinite(ny);
-      const distance = row.distance_m == null ? null : asNum(row.distance_m);
-      const spot = known ? { nx, ny } : aimSpot(asNum(row.score), String(row.aim_angle ?? ""), distance, list.length, "sagoma");
-      list.push({ score: asNum(row.score), nx: spot.nx, ny: spot.ny, angle: String(row.aim_angle ?? ""), distance });
-      sagomaOf.set(row.user_id, list);
-    }
-
     return {
       people: people.map((row) => {
         const shot = trainOf.get(row.user_id);
@@ -1764,10 +1703,101 @@ export const squadBoard = createServerFn({ method: "GET" })
           compAvg: comp && comp.n > 0 ? comp.points / comp.n : null,
           bestDistance,
           division: divisionOfEntry.get(row.user_id)?.name ?? lastDivision,
-          shots: shotsOf.get(row.user_id) ?? [],
-          sagoma: sagomaOf.get(row.user_id) ?? [],
         };
       }),
+    };
+  });
+
+/**
+ * I tiri sul bersaglio degli arcieri della compagnia, per Gare › Bersaglio (padiglione, termica, piana e sagome).
+ * Si chiedono solo aprendo quella scheda: sono decine di migliaia e viaggiano compatti (coppie con tre decimali).
+ */
+export const squadTargets = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const sql = await db();
+    await ensureMember(sql, context.userId);
+    const ids = [...(await companyPeers(sql, context.userId))];
+    const [dots, lanes, trainSagoma] = await Promise.all([
+      sql<{ user_id: string; score: number; is_x: boolean; miss: boolean; nx: number | null; ny: number | null; face: string; aim_target: string; aim_angle: string; distance_m: number | null }>`
+        select s.user_id, sh.score, sh.is_x, sh.miss, sh.nx, sh.ny, s.face, s.aim_target, s.aim_angle, s.distance_m
+        from shots sh
+        join sessions s on s.id = sh.session_id
+        where s.user_id = any(${ids}::text[])
+        order by s.started_at desc, sh.id desc`,
+      sql<{ user_id: string; arrows: string; score: number; distance_m: number | null; aim_angle: string; target_kind: string }>`
+        select p.user_id, p.arrows, p.score, p.distance_m, p.aim_angle, coalesce(e.target_kind, '') as target_kind
+        from piazzole p
+        left join competition_entries e on e.competition_id = p.competition_id and e.user_id = p.user_id
+        where p.user_id = any(${ids}::text[])`,
+      sql<{ user_id: string; score: number; nx: number | null; ny: number | null; aim_angle: string; distance_m: number | null }>`
+        select s.user_id, sh.score, sh.nx, sh.ny, s.aim_angle, s.distance_m
+        from sessions s
+        join shots sh on sh.session_id = s.id
+        where (s.aim_target = 'sagoma' or s.face like 'sagoma%') and s.user_id = any(${ids}::text[])`,
+    ]);
+
+    const shotsOf = new Map<string, { nx: number; ny: number }[]>();
+    for (const dot of dots) {
+      const animal = dot.aim_target === "sagoma" || String(dot.face || "").startsWith("sagoma");
+      const list = shotsOf.get(dot.user_id) ?? [];
+      const face = faceById(animal ? "wa10" : (dot.face || "wa10"));
+      const score = asNum(dot.score);
+      const isX = asBool(dot.is_x);
+      const miss = asBool(dot.miss) || score <= 0;
+      const rawX = dot.nx == null ? Number.NaN : asNum(dot.nx, Number.NaN);
+      const rawY = dot.ny == null ? Number.NaN : asNum(dot.ny, Number.NaN);
+      const stored = Number.isFinite(rawX) && Number.isFinite(rawY) ? { nx: rawX, ny: rawY } : null;
+      let spot = !animal && stored ? stored : null;
+      if (spot) {
+        const hit = scoreAtRadius(face, Math.hypot(spot.nx, spot.ny));
+        const same = miss ? hit.miss : isX ? hit.isX : !hit.miss && !hit.isX && hit.score === score;
+        if (!same) spot = null;
+      }
+      if (!spot) {
+        spot = animal
+          ? aimSpot(miss ? 0 : score, String(dot.aim_angle ?? ""), dot.distance_m == null ? null : asNum(dot.distance_m), list.length, "padiglione")
+          : ringPoint(face, score, isX, miss, list.length);
+      }
+      list.push({ nx: Math.max(-1.15, Math.min(1.15, spot.nx)), ny: Math.max(-1.15, Math.min(1.15, spot.ny)) });
+      shotsOf.set(dot.user_id, list);
+    }
+
+    const sagomaOf = new Map<string, { score: number; nx: number | null; ny: number | null; angle: string; distance: number | null }[]>();
+    for (const row of lanes) {
+      const parts = arrowMarks(row.arrows);
+      const sagoma = /sagoma|3d|threed/i.test(row.target_kind || "");
+      const scores = parts.length ? parts : sagoma ? [asNum(row.score)].filter((score) => score === 8 || score === 5 || score === 0 || score === 10 || score === 11) : [];
+      if (!scores.length) continue;
+      const faceList = shotsOf.get(row.user_id) ?? [];
+      for (const score of scores) {
+        faceList.push(aimSpot(score, String(row.aim_angle ?? ""), row.distance_m == null ? null : asNum(row.distance_m), faceList.length, "padiglione"));
+      }
+      shotsOf.set(row.user_id, faceList);
+      if (!sagoma) continue;
+      const list = sagomaOf.get(row.user_id) ?? [];
+      for (const score of scores) {
+        const meters = row.distance_m == null ? null : asNum(row.distance_m);
+        const spot = aimSpot(score, String(row.aim_angle ?? ""), meters, list.length, "sagoma");
+        list.push({ score, ...spot, angle: String(row.aim_angle ?? ""), distance: meters });
+      }
+      sagomaOf.set(row.user_id, list);
+    }
+    for (const row of trainSagoma) {
+      const list = sagomaOf.get(row.user_id) ?? [];
+      const nx = row.nx == null ? null : asNum(row.nx, Number.NaN);
+      const ny = row.ny == null ? null : asNum(row.ny, Number.NaN);
+      const known = nx != null && ny != null && Number.isFinite(nx) && Number.isFinite(ny);
+      const distance = row.distance_m == null ? null : asNum(row.distance_m);
+      const spot = known ? { nx, ny } : aimSpot(asNum(row.score), String(row.aim_angle ?? ""), distance, list.length, "sagoma");
+      list.push({ score: asNum(row.score), nx: spot.nx, ny: spot.ny, angle: String(row.aim_angle ?? ""), distance });
+      sagomaOf.set(row.user_id, list);
+    }
+
+    return {
+      people: ids
+        .filter((id) => shotsOf.has(id) || sagomaOf.has(id))
+        .map((id) => ({ userId: id, shots: packDots(shotsOf.get(id) ?? []), sagoma: packSagoma(sagomaOf.get(id) ?? []) })),
     };
   });
 

@@ -17,7 +17,8 @@ import { useLocalState } from "@/lib/arcieri/local-store";
 import { Podium } from "@/components/podium";
 import { useTeamAvatars } from "@/components/avatar-hero";
 import { createFileRoute, Link, useRouterState } from "@tanstack/react-router";
-import { skillBoard, squadBoard } from "@/lib/arcieri/club.api";
+import { skillBoard, squadBoard, squadTargets } from "@/lib/arcieri/club.api";
+import { unpackDots, unpackSagoma } from "@/lib/arcieri/dots-pack";
 import { usePrizes } from "@/lib/arcieri/use-prizes";
 import { bowLabel, memberLabel, DIVISIONS } from "@/lib/arcieri/labels";
 import type { AvatarLook } from "@/lib/arcieri/avatar";
@@ -233,6 +234,16 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
   }, [data]);
   const ranked = useMemo(() => [...people].sort(bySkill), [people]);
   const chosen = pick.length ? pick : ranked.filter((row) => row.skill >= 0).slice(0, 2).map((row) => row.userId);
+  // i tiri sul bersaglio di tutta la compagnia pesano: si chiedono solo aprendo Gare › Bersaglio
+  const wantTargets = section === "gare" && gareSub === "bersaglio";
+  const targets = useLoad<Awaited<ReturnType<typeof squadTargets>> | null>(wantTargets ? `squad-targets-${nonce}` : "squad-targets-off", () => (wantTargets ? squadTargets() : Promise.resolve(null)));
+  const targetsOf = useMemo(() => {
+    const out = new Map<string, { shots: { nx: number; ny: number }[]; sagoma: ReturnType<typeof unpackSagoma> }>();
+    for (const row of targets.data?.people ?? []) out.set(row.userId, { shots: unpackDots(row.shots), sagoma: unpackSagoma(row.sagoma) });
+    return out;
+  }, [targets.data]);
+  const shotsOf = (userId: string) => targetsOf.get(userId)?.shots ?? [];
+  const sagomaOf = (userId: string) => targetsOf.get(userId)?.sagoma ?? [];
 
   // la pagina compare tutta insieme: lo stemma della compagnia arriva con l'elenco, non dopo spingendolo giù
   if (loading || (companies.loading && !companies.data)) return <Loading />;
@@ -269,11 +280,11 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
   ];
   const points = [{ name: "Campionato", ...Object.fromEntries(compared.map((row) => [row.userId, row.champ])) }];
   const shown = (face === "tutti" ? people : face === "scelta" ? people.filter((row) => picked.includes(row.userId)) : people.filter((row) => row.userId === me.userId))
-    .filter((row) => (board === "sagoma" ? row.sagoma.length : row.shots.length))
+    .filter((row) => (board === "sagoma" ? sagomaOf(row.userId).length : shotsOf(row.userId).length))
     .sort((a, b) => (a.userId === me.userId ? -1 : b.userId === me.userId ? 1 : a.name.localeCompare(b.name, "it")));
   const paint = [...shown].sort((a, b) => (a.userId === me.userId ? 1 : b.userId === me.userId ? -1 : 0));
-  const dots = paint.flatMap((row) => row.shots.map((shot) => ({ ...shot, color: row.userId === me.userId ? "#e07a2f" : row.color })));
-  const sagomaShots = paint.flatMap((row) => row.sagoma).map((shot) => ({ score: shot.score, nx: shot.nx, ny: shot.ny }));
+  const dots = paint.flatMap((row) => shotsOf(row.userId).map((shot) => ({ ...shot, color: row.userId === me.userId ? "#e07a2f" : row.color })));
+  const sagomaShots = paint.flatMap((row) => sagomaOf(row.userId)).map((shot) => ({ score: shot.score, nx: shot.nx, ny: shot.ny }));
 
 
   const company = companies.data?.companies.find((co) => co.id === companies.data?.mine) ?? null;
@@ -558,7 +569,7 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
             </div>
             {face === "scelta" ? (
               <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none]">
-                {people.filter((row) => (board === "sagoma" ? row.sagoma.length : row.shots.length)).map((row) => {
+                {people.filter((row) => (board === "sagoma" ? sagomaOf(row.userId).length : shotsOf(row.userId).length)).map((row) => {
                   const on = picked.includes(row.userId);
                   return (
                     <button key={row.userId} type="button" aria-pressed={on} onClick={() => setPicked((current) => on ? current.filter((id) => id !== row.userId) : [...current, row.userId])} className={`flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm ${on ? "border-transparent bg-white/15 font-semibold" : "border-line text-muted"}`}>
@@ -571,7 +582,11 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
             ) : null}
             <BoardSwitch board={board} look={look} onPick={(b, l) => { setBoard(b); setLook(l); }} />
             {look !== "tre" ? <p className="-mt-1 text-xs text-muted">{look === "calore" ? "Termica" : "Piana"} {board === "sagoma" ? "delle sagome (rosso e giallo lo spot, blu e nero il corpo)" : "del padiglione"}</p> : null}
-            {board === "sagoma" ? (
+            {targets.loading && !targets.data ? (
+              <p className="py-6 text-center text-sm text-muted">Carico i tiri della compagnia...</p>
+            ) : targets.error && !targets.data ? (
+              <ErrorNote text={targets.error} />
+            ) : board === "sagoma" ? (
               sagomaShots.length ? <SagomaLab animal="sagome-3d" shots={sagomaShots} view={look === "calore" ? "mappa" : look === "mappa" ? "piana" : "tre"} /> : <Empty title="Nessun tiro su sagoma" text="Arrivano dalle piazzole delle gare e dagli allenamenti sulle sagome." />
             ) : dots.length ? (
               <div className="grid gap-2">
@@ -596,7 +611,7 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
                   <li key={row.userId} className="flex items-center gap-1.5">
                     {board === "padiglione" ? <span className="h-2.5 w-2.5 rounded-full" style={{ background: row.userId === me.userId ? "#e07a2f" : row.color }} /> : null}
                     {row.userId === me.userId ? "Tu" : row.name}
-                    <span className="tabular-nums text-muted">{board === "sagoma" ? row.sagoma.length : row.shots.length}</span>
+                    <span className="tabular-nums text-muted">{board === "sagoma" ? sagomaOf(row.userId).length : shotsOf(row.userId).length}</span>
                   </li>
                 ))}
               </ul>

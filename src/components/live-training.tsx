@@ -26,6 +26,8 @@ import { BoarTarget } from "./boar-target";
 import { fmtClock } from "@/lib/arcieri/time";
 import { getSession, listSessions, saveSession, trainingBootstrap } from "@/lib/arcieri/training.api";
 import { refreshActivity } from "@/lib/arcieri/xp";
+import { isOfflineError } from "@/lib/arcieri/net-error";
+import { useLoad } from "@/lib/arcieri/use-load";
 import { Button, Card, ErrorNote, Field, Loading, Select, TextArea, TextInput } from "./kit";
 import { TargetFace } from "./target-face";
 import { PhotoSession } from "./photo-session";
@@ -113,8 +115,11 @@ function quickDraft(recentProgram: string): Draft {
 
 export function LiveTraining({ sessionId, openHistory = false, start }: { sessionId?: number; openHistory?: boolean; start?: "rapido" | "foto" | "gesto" | "fatto" }) {
   const navigate = useNavigate();
-  const [boot, setBoot] = useState<Awaited<ReturnType<typeof trainingBootstrap>> | null>(null);
-  const [error, setError] = useState("");
+  // archi, frecce e posti dell'arciere: restano anche sul telefono, così al campo senza rete si comincia lo stesso
+  const bootLoad = useLoad("allenamento-boot", () => trainingBootstrap());
+  const boot = bootLoad.data;
+  const [failed, setError] = useState("");
+  const error = failed || (!boot && !bootLoad.loading ? bootLoad.error : "");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [phase, setPhase] = useState<"boot" | "ask" | "choose" | "setup" | "past" | "history" | "live" | "gesto" | "foto">("boot");
   const [now, setNow] = useState(() => Date.now());
@@ -123,15 +128,15 @@ export function LiveTraining({ sessionId, openHistory = false, start }: { sessio
   const [pickSeq, setPickSeq] = useState<number | null>(null);
   const beeped = useRef(false);
   const endBeeped = useRef(false);
+  const saving = useRef(false);
 
-  useEffect(() => {
-    trainingBootstrap()
-      .then(setBoot)
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : "Errore"));
-  }, []);
-
+  // si parte una volta sola per pagina: i dati che si aggiornano dopo non riportano all'inizio
+  const startedFor = useRef("");
   useEffect(() => {
     if (!boot) return;
+    const startKey = `${sessionId ?? ""}|${openHistory}|${start ?? ""}`;
+    if (startedFor.current === startKey) return;
+    startedFor.current = startKey;
     if (sessionId) {
       getSession({ data: { id: sessionId } })
         .then((row) => {
@@ -179,6 +184,12 @@ export function LiveTraining({ sessionId, openHistory = false, start }: { sessio
       return;
     }
     const existing = loadDraft();
+    if (existing?.saveWanted && !openHistory) {
+      // «Chiudi e salva» premuto senza rete: si riprende e parte appena c'è rete
+      setDraft(existing);
+      setPhase("live");
+      return;
+    }
     if (openHistory) setPhase("history");
     else if (start === "gesto") setPhase("gesto");
     else if (start === "fatto") setPhase("past");
@@ -210,9 +221,22 @@ export function LiveTraining({ sessionId, openHistory = false, start }: { sessio
     };
   }, [phase]);
 
+  // un allenamento già salvato sul server non torna come bozza (la pagina può restare aperta un attimo)
+  const savedKey = useRef("");
   useEffect(() => {
-    if (draft && (phase === "live" || phase === "foto")) saveDraft(draft);
+    if (draft && (phase === "live" || phase === "foto") && savedKey.current !== draft.clientKey) saveDraft(draft);
   }, [draft, phase]);
+
+  // salvataggio chiesto senza rete: parte da solo appena il telefono torna in rete
+  const finishRef = useRef<() => void>(() => {});
+  const waiting = phase === "live" && Boolean(draft?.saveWanted);
+  useEffect(() => {
+    if (!waiting) return;
+    const retry = () => finishRef.current();
+    if (navigator.onLine) retry();
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [waiting]);
 
   // Niente salvataggi automatici sul server: l'allenamento resta solo sul telefono (bozza) finché
   // l'arciere non decide di salvarlo. Prima ogni allenamento aperto finiva subito nello storico e nel calendario.
@@ -438,23 +462,35 @@ export function LiveTraining({ sessionId, openHistory = false, start }: { sessio
   }
 
   async function finish() {
-    if (!draft) return;
+    if (!draft || saving.current) return;
     const stopped: Draft = {
       ...draft,
       clock: pauseClock(draft.clock, Date.now()),
       endClock: pauseClock(draft.endClock, Date.now()),
     };
     setDraft(stopped);
+    saving.current = true;
     try {
       const saved = await saveSession({ data: payload(stopped, true) });
+      savedKey.current = stopped.clientKey;
       saveDraft(null);
+      setPending("");
       refreshActivity();
       for (const badge of saved.badges) toast.success(badge);
       void navigate({ to: "/allenamento/$id", params: { id: String(saved.id) } });
     } catch (e) {
-      setPending(e instanceof Error ? e.message : "Salvataggio non riuscito. I dati restano sul telefono.");
+      if (isOfflineError(e)) {
+        // senza rete: resta sul telefono e parte da solo quando torna la rete
+        setDraft({ ...stopped, saveWanted: true });
+        setPending("Sei senza rete: l'allenamento è sul telefono e lo salvo da solo appena torna la rete. Se chiudi l'app, riaprila su Allenamento.");
+      } else {
+        setPending(e instanceof Error ? e.message : "Salvataggio non riuscito. I dati restano sul telefono.");
+      }
+    } finally {
+      saving.current = false;
     }
   }
+  finishRef.current = () => void finish();
 
   function setPlan(partial: Partial<Pick<DraftMeta, "arrowsPerEnd" | "endsPlanned" | "blocksPlanned">>) {
     setDraft((current) => {
@@ -1032,7 +1068,7 @@ function Setup({
     try {
       await onSaveCount(draft, total);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Salvataggio non riuscito.");
+      setErr(isOfflineError(e) ? "Sei senza rete: riprova quando c'è rete." : e instanceof Error ? e.message : "Salvataggio non riuscito.");
       setSaving(false);
     }
   }

@@ -42,6 +42,8 @@ export type Draft = {
   totalLimitMs: number | null;
   endLimitMs: number | null;
   selected: number | null;
+  /** l'arciere ha premuto «Chiudi e salva» senza rete: si manda da solo appena torna */
+  saveWanted?: boolean;
 };
 
 const KEY = "arcieri-amiconi-draft-v1";

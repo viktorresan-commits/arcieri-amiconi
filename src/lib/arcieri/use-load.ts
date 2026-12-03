@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { forgetOfflinePages } from "./offline-app";
 
 export function messageOf(e: unknown) {
   if (e instanceof Error) {
@@ -148,6 +149,7 @@ export function forgetLoadCache() {
   stamps.clear();
   owner = "";
   if (typeof window === "undefined") return;
+  forgetOfflinePages();
   try {
     for (const k of Object.keys(localStorage)) if (k.startsWith(STORE)) localStorage.removeItem(k);
   } catch {
