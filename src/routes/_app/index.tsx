@@ -413,18 +413,17 @@ function Home() {
         <Rise i={1}>
           <div className="-mx-1 flex snap-x snap-mandatory gap-2 overflow-x-auto px-1 [scrollbar-width:none]" aria-label="Da fare adesso">
             {nowList.map((it, k) => (
-              <div key={it.id} className="flex w-full shrink-0 snap-center items-center gap-3 rounded-2xl border border-[#7cf0a8]/60 bg-[#7cf0a8]/10 px-3.5 py-3">
+              <div key={it.id} className="flex w-full shrink-0 snap-center items-center gap-3 rounded-2xl border border-[#7cf0a8]/35 bg-[#7cf0a8]/[0.06] px-3 py-2.5">
                 <div className="min-w-0 flex-1">
-                  <p className="text-[0.62rem] font-bold uppercase tracking-[0.14em] text-[#7cf0a8]">Adesso{nowList.length > 1 ? ` · ${k + 1} di ${nowList.length}` : ""}</p>
-                  <p className="truncate text-[0.95rem] font-bold">{it.title}</p>
-                  <p className="text-xs text-muted">{it.text}</p>
+                  <p className="text-[0.6rem] font-semibold uppercase tracking-[0.14em] text-[#7cf0a8]">Adesso{nowList.length > 1 ? ` · ${k + 1} di ${nowList.length}` : ""}</p>
+                  <p className="truncate font-display text-[1.15rem] leading-tight">{it.title}</p>
+                  <p className="text-[0.72rem] leading-snug text-muted">{it.text}</p>
                 </div>
-                {it.id === "serie" ? (
-                  <Link to="/allenamento" className="aa-press shrink-0 rounded-full bg-[#7cf0a8] px-3.5 py-2 text-sm font-bold text-[#0b120e]">{it.cta}</Link>
-                ) : it.id === "inviti" ? (
-                  <Link to="/sfide" className="aa-press shrink-0 rounded-full bg-[#7cf0a8] px-3.5 py-2 text-sm font-bold text-[#0b120e]">{it.cta}</Link>
+                {/* la serie non ha un pulsante: per allenarsi c'è già «Tiro rapido» qui sopra */}
+                {it.id === "serie" ? null : it.id === "inviti" ? (
+                  <Link to="/sfide" className="aa-press shrink-0 rounded-full border border-[#7cf0a8]/60 px-3 py-1.5 text-xs font-bold text-[#bff7d6]">{it.cta}</Link>
                 ) : (
-                  <button type="button" onClick={() => reveal("tiro", it.id === "note" ? "home-note" : "home-attrezzatura")} className="aa-press shrink-0 rounded-full bg-[#7cf0a8] px-3.5 py-2 text-sm font-bold text-[#0b120e]">{it.cta}</button>
+                  <button type="button" onClick={() => reveal("tiro", it.id === "note" ? "home-note" : "home-attrezzatura")} className="aa-press shrink-0 rounded-full border border-[#7cf0a8]/60 px-3 py-1.5 text-xs font-bold text-[#bff7d6]">{it.cta}</button>
                 )}
               </div>
             ))}
@@ -456,8 +455,8 @@ function HomeGroup({ id, title, summary, open, onToggle, action, sorting, onMove
       <header className={cx(!open && "rounded-2xl border border-line bg-white/[0.03] !px-3 py-2.5", "!items-center")}>
         <button type="button" aria-expanded={open} aria-controls={`home-gruppo-${id}`} onClick={onToggle} className="aa-press flex min-w-0 flex-1 items-center gap-2 text-left">
           <span className="min-w-0 flex-1">
-            <h2>{title}</h2>
-            {!open ? <span className="mt-1 block truncate text-xs text-muted">{summary}</span> : null}
+            <h2 className="!text-[1.3rem]">{title}</h2>
+            {!open ? <span className="mt-1 block truncate text-[0.72rem] text-muted">{summary}</span> : null}
           </span>
           {sorting ? null : <Glyph name="chevron" size={16} className={cx("shrink-0 text-muted transition-transform", open && "rotate-90")} />}
         </button>

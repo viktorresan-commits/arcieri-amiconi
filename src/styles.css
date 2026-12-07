@@ -2089,6 +2089,8 @@ svg .aa-fall { stroke-dasharray: 4 3; animation: aa-fall 0.8s linear infinite; }
 /* Home: titoli dei gruppi in carattere da titolo, etichette delle carte leggere (niente maiuscolo spaziato) */
 .aa-home .aa-section-title { font-family: var(--font-display); font-size: 1.3rem; font-weight: 700; line-height: 1; text-transform: none; letter-spacing: 0.005em; color: var(--fg); }
 .aa-home .aa-home-label { font-size: 0.74rem; font-weight: 600; text-transform: none; letter-spacing: 0.01em; color: var(--tone-hi, var(--tone)); }
+/* sotto i pulsanti del gioco restava una fascia di scena alta 3,75rem: sul telefono era un vuoto in mezzo alla Home */
+@media (max-width: 767px) { .aa-home .aa-apron-inner { margin-bottom: 1.5rem; } }
 .aa-home-group { display: grid; gap: 0.6rem; }
 .aa-home-group + .aa-home-group { margin-top: 0.6rem; }
 .aa-home-group > header { display: flex; align-items: flex-end; justify-content: space-between; gap: 0.5rem; padding: 0 0.25rem; }

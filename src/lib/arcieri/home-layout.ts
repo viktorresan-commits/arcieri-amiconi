@@ -31,7 +31,7 @@ export type NowItem = { id: "serie" | "inviti" | "note" | "attrezzatura"; title:
 export function nowItems(input: { invites: number; notes: number; gearMissing: boolean; /** serie di settimane in corso e giorni di tiro che mancano questa settimana per tenerla */ streak?: { weeks: number; missing: number } }): NowItem[] {
   const out: NowItem[] = [];
   const st = input.streak;
-  if (st && st.weeks > 0 && st.missing > 0) out.push({ id: "serie", title: `Tieni la serie di ${st.weeks} ${st.weeks === 1 ? "settimana" : "settimane"}`, text: st.missing === 1 ? "Ti manca un giorno di tiro entro domenica." : `Ti mancano ${st.missing} giorni di tiro entro domenica.`, cta: "Allenati" });
+  if (st && st.weeks > 0 && st.missing > 0) out.push({ id: "serie", title: `Tieni la serie di ${st.weeks} ${st.weeks === 1 ? "settimana" : "settimane"}`, text: st.missing === 1 ? "Ti manca un giorno di tiro entro domenica." : `Ti mancano ${st.missing} giorni di tiro entro domenica.`, cta: "" });
   if (input.invites > 0) out.push({ id: "inviti", title: input.invites === 1 ? "1 invito a una sfida" : `${input.invites} inviti a sfide`, text: "Qualcuno della compagnia ti ha sfidato: accetta o lascia.", cta: "Guarda" });
   if (input.notes > 0) out.push({ id: "note", title: input.notes === 1 ? "1 nota da sistemare" : `${input.notes} note da sistemare`, text: "Te le sei segnate tu in allenamento o in gara.", cta: "Apri" });
   if (input.gearMissing) out.push({ id: "attrezzatura", title: "Scegli l'attrezzatura principale", text: "La vedi sull'arciere e all'inizio di ogni allenamento.", cta: "Scegli" });
