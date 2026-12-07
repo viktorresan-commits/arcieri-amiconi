@@ -5,7 +5,7 @@ import { SpecialSideCloth, SpecialSideTorso } from "./special-details";
 import { GOWN_LEN } from "@/lib/arcieri/special-looks";
 import { DemonFaceSvg, DemonSideBack, DemonSideHead, DemonSideLeg, DemonStaffSide, demonHand, demonOf } from "./demon-costume";
 import { cloneElement, isValidElement, useEffect, useId, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { tune, type AvatarLook, type Pose, nearSide, sideOf } from "@/lib/arcieri/avatar";
+import { auraColor, tune, type AvatarLook, type Pose, nearSide, sideOf } from "@/lib/arcieri/avatar";
 import { zigQ, BowDeco, Buckle, ChestEmblem, Clasp, ClothPattern, Earring, FaceFrame, FacePaintFront, FacePaintProfile, Fletching, HairOrnament, PaintStroke, Pouch, QuiverBody } from "./avatar-extras";
 import { sceneById } from "@/lib/arcieri/scenes";
 import { SideShoe } from "./avatar-shoes";
@@ -2522,6 +2522,7 @@ export function ArcherAvatar({ look, className = "h-72 w-auto", interactive = tr
       <Defs look={look} uid={uid} />
       <defs><RimLightDefs id={`${uid}rim`} /></defs>
       <g transform={look.lefty ? "translate(380 0) scale(-1 1)" : undefined} filter={light ? `url(#${light})` : undefined}>
+        <Aura look={look} uid={uid} cx={150} cy={196} rx={104} ry={170} />
         <ellipse cx="150" cy="340" rx="86" ry="8.5" fill={`url(#${uid}rimg)`} />
         <ellipse cx="150" cy="339.5" rx="40" ry="3.6" fill="#000" opacity="0.26" />
         {/* luce di contorno (calda davanti, fredda dietro); nel gioco no, la figura si muove di continuo */}
@@ -2530,6 +2531,25 @@ export function ArcherAvatar({ look, className = "h-72 w-auto", interactive = tr
         </g>
       </g>
     </svg>
+  );
+}
+
+/** Alone di luce dietro la figura: un solo ovale sfumato, niente filtri (non rallenta il disegno). */
+export function Aura({ look, uid, cx, cy, rx, ry }: { look: AvatarLook; uid: string; cx: number; cy: number; rx: number; ry: number }) {
+  const c = auraColor(look.aura);
+  if (!c) return null;
+  return (
+    <g aria-hidden>
+      <defs>
+        <radialGradient id={`${uid}aura`}>
+          <stop offset="0" stopColor={c} stopOpacity="0.62" />
+          <stop offset="0.45" stopColor={c} stopOpacity="0.3" />
+          <stop offset="0.8" stopColor={c} stopOpacity="0.08" />
+          <stop offset="1" stopColor={c} stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill={`url(#${uid}aura)`} />
+    </g>
   );
 }
 

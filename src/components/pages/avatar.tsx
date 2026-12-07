@@ -142,6 +142,7 @@ const EXTRA_PREVIEW: Record<ExtraKey, "volto" | "fronte" | "arco" | "testo"> = {
   bowDeco: "arco", fletchStyle: "arco", quiverStyle: "fronte", eyeShape: "volto", mouth: "volto", ears: "volto",
   blush: "volto", age: "volto", mark: "volto", buckle: "fronte", pouchType: "fronte", clasp: "fronte",
   capePattern: "fronte", frame: "volto", idle: "testo",
+  aura: "fronte",
   eyepatch: "volto", browShape: "volto", pendant: "fronte", palette: "fronte",
 };
 /** i colori di una tavolozza, pronti da mettere sull'arciere */
@@ -697,6 +698,7 @@ export function AvatarEditor() {
             <>
           <AccessoryStrip title="Sul viso" items={ACCS_FACE} look={look} shown={shown} onToggle={(k, v) => setLook((l) => ({ ...l, [k]: v }))} />
           <AccessoryStrip title="Addosso" items={ACCS_BODY} look={look} shown={shown} onToggle={(k, v) => setLook((l) => ({ ...l, [k]: v }))} />
+              {extra("aura")}
               {extra("pendant")}
               {extra("eyepatch")}
           <Row label="Stemma della compagnia">

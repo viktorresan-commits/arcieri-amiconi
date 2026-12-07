@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { tune, type AvatarLook, nearSide, sideOf } from "@/lib/arcieri/avatar";
-import { AvatarFace, blend, bodyWidth, CAPE_CLOTH, shade } from "./archer-avatar";
+import { Aura, AvatarFace, blend, bodyWidth, CAPE_CLOTH, shade } from "./archer-avatar";
 import { PATTERN2_IDS } from "@/lib/arcieri/avatar-more";
 import { Pendant } from "./avatar-more";
 import { SpecialFrontCloth, SpecialFrontLeg, SpecialFrontTorso } from "./special-details";
@@ -406,6 +406,7 @@ export function ArcherFront({ look, className = "h-96 w-auto", crop, fit = false
         <clipPath id={`${uid}tcl`}><path d={torsoD} />{longTop ? <path d={tunicD} /> : null}</clipPath>
         <RimLightDefs id={`${uid}rim`} />
       </defs>
+      <Aura look={look} uid={uid} cx={100} cy={196} rx={96} ry={186} />
       <g transform={`translate(100 360) scale(${(fit ? 1 : frontScale(look)).toFixed(3)}) translate(-100 -360)`}>
         {/* ombra a terra morbida, più scura sotto i piedi */}
         <ellipse cx="100" cy="356" rx="70" ry="8.5" fill={`url(#${uid}rimg)`} />

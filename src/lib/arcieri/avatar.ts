@@ -1,4 +1,6 @@
 /** L'arciere della Home: aspetto, abiti, accessori e attrezzatura. Salvato sul telefono e sul profilo. */
+import { AURAS } from "./avatar-aura";
+export { auraColor } from "./avatar-aura";
 import { BROWSHAPES, BUCKLES2, CAPE2, CLASPS2, EARRINGS2, EMBLEMS2, EYEPATCHES, FRAMES2, HAIRACC2, MARKS2, PAINTS2, PALETTES, PATTERNS2, PENDANTS, QUIVERS2, TATTOO2 } from "./avatar-more";
 export type HairStyle = "corti" | "rasati" | "mossi" | "ricci" | "lunghi" | "coda" | "chignon" | "treccia" | "codini" | "caschetto" | "cresta" | "calvo" | "spettinati" | "lunghi-mossi" | "raccolti" | "afro" | "trecce" | "frangia" | "ciuffo" | "undercut" | "dread" | "vichinga" | "coda-alta";
 export type Pose = "animata" | "riposo" | "incocco" | "mira" | "allungo" | "accompagna" | "vittoria" | "fiero" | "saluto" | "esulta" | "pensa" | "mostra" | "spalla";
@@ -146,6 +148,8 @@ export type AvatarLook = {
   capePattern: string;
   frame: string;
   idle: string;
+  /** alone di luce dietro la figura (stile fantasy): si somma a qualsiasi abito */
+  aura: string;
   /** benda sull'occhio, ciondolo al collo, forma delle sopracciglia, ultima tavolozza scelta */
   eyepatch: string;
   pendant: string;
@@ -332,6 +336,7 @@ export const AVATAR_DEFAULT: AvatarLook = {
   capePattern: "liscio",
   frame: "nessuna",
   idle: "respiro",
+  aura: "nessuna",
   eyepatch: "nessuna",
   pendant: "nessuno",
   browShape: "naturali",
@@ -388,6 +393,7 @@ export const EXTRA_OPTIONS = {
   eyepatch: { label: "Benda sull'occhio", tab: "viso", items: EYEPATCHES.map((q) => [q[0], q[1]] as const) },
   browShape: { label: "Forma delle sopracciglia", tab: "viso", items: BROWSHAPES.map((q) => [q[0], q[1]] as const) },
   pendant: { label: "Ciondolo al collo", tab: "accessori", items: PENDANTS.map((q) => [q[0], q[1]] as const) },
+  aura: { label: "Alone di luce", tab: "accessori", items: AURAS.map((q) => [q[0], q[1]] as const) },
   palette: { label: "Tavolozze di colori (tutti gli abiti)", tab: "abiti", items: PALETTES.map((q) => [q.id, q.label] as const) },
 } as const;
 
@@ -497,6 +503,7 @@ export const AVATAR_PRESETS: { id: string; label: string; look: Partial<AvatarLo
   { id: "palestra", label: "Allenamento al chiuso", look: { body: "ragazza", style: "moderno", top: "canotta", shirt: "#06d6a0", trim: "#073b4c", bottom: "pantaloncini", pants: "#073b4c", footwear: "sportive", hair: "coda", hairAcc: "nastro", scene: "palestra", bowType: "nudo", useMain: false } },
   { id: "cavaliere", label: "Cavaliere", look: { body: "uomo", style: "medievale", top: "cotta", shirt: "#8d949b", trim: "#8a2f2f", bottom: "brache", pants: "#3a3a3a", footwear: "stivali-alti", cape: true, capeColor: "#8a2f2f", capePattern: "stemma", clasp: "oro", emblem: "leone", hat: "nessuno", beard: "corta", scene: "salone", bowType: "storico", useMain: false } },
   { id: "vichingo", label: "Vichingo", look: { body: "uomo", style: "medievale", top: "giubba", shirt: "#6b5a48", trim: "#c9a46a", bottom: "larghi", pants: "#3a2a1e", footwear: "stivali-pelliccia", fur: true, furColor: "#6b5a48", hair: "vichinga", hairColor: "#b88a4a", beard: "lunga", stache: "folti", paint: "strisce", tattoo: "rune", scene: "neve", bowType: "longbow", useMain: false, quiverStyle: "pelliccia" } },
+  { id: "elfo-luna", label: "Elfo della luna", look: { style: "medievale", top: "tunica-lunga", shirt: "#1f4d3a", trim: "#e0a43a", sleeves: "#2b5a45", bottom: "brache", pants: "#3a2a1e", footwear: "stivali", shoes: "#3a2a1e", belt: "larga", ears: "punta", hairColor: "#e6d9b0", eyes: "#28d9b4", hat: "cerchietto", hatColor: "#e0a43a", cape: true, capeColor: "#163428", capeStyle: "frastagliato", clasp: "foglia", pendant: "gemma", aura: "verde", scene: "foresta", bowType: "longbow", useMain: false } },
   { id: "elfo", label: "Elfo dei boschi", look: { body: "donna", style: "medievale", top: "incrociata", shirt: "#3c6e71", trim: "#d9b45a", bottom: "calzamaglia", pants: "#2f4a2a", footwear: "stivali-alti", ears: "punta", hair: "lunghi", hairColor: "#e9e4d8", hairAcc: "filo", cape: true, capeColor: "#2f4a2a", clasp: "foglia", hat: "alloro", scene: "foresta", bowType: "flatbow", useMain: false, fletchStyle: "parabolica" } },
   { id: "druido", label: "Druido", look: { body: "uomo", style: "medievale", top: "tunica-lunga", shirt: "#e9e4d8", trim: "#4b6b2e", bottom: "brache", pants: "#6b5a48", footwear: "sandali", age: "anziano", hair: "lunghi", hairColor: "#e5e5e5", beard: "lunga", beardColor: "#e5e5e5", hat: "alloro", amulet: true, scene: "rovine", bowType: "longbow", useMain: false } },
   { id: "cacciatrice", label: "Cacciatrice", look: { body: "donna", style: "medievale", top: "corpetto", shirt: "#7f5539", trim: "#dda15e", bottom: "larghi", pants: "#3a2a1e", footwear: "mocassini", hair: "trecce", hairColor: "#5e3b22", hairAcc: "piume", paint: "guance", quiverStyle: "decorata", scene: "autunno", bowType: "flatbow", useMain: false, fletchStyle: "scudo" } },
