@@ -4,6 +4,8 @@ import { useLoad } from "@/lib/arcieri/use-load";
 import type { AvatarLook } from "@/lib/arcieri/avatar";
 import { AvatarFace } from "./archer-avatar";
 import { Glyph } from "./icons";
+import { garaShareText } from "@/lib/arcieri/gara-share";
+import { openExternal, whatsappLink } from "@/lib/arcieri/native";
 
 type Comps = Awaited<ReturnType<typeof listCompetitions>>["competitions"];
 type Comp = Comps[number];
@@ -99,7 +101,7 @@ export function CompanyLanes({ rows, meId, looks }: { rows: PzRow[]; meId: strin
  * l'elenco delle piazzole pubblicato sul portale FITAST. Finché l'elenco non c'è, chi della compagnia ci va.
  * `compact`: una riga sola (sotto lo stemma della compagnia), che porta alla scheda Gare.
  */
-export function NextGaraCard({ meId, looks, compact = false, onOpen }: { meId: string; looks: Record<string, AvatarLook>; compact?: boolean; onOpen?: () => void }) {
+export function NextGaraCard({ meId, looks, compact = false, onOpen, companyName }: { meId: string; looks: Record<string, AvatarLook>; compact?: boolean; onOpen?: () => void; companyName?: string }) {
   const { data } = useLoad("gare-prossima", () => listCompetitions());
   const today = romeDayKey(new Date().toISOString());
   const comp = data ? pickNextGara(data.competitions, today) : null;
@@ -132,6 +134,19 @@ export function NextGaraCard({ meId, looks, compact = false, onOpen }: { meId: s
   }
 
   const groups = byPiazzola(pz);
+  const shareText = garaShareText(
+    {
+      name: comp.name,
+      startsOn: comp.startsOn,
+      place: comp.place,
+      step: comp.fitast?.step ?? null,
+      champ,
+      company: companyName,
+      lanes: pz.map((r) => ({ name: r.name, piazzola: r.piazzola })),
+      going: going.map((r) => r.nickname || r.givenName || [r.givenName, r.familyName].filter(Boolean).join(" ")).filter(Boolean),
+    },
+    today,
+  );
   return (
     <section className="aa-next-gara relative overflow-hidden rounded-[var(--radius-card)] border border-hair shadow-card">
       <div className="relative grid gap-3 p-3.5">
@@ -175,6 +190,9 @@ export function NextGaraCard({ meId, looks, compact = false, onOpen }: { meId: s
             ) : null}
           </div>
         )}
+        <button type="button" onClick={() => void openExternal(whatsappLink(shareText))} className="aa-press flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[#25d366] px-4 text-sm font-bold text-[#0b1f12]">
+          <Glyph name="share" size={16} /> Condividi su WhatsApp
+        </button>
       </div>
     </section>
   );

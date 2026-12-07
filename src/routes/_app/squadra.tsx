@@ -16,7 +16,7 @@ import { RankBars } from "@/components/rank-bars";
 import { useLocalState } from "@/lib/arcieri/local-store";
 import { Podium } from "@/components/podium";
 import { useTeamAvatars } from "@/components/avatar-hero";
-import { createFileRoute, Link, useRouterState } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { skillBoard, squadBoard, squadTargets } from "@/lib/arcieri/club.api";
 import { unpackDots, unpackSagoma } from "@/lib/arcieri/dots-pack";
 import { usePrizes } from "@/lib/arcieri/use-prizes";
@@ -203,9 +203,15 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
     if (wasMarket.current) setOpened(undefined);
     wasMarket.current = false;
   }, [hash]);
+  // lasciando il Mercatino l'indirizzo perde il suo #mercatino: così il titolo in alto torna «Compagnia»
+  const router = useRouter();
+  const leaveMarket = () => {
+    if (/^#?mercatino(-\d+)?$/.test(window.location.hash)) router.history.replace(window.location.pathname + window.location.search);
+  };
   const setSection = (x: Section) => {
     setOpened(undefined);
     setStored(x);
+    if (x !== "compagnie") leaveMarket();
   };
   const stored: Section = SECTIONS.some((x) => x.id === sectionRaw) ? (sectionRaw as Section) : sectionRaw === "altro" ? (gareSub === "bersaglio" ? "gare" : "compagnie") : OLD_SECTION[sectionRaw] ?? "arcieri";
   const section: Section = opened ?? stored;
@@ -523,7 +529,7 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
 
       {section === "gare" && gareSub === "gare" ? (
         <>
-          <NextGaraCard meId={me.userId ?? ""} looks={looks} />
+          <NextGaraCard meId={me.userId ?? ""} looks={looks} companyName={company?.name} />
           <GareTab companies={companies.data?.companies ?? NO_COMPANIES} />
         </>
       ) : null}
@@ -531,7 +537,7 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
       {section === "compagnie" ? (
         <div className="aa-subtabs" role="group" aria-label="Compagnie e mercatino">
           {([["compagnie", "Compagnie", "shield"], ["mercatino", "Mercatino", "bag"]] as const).map(([id, label, icon]) => (
-            <button key={id} type="button" aria-pressed={coSub === id} onClick={() => setCoSub(id)} className="aa-subtab">
+            <button key={id} type="button" aria-pressed={coSub === id} onClick={() => { setCoSub(id); if (id !== "mercatino") { setStored("compagnie"); leaveMarket(); } }} className="aa-subtab">
               <Glyph name={icon} size={15} />
               {label}
             </button>
