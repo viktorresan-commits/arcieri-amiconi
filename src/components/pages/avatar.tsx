@@ -1,3 +1,4 @@
+import { WIZARD_STEPS, emptyHist, record, redo, undo, wizardMove } from "@/lib/arcieri/look-history";
 import { MORE_HATS } from "@/components/avatar-hats-more";
 import { holdAnimations } from "@/lib/arcieri/anim-pace";
 import { useEntryState } from "@/lib/arcieri/back-restore";
@@ -30,6 +31,7 @@ import {
   FOUNDER_LOOKS,
   founderOnly,
   randomLook,
+  AVATAR_KEY,
   outfitIdea,
   presetLook,
   tune,
@@ -487,6 +489,31 @@ export function AvatarEditor() {
       window.removeEventListener("scroll", hold, opt);
     };
   }, []);
+  // annulla e ripeti: l'editor salva da sé, quindi un tocco sbagliato deve potersi disfare
+  const [hist, setHist] = useState(() => emptyHist<AvatarLook>());
+  const prevLook = useRef(look);
+  const skipHist = useRef(false);
+  const openedAt = useRef(typeof performance !== "undefined" ? performance.now() : 0);
+  useEffect(() => {
+    const before = prevLook.current;
+    prevLook.current = look;
+    if (before === look) return;
+    if (skipHist.current) {
+      skipHist.current = false;
+      return;
+    }
+    // appena aperto l'editor sistema da sé qualche dettaglio (lo stemma, i valori mancanti): non è una scelta da annullare
+    if (performance.now() - openedAt.current < 1500) return;
+    if (JSON.stringify(before) === JSON.stringify(look)) return;
+    setHist((h) => record(h, before, performance.now()));
+  }, [look]);
+  const stepBack = (dir: "undo" | "redo") => {
+    const u = dir === "undo" ? undo(hist, look) : redo(hist, look);
+    if (!u) return;
+    skipHist.current = true;
+    setHist(u.hist);
+    setLook(u.value);
+  };
   const [tab, setTab] = useEntryState<Tab>("avatar-tab", "corpo");
   const [allBows, setAllBows] = useState(false);
   const [sec, setSec] = useEntryState<Sec>("avatar-sec", "idee");
@@ -528,6 +555,32 @@ export function AvatarEditor() {
   const crestOnCape = look.cape && look.capePattern === "stemma";
   // alcune scelte si vedono solo se c'è l'oggetto: lo accendo insieme
   const setX = (k: ExtraKey, v: string) => setLook((l) => ({ ...l, [k]: v, ...(k === "earringType" ? { earring: true } : k === "pouchType" ? { pouch: true } : k === "clasp" && v !== "nessuno" ? { cape: true } : k === "palette" ? paletteOf(v) : k === "capePattern" && v !== "liscio" ? { cape: true } : {}) }));
+  // creazione guidata: la prima volta (nessun arciere salvato su questo telefono) parte da sola, poi a richiesta
+  const [wiz, setWiz] = useState<number | "start" | null>(() => {
+    try {
+      return localStorage.getItem(AVATAR_KEY) || localStorage.getItem("aa-avatar-wizard") ? null : "start";
+    } catch {
+      return null;
+    }
+  });
+  const endWiz = () => {
+    setWiz(null);
+    try {
+      localStorage.setItem("aa-avatar-wizard", "1");
+    } catch {
+      /* niente memoria: vale per ora */
+    }
+  };
+  const wizGo = (n: number | null) => {
+    if (n == null) {
+      endWiz();
+      pickSec("idee");
+      return;
+    }
+    setWiz(n);
+    pickMode("semplice");
+    pickSec(WIZARD_STEPS[n][0]);
+  };
   const [savedView, setView] = useEntryState<"lato" | "fronte" | "3d">("avatar-view", "lato");
   // la vista 3D non c'è più: chi l'aveva lasciata aperta torna al profilo
   const view = savedView === "fronte" ? "fronte" : "lato";
@@ -575,6 +628,17 @@ export function AvatarEditor() {
         </div>
         <p className="mt-2 text-xs text-white/65">Aspetto, abiti, attrezzatura e sequenza di tiro. Si salva da sé.</p>
       </div>
+      {wiz === "start" ? (
+        <div className="grid gap-2 rounded-[var(--radius-card)] border border-[#7cf0a8]/40 bg-[#7cf0a8]/10 p-3.5">
+          <p className="font-display text-lg font-bold">Crea il tuo arciere in 5 passi</p>
+          <p className="text-sm text-muted">Persona, viso, capelli, abiti e arco, uno alla volta. Poi puoi rifinire tutto quando vuoi.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => wizGo(0)} className="aa-press min-h-11 rounded-full bg-[#7cf0a8] px-5 text-sm font-bold text-[#0b120e]">Inizia</button>
+            <button type="button" onClick={() => setLook((l) => randomLook(l))} className="aa-press min-h-11 rounded-full border border-white/20 px-4 text-sm font-bold">Sorprendimi</button>
+            <button type="button" onClick={endWiz} className="aa-press min-h-11 rounded-full px-3 text-sm font-semibold text-muted">Faccio da solo</button>
+          </div>
+        </div>
+      ) : null}
       <div className="grid grid-cols-2 gap-1 rounded-2xl bg-white/[0.05] p-1" role="tablist" aria-label="Modo dell'editor">
         {([["semplice", "Semplice", "Scorri e tocca"], ["completa", "Completa", "Tutte le regolazioni"]] as const).map(([id, label, sub]) => (
           <button key={id} type="button" role="tab" aria-selected={mode === id} onClick={() => pickMode(id)} className={`aa-press grid rounded-xl px-3 py-2 text-left transition ${mode === id ? "bg-[#7cf0a8] text-[#0b120e] shadow-[0_6px_18px_-8px_rgba(124,240,168,.7)]" : "text-white/80"}`}>
@@ -595,13 +659,26 @@ export function AvatarEditor() {
           ) : (
             <AvatarScene look={shown} height="h-72" phase adaptive />
           )}
+          <div className="absolute left-2 top-2 z-10 flex gap-1 rounded-full bg-black/45 p-1 backdrop-blur">
+            <button type="button" aria-label="Annulla l'ultima scelta" disabled={!hist.past.length} onClick={() => stepBack("undo")} className="grid h-8 w-9 place-items-center rounded-full text-base font-bold text-white disabled:opacity-30">↶</button>
+            <button type="button" aria-label="Ripeti la scelta annullata" disabled={!hist.future.length} onClick={() => stepBack("redo")} className="grid h-8 w-9 place-items-center rounded-full text-base font-bold text-white disabled:opacity-30">↷</button>
+          </div>
           <div className="absolute right-2 top-2 z-10 flex gap-1 rounded-full bg-black/45 p-1 backdrop-blur">
             {([["lato", "Profilo"], ["fronte", "Fronte"]] as const).map(([id, label]) => (
               <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)} className={`min-h-8 rounded-full px-2.5 text-[0.7rem] font-bold ${view === id ? "bg-[#7cf0a8] text-[#0b120e]" : "text-white"}`}>{label}</button>
             ))}
           </div>
         </div>
-          {mode === "semplice" ? (
+          {typeof wiz === "number" ? (
+            <div className="-mx-1 mt-1.5 flex items-center gap-2 rounded-2xl bg-[#0b120e]/90 px-2 py-1.5 backdrop-blur" role="group" aria-label="Creazione guidata">
+              <button type="button" onClick={() => wizGo(wizardMove(wiz, -1))} disabled={wiz === 0} className="aa-press min-h-10 shrink-0 rounded-full border border-white/15 px-3 text-sm font-bold text-white disabled:opacity-30">Indietro</button>
+              <div className="min-w-0 flex-1 text-center">
+                <p className="truncate text-sm font-bold text-white">Passo {wiz + 1} di {WIZARD_STEPS.length} · {WIZARD_STEPS[wiz][1]}</p>
+                <p className="truncate text-[0.68rem] text-white/65">{WIZARD_STEPS[wiz][2]}</p>
+              </div>
+              <button type="button" onClick={() => wizGo(wizardMove(wiz, 1))} className="aa-press min-h-10 shrink-0 rounded-full bg-[#7cf0a8] px-4 text-sm font-bold text-[#0b120e]">{wiz === WIZARD_STEPS.length - 1 ? "Fine" : "Avanti"}</button>
+            </div>
+          ) : mode === "semplice" ? (
             <div className="-mx-1 mt-1.5 flex gap-1.5 overflow-x-auto rounded-2xl bg-[#0b120e]/85 px-1 py-1 backdrop-blur [scrollbar-width:none]" role="tablist" aria-label="Cosa vuoi cambiare">
               {SECS.map(([id, label]) => (
                 <button key={id} type="button" role="tab" aria-selected={sec === id} onClick={() => pickSec(id)} className={`aa-press min-h-10 shrink-0 rounded-full border px-3.5 text-sm font-bold ${sec === id ? "border-[#7cf0a8] bg-[#7cf0a8] text-[#0b120e]" : "border-white/15 bg-white/[0.06] text-white"}`}>{label}</button>
@@ -656,6 +733,7 @@ export function AvatarEditor() {
           <Strip title="Stili pronti" current="" hint="tocca per provarne uno" onPick={(id) => { const p = AVATAR_PRESETS.find((x) => x.id === id); if (p) setLook((l) => presetLook(l, p.look)); }} items={AVATAR_PRESETS.map((p) => ({ id: p.id, label: p.label, preview: <AvatarFace look={{ ...presetLook(shown, p.look), frame: "nessuna" }} className="absolute left-[-6%] top-[-4%] h-[112%] w-[112%]" /> }))} />
               <div className="flex flex-wrap gap-1.5">
                 <button type="button" className="aa-chip" onClick={() => setLook((l) => randomLook(l))}><Glyph name="sparkle" size={14} /> Casuale</button>
+                <button type="button" className="aa-chip" onClick={() => wizGo(0)}>Creazione guidata</button>
                 <button type="button" className="aa-chip" onClick={() => { if (confirm("Ricominciare da capo? L'arciere torna quello di partenza.")) setLook(AVATAR_DEFAULT); }}>Ricomincia da capo</button>
               </div>
             </>
