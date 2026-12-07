@@ -34,7 +34,7 @@ export function useAvatar() {
 }
 
 /** Il campo di tiro dietro l'arciere: cielo che si muove, colline, alberi e un paglione che riceve i tiri. */
-export function AvatarScene({ look, children, height = "h-72", interactive = true, pose, phase = false }: { look: AvatarLook; children?: ReactNode; height?: string; interactive?: boolean; pose?: Pose; phase?: boolean }) {
+export function AvatarScene({ look, children, height = "h-72", interactive = true, pose, phase = false, adaptive = false }: { adaptive?: boolean; look: AvatarLook; children?: ReactNode; height?: string; interactive?: boolean; pose?: Pose; phase?: boolean }) {
   const { sky } = useSky();
   const [phaseName, setPhaseName] = useState("");
   const unmirrored = useMemo(() => (look.lefty ? { ...look, lefty: false } : look), [look]);
@@ -100,7 +100,7 @@ export function AvatarScene({ look, children, height = "h-72", interactive = tru
         </div>
       ))}
       <div className="absolute bottom-0 left-[-6%] h-[96%]">
-        <ArcherAvatar look={unmirrored} pose={pose} className="h-full w-auto" interactive={interactive} onShot={onShot} hideFlight onPhase={phase ? setPhaseName : undefined} />
+        <ArcherAvatar adaptive={adaptive} look={unmirrored} pose={pose} className="h-full w-auto" interactive={interactive} onShot={onShot} hideFlight onPhase={phase ? setPhaseName : undefined} />
       </div>
       </div>
       {phase && phaseName ? (

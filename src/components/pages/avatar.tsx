@@ -1,3 +1,4 @@
+import { holdAnimations } from "@/lib/arcieri/anim-pace";
 import { useEntryState } from "@/lib/arcieri/back-restore";
 import { createContext, memo, useContext, useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
 import { useCrests } from "@/lib/arcieri/crest";
@@ -472,6 +473,19 @@ function OptionSearch({ look, shown, onPick }: { look: AvatarLook; shown: Avatar
 export function AvatarEditor() {
   const { look, setLook, shown, main } = useAvatar();
   const stamp = useDeferredValue(shown);
+  // mentre tocchi o scorri le scelte l'arciere grande si ferma un attimo: il telefono risponde subito al dito
+  useEffect(() => {
+    const hold = () => holdAnimations(700);
+    const opt = { passive: true, capture: true } as const;
+    window.addEventListener("pointerdown", hold, opt);
+    window.addEventListener("touchmove", hold, opt);
+    window.addEventListener("scroll", hold, opt);
+    return () => {
+      window.removeEventListener("pointerdown", hold, opt);
+      window.removeEventListener("touchmove", hold, opt);
+      window.removeEventListener("scroll", hold, opt);
+    };
+  }, []);
   const [tab, setTab] = useEntryState<Tab>("avatar-tab", "corpo");
   const [allBows, setAllBows] = useState(false);
   const [sec, setSec] = useEntryState<Sec>("avatar-sec", "idee");
@@ -578,7 +592,7 @@ export function AvatarEditor() {
               </div>
             </div>
           ) : (
-            <AvatarScene look={shown} height="h-72" phase />
+            <AvatarScene look={shown} height="h-72" phase adaptive />
           )}
           <div className="absolute right-2 top-2 z-10 flex gap-1 rounded-full bg-black/45 p-1 backdrop-blur">
             {([["lato", "Profilo"], ["fronte", "Fronte"], ["3d", "3D"]] as const).map(([id, label]) => (

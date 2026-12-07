@@ -1,3 +1,4 @@
+import { animHeld } from "@/lib/arcieri/anim-pace";
 import { ink, cubicPts, Tufts, Clumps, fanStrokes, MetalDefs } from "./avatar-ink";
 import { PATTERN2_IDS } from "@/lib/arcieri/avatar-more";
 import { EyepatchFront, EyepatchProfile, Marks2Front, Marks2Profile, Pendant, browShape } from "./avatar-more";
@@ -2351,7 +2352,7 @@ export type AvatarDrive = {
  * frecce della volée); le altre sono pose ferme con respiro e battito delle palpebre. Toccandolo, in
  * una posa ferma, scocca una freccia. Con `drive` lo muove il giocatore (tendere, mirare, rilasciare).
  */
-export function ArcherAvatar({ look, className = "h-72 w-auto", interactive = true, pose, onShot, hideFlight = false, still = false, drive, onPhase, wind = -1.4, light }: { look: AvatarLook; className?: string; interactive?: boolean; pose?: Pose; onShot?: () => void; hideFlight?: boolean; still?: boolean; drive?: AvatarDrive | null; onPhase?: (name: string) => void; /** vento in m/s, positivo verso dove guarda l'arciere: muove il mantello */ wind?: number; /** id di un filtro di luce ambiente (scene-2d), applicato dentro l'SVG così resta nitido */ light?: string }) {
+export function ArcherAvatar({ look, className = "h-72 w-auto", interactive = true, pose, onShot, hideFlight = false, still = false, drive, onPhase, wind = -1.4, light, adaptive = false }: { /** si ferma un attimo mentre si tocca o si scorre la pagina (editor) */ adaptive?: boolean; look: AvatarLook; className?: string; interactive?: boolean; pose?: Pose; onShot?: () => void; hideFlight?: boolean; still?: boolean; drive?: AvatarDrive | null; onPhase?: (name: string) => void; /** vento in m/s, positivo verso dove guarda l'arciere: muove il mantello */ wind?: number; /** id di un filtro di luce ambiente (scene-2d), applicato dentro l'SVG così resta nitido */ light?: string }) {
   const uid = (useId().replace(/[^a-zA-Z0-9]/g, "") + "_");
   const mode = drive ? "guidata" : pose ?? look.pose ?? "animata";
   const plan = useMemo(() => routinePlan(look), [look.routine, look.hold, look.volley, look.quiverPlace]);
@@ -2404,6 +2405,11 @@ export function ArcherAvatar({ look, className = "h-72 w-auto", interactive = tr
     const step = 19;
     const frame = (now: number) => {
       const tt = (now - t0) / 1000;
+      // nell'editor, mentre il dito tocca o scorre, l'arciere aspetta: la pagina deve rispondere subito
+      if (adaptive && animHeld(now)) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
       // gesti da fermo: si ridisegna solo mentre il gesto è in corso
       const inMove = !frozen || !idleCfg || tt % idleCfg[0] < idleCfg[1] + 0.08;
       if (inMove && now - last > step && !document.hidden && visible.current) {
@@ -2414,7 +2420,7 @@ export function ArcherAvatar({ look, className = "h-72 w-auto", interactive = tr
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [mode, still, plan, frozen, idleCfg]);
+  }, [mode, still, plan, frozen, idleCfg, adaptive]);
   // il gioco guida l'arciere: il tempo è quello di adesso, a ogni ridisegno chiesto dal gioco
   const t = mode === "guidata" && typeof performance !== "undefined" ? (performance.now() - t0Ref.current) / 1000 : tState;
   // a riposo senza orologio le palpebre sono quelle CSS
