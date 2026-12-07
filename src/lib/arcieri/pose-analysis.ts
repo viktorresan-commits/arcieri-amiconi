@@ -763,7 +763,10 @@ export function detectGear(source: CanvasImageSource, W: number, H: number, lm: 
   const len = Math.hypot(B.x - D.x, B.y - D.y);
   let best = { s: 0, a: 0, o: 0 };
   const scores: number[] = [];
-  for (let da = -10; da <= 10; da += 1) {
+  // La freccia non è sulla retta polso-polso: appoggia sopra la mano dell'arco, e quel polso sta 5-8 cm più
+  // in basso; con un allungo di 70 cm sono già 6°, più l'errore dei punti. Con ±10° la freccia vera restava
+  // fuori dalla ricerca e veniva presa una linea storta (dal polso a un oggetto sul muro): si cerca fino a ±18°
+  for (let da = -18; da <= 18; da += 1) {
     const ang = base + (da * Math.PI) / 180;
     const ux = Math.cos(ang);
     const uy = Math.sin(ang);
