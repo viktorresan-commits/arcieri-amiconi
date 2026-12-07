@@ -347,17 +347,17 @@ function CompareWithMe({ them, me, name }: { them: Stats; me: Stats; name: strin
   );
 }
 
-/** Incarichi: il fondatore nomina presidente e allenatore; il presidente della compagnia solo gli allenatori. */
+/** Incarichi: il fondatore nomina admin della compagnia, presidente e allenatore; l'admin della compagnia presidente e allenatore; il presidente solo gli allenatori. */
 function RolesCard({ data }: { data: Board }) {
   const [roles, setRoles] = useState(data.roles);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState("");
   const v = data.viewer;
   const target = roles.level;
-  if (!v.level && !v.leaderHere) return null;
+  if (!v.level && !v.leaderHere && !v.adminHere) return null;
   // il fondatore non lo tocca nessuno
   const locked = target === "super";
-  const run = (key: string, change: Partial<typeof roles>, payload: { leader?: boolean; coach?: boolean }) => {
+  const run = (key: string, change: Partial<typeof roles>, payload: { leader?: boolean; coach?: boolean; companyAdmin?: boolean }) => {
     setErr("");
     setBusy(key);
     setRole({ data: { memberId: data.id, ...payload } })
@@ -370,11 +370,19 @@ function RolesCard({ data }: { data: Board }) {
   };
   const items: { key: string; label: string; hint: string; on: boolean; show: boolean; toggle: () => void }[] = [
     {
+      key: "cadmin",
+      label: "Admin compagnia",
+      hint: roles.companyName ? `Gestisce ${roles.companyName}: uno solo per compagnia` : "Gestisce la sua compagnia: uno solo",
+      on: roles.companyAdmin,
+      show: Boolean(v.level) && !locked,
+      toggle: () => run("cadmin", { companyAdmin: !roles.companyAdmin }, { companyAdmin: !roles.companyAdmin }),
+    },
+    {
       key: "leader",
       label: "Presidente",
       hint: roles.companyName ? `Guida ${roles.companyName}` : "Guida la compagnia",
       on: roles.leader,
-      show: Boolean(v.level) && !locked,
+      show: (Boolean(v.level) || v.adminHere) && !locked,
       toggle: () => run("leader", { leader: !roles.leader }, { leader: !roles.leader }),
     },
     {
@@ -382,7 +390,7 @@ function RolesCard({ data }: { data: Board }) {
       label: "Allenatore",
       hint: "Allievi, schede e progressi",
       on: roles.coach,
-      show: (Boolean(v.level) || v.leaderHere) && !locked,
+      show: (Boolean(v.level) || v.leaderHere || v.adminHere) && !locked,
       toggle: () => run("coach", { coach: !roles.coach }, { coach: !roles.coach }),
     },
   ];

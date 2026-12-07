@@ -1297,7 +1297,7 @@ export const archerBoard = createServerFn({ method: "POST" })
         companyName: coName[0]?.name ?? "",
         companyColor: coName[0]?.color ?? "#1f7a46",
       },
-      viewer: { level: staffLevel(viewer), leaderHere: mineCo.role === "owner" && mineCo.companyId === theirs.companyId, self: member.user_id === context.userId },
+      viewer: { level: staffLevel(viewer), leaderHere: mineCo.role === "owner" && mineCo.companyId === theirs.companyId, adminHere: mineCo.companyId === theirs.companyId && (await isCompanyAdmin(sql, context.userId, theirs.companyId)), self: member.user_id === context.userId },
       games: games.map((g) => {
         let stations: number[] = [];
         try {
