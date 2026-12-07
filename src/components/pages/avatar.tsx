@@ -1,5 +1,5 @@
 import { useEntryState } from "@/lib/arcieri/back-restore";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, memo, useContext, useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
 import { useCrests } from "@/lib/arcieri/crest";
 import { useMemberMaybe } from "@/components/shell";
 import { Link } from "@tanstack/react-router";
@@ -46,6 +46,11 @@ const BODY_NAME: Record<AvatarLook["body"], string> = { uomo: "arciere", donna: 
 const sceneLabel = (id: string) => sceneById(id).label;
 
 type Tab = "corpo" | "viso" | "barba" | "capelli" | "abiti" | "accessori" | "attrezzatura" | "posa" | "scena";
+/** le sezioni dell'editor semplice: una alla volta, sotto l'arciere */
+type Sec = "idee" | "persona" | "viso" | "capelli" | "abiti" | "accessori" | "carattere" | "arco";
+const SECS: [Sec, string][] = [["idee", "Idee"], ["persona", "Persona"], ["viso", "Viso"], ["capelli", "Capelli"], ["abiti", "Abiti"], ["accessori", "Accessori"], ["carattere", "Carattere"], ["arco", "Arco"]];
+/** dove porta «Tutte le regolazioni» da ogni sezione */
+const SEC_TAB: Record<Sec, Tab> = { idee: "abiti", persona: "corpo", viso: "viso", capelli: "capelli", abiti: "abiti", accessori: "accessori", carattere: "posa", arco: "attrezzatura" };
 
 const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 const BODY_LABEL = { uomo: "Uomo", donna: "Donna", ragazzo: "Ragazzo", ragazza: "Ragazza" } as const;
@@ -69,7 +74,17 @@ const FOOT_OPTS: [AvatarLook["footwear"], string][] = [["sportive", "Sportive"],
  * Anteprima disegnata solo quando la scelta arriva sullo schermo (scorrendo la pagina o il nastro), poi resta.
  * Disegnate tutte insieme erano oltre 300 arcieri in miniatura (quasi 300 000 forme): la pagina si fermava.
  */
-function LazyMount({ children, className = "absolute inset-0 block" }: { children: ReactNode; className?: string }) {
+/**
+ * Le miniature si ridisegnano dopo, senza fermare il dito: a ogni tocco si aggiorna subito solo l'arciere
+ * grande, e le miniature (decine di arcieri interi) seguono appena c'è tempo. Il timbro dice quando rifarle.
+ */
+const ThumbStamp = createContext<unknown>(null);
+const Hold = memo(function Hold({ children }: { stamp: unknown; children: ReactNode }) {
+  return <>{children}</>;
+}, (a, b) => a.stamp === b.stamp);
+
+function LazyMount({ children, className = "absolute inset-0 block", stamp }: { children: ReactNode; className?: string; /** per le anteprime che non dipendono dall'arciere di adesso */ stamp?: unknown }) {
+  const ctx = useContext(ThumbStamp);
   const ref = useRef<HTMLSpanElement>(null);
   const [on, setOn] = useState(false);
   useEffect(() => {
@@ -93,7 +108,7 @@ function LazyMount({ children, className = "absolute inset-0 block" }: { childre
   }, [on]);
   return (
     <span ref={ref} className={className}>
-      {on ? children : null}
+      {on ? <Hold stamp={stamp ?? ctx}>{children}</Hold> : null}
     </span>
   );
 }
@@ -199,7 +214,7 @@ function OutfitIdeas({ base, onPick }: { base: AvatarLook; onPick: (l: AvatarLoo
         <div className="grid grid-cols-3 gap-2">
           {list.map((l, i) => (
             <button key={i} type="button" onClick={() => onPick(l)} className="aa-press relative h-36 overflow-hidden rounded-2xl bg-gradient-to-b from-white/[0.07] to-transparent ring-1 ring-white/5" aria-label={`Idea ${i + 1}: prova questo abbigliamento`}>
-              <LazyMount><ArcherFront look={{ ...l, lefty: false }} crop="10 0 180 360" className="h-full w-full" /></LazyMount>
+              <LazyMount stamp={l}><ArcherFront look={{ ...l, lefty: false }} crop="10 0 180 360" className="h-full w-full" /></LazyMount>
             </button>
           ))}
         </div>
@@ -455,8 +470,22 @@ function OptionSearch({ look, shown, onPick }: { look: AvatarLook; shown: Avatar
 /** Personalizzazione dell'arciere della Home: aspetto, abiti e attrezzatura. Si salva da sé. Vive nel Profilo. */
 export function AvatarEditor() {
   const { look, setLook, shown, main } = useAvatar();
+  const stamp = useDeferredValue(shown);
   const [tab, setTab] = useEntryState<Tab>("avatar-tab", "corpo");
   const [allBows, setAllBows] = useState(false);
+  const [sec, setSec] = useEntryState<Sec>("avatar-sec", "idee");
+  const stickyRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  // cambiando sezione le scelte ripartono da sotto l'arciere, anche se eri sceso in fondo alla precedente
+  const pickSec = (id: Sec) => {
+    setSec(id);
+    requestAnimationFrame(() => {
+      const a = stickyRef.current, b = panelRef.current;
+      if (!a || !b) return;
+      const d = b.getBoundingClientRect().top - a.getBoundingClientRect().bottom;
+      if (d < 0) window.scrollBy({ top: d - 12 });
+    });
+  };
   const [mode, setMode] = useState<"semplice" | "completa">(() => {
     try {
       return (localStorage.getItem("aa-avatar-mode") as "semplice" | "completa") || "semplice";
@@ -504,9 +533,14 @@ export function AvatarEditor() {
     />
   ) : null;
   const set = <K extends keyof AvatarLook>(k: K, v: AvatarLook[K]) => setLook((l) => ({ ...l, [k]: v }));
+  /** un nastro delle scelte in più (età, labbra, tavolozze…) */
+  const extra = (k: ExtraKey) => (
+    <Strip key={k} title={EXTRA_OPTIONS[k].label} current={String(look[k] ?? "")} onPick={(id) => setX(k, id)} items={(EXTRA_OPTIONS[k].items as readonly (readonly [string, string])[]).map(([id, label]) => ({ id, label, preview: <ExtraPreview k={k} look={shown} value={id} /> }))} />
+  );
   const opts = <T extends string>(list: readonly T[]) => list.map((id) => ({ id, label: id.charAt(0).toUpperCase() + id.slice(1) }));
 
   return (
+    <ThumbStamp.Provider value={stamp}>
     <div className="grid gap-3">
       <div className="aa-avatar-head relative overflow-hidden rounded-[var(--radius-card)] border border-hair p-3.5" style={{ ["--av" as string]: shown.shirt }}>
         <div className="flex items-center gap-3.5">
@@ -523,7 +557,15 @@ export function AvatarEditor() {
         </div>
         <p className="mt-2 text-xs text-white/65">Aspetto, abiti, attrezzatura e sequenza di tiro. Si salva da sé.</p>
       </div>
-      <div className="sticky top-16 z-10">
+      <div className="grid grid-cols-2 gap-1 rounded-2xl bg-white/[0.05] p-1" role="tablist" aria-label="Modo dell'editor">
+        {([["semplice", "Semplice", "Scorri e tocca"], ["completa", "Completa", "Tutte le regolazioni"]] as const).map(([id, label, sub]) => (
+          <button key={id} type="button" role="tab" aria-selected={mode === id} onClick={() => pickMode(id)} className={`aa-press grid rounded-xl px-3 py-2 text-left transition ${mode === id ? "bg-[#7cf0a8] text-[#0b120e] shadow-[0_6px_18px_-8px_rgba(124,240,168,.7)]" : "text-white/80"}`}>
+            <span className="text-sm font-bold">{label}</span>
+            <span className={`text-[0.66rem] ${mode === id ? "text-[#0b120e]/70" : "text-muted"}`}>{sub}</span>
+          </button>
+        ))}
+      </div>
+      <div ref={stickyRef} className="sticky top-16 z-10">
         <div className="relative">
           {view === "3d" ? (
             <Archer3D look={shown} height="h-72" />
@@ -543,7 +585,15 @@ export function AvatarEditor() {
             ))}
           </div>
         </div>
+          {mode === "semplice" ? (
+            <div className="-mx-1 mt-1.5 flex gap-1.5 overflow-x-auto rounded-2xl bg-[#0b120e]/85 px-1 py-1 backdrop-blur [scrollbar-width:none]" role="tablist" aria-label="Cosa vuoi cambiare">
+              {SECS.map(([id, label]) => (
+                <button key={id} type="button" role="tab" aria-selected={sec === id} onClick={() => pickSec(id)} className={`aa-press min-h-10 shrink-0 rounded-full border px-3.5 text-sm font-bold ${sec === id ? "border-[#7cf0a8] bg-[#7cf0a8] text-[#0b120e]" : "border-white/15 bg-white/[0.06] text-white"}`}>{label}</button>
+              ))}
+            </div>
+          ) : null}
       </div>
+      {mode === "completa" ? <>
       <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 [scrollbar-width:none]">
         {/* la prova del nuovo arciere 3D: pagina nascosta, solo per il Fondatore */}
         {founder ? (
@@ -561,17 +611,12 @@ export function AvatarEditor() {
         <button type="button" className="aa-chip shrink-0" onClick={() => setLook((l) => randomLook(l))}><Glyph name="sparkle" size={14} /> Casuale</button>
         <button type="button" className="aa-chip shrink-0" onClick={() => setLook(AVATAR_DEFAULT)}>Ricomincia</button>
       </div>
-      <AvatarPhotoButton look={shown} />
-      <div className="grid grid-cols-2 gap-1 rounded-2xl bg-white/[0.05] p-1" role="tablist" aria-label="Modo dell'editor">
-        {([["semplice", "Semplice", "Scorri e tocca"], ["completa", "Completa", "Tutte le regolazioni"]] as const).map(([id, label, sub]) => (
-          <button key={id} type="button" role="tab" aria-selected={mode === id} onClick={() => pickMode(id)} className={`aa-press grid rounded-xl px-3 py-2 text-left transition ${mode === id ? "bg-[#7cf0a8] text-[#0b120e] shadow-[0_6px_18px_-8px_rgba(124,240,168,.7)]" : "text-white/80"}`}>
-            <span className="text-sm font-bold">{label}</span>
-            <span className={`text-[0.66rem] ${mode === id ? "text-[#0b120e]/70" : "text-muted"}`}>{sub}</span>
-          </button>
-        ))}
-      </div>
+      </> : null}
+      <div ref={panelRef} className="-mb-3" />
       {mode === "semplice" ? (
         <Card className="grid gap-5">
+          {sec === "idee" ? (
+            <>
           {mineStrip}
           {founder ? (
             <Strip
@@ -592,31 +637,92 @@ export function AvatarEditor() {
             />
           ) : null}
           <OutfitIdeas base={shown} onPick={(l) => setLook(l)} />
-          <Strip title="Posa" current={look.pose} onPick={(id) => set("pose", id as AvatarLook["pose"])} items={POSE_OPTS.map(([id, label]) => ({ id, label, preview: <span className="absolute left-[-14%] top-[-4%] w-[128%]"><ArcherAvatar look={{ ...shown, pose: id, lefty: false }} pose={id === "animata" ? "mira" : id} still interactive={false} className="h-auto w-full" /></span> }))} />
           <Strip title="Stili pronti" current="" hint="tocca per provarne uno" onPick={(id) => { const p = AVATAR_PRESETS.find((x) => x.id === id); if (p) setLook((l) => presetLook(l, p.look)); }} items={AVATAR_PRESETS.map((p) => ({ id: p.id, label: p.label, preview: <AvatarFace look={{ ...presetLook(shown, p.look), frame: "nessuna" }} className="absolute left-[-6%] top-[-4%] h-[112%] w-[112%]" /> }))} />
-          <Strip title="Ambientazione" current={look.scene} onPick={(id) => set("scene", id)} items={scenes.map((sc) => ({ id: sc.id, label: sc.label.replace(" (al chiuso)", ""), preview: <SceneThumb scene={sc.id} sky={sky} className="h-full w-full" /> }))} />
+              <div className="flex flex-wrap gap-1.5">
+                <button type="button" className="aa-chip" onClick={() => setLook((l) => randomLook(l))}><Glyph name="sparkle" size={14} /> Casuale</button>
+                <button type="button" className="aa-chip" onClick={() => { if (confirm("Ricominciare da capo? L'arciere torna quello di partenza.")) setLook(AVATAR_DEFAULT); }}>Ricomincia da capo</button>
+              </div>
+            </>
+          ) : null}
+          {sec === "persona" ? (
+            <>
+            <Row label="Chi è">
+              <div className="grid grid-cols-4 gap-2">
+                {(["uomo", "donna", "ragazzo", "ragazza"] as const).map((b) => (
+                  <Pick key={b} on={look.body === b} label={BODY_LABEL[b]} onClick={() => set("body", b)}>
+                    <AvatarFace look={{ ...shown, body: b, beard: b === "uomo" ? shown.beard : "nessuna", stache: b === "uomo" ? shown.stache : "nessuno" }} className="h-14 w-14 rounded-full" />
+                  </Pick>
+                ))}
+              </div>
+            </Row>
+            <Slider label="Corporatura" value={look.buildW !== "" ? tune(look.buildW, 50, 0, 100) : look.build === "snello" ? 17 : look.build === "robusto" ? 83 : 45} min={0} max={100} onChange={(v) => setLook((l) => ({ ...l, buildW: String(Math.round(v)), build: v < 30 ? "snello" : v > 70 ? "robusto" : "normale" }))} format={(v) => (v < 30 ? "Snella" : v > 70 ? "Robusta" : "Media")} ends={["Snella", "Robusta"]} />
+            <Slider label="Statura" value={tune(look.stature, 50, 0, 100)} min={0} max={100} onChange={(v) => set("stature", String(Math.round(v)))} format={(v) => `${v}%`} ends={["Più basso", "Più alto"]} />
+            <Row label="Carnagione"><Tint value={look.skin} onPick={(c) => set("skin", c)} quick={SKINS} /></Row>
+            <Row label="Mano dell'arco">
+              <Chips value={look.lefty ? "mancino" : "destro"} onChange={(v) => set("lefty", v === "mancino")} options={[{ id: "destro", label: "Destrorso" }, { id: "mancino", label: "Mancino" }]} />
+              <p className="text-xs text-muted">Il mancino tiene l'arco con la destra e tende con la sinistra: in Home tira verso sinistra.</p>
+            </Row>
+            </>
+          ) : null}
+          {sec === "viso" ? (
+            <>
+            <Row label="Forma del viso">
+              <FaceGrid look={shown} current={look.face} items={(["ovale", "tondo", "squadrato", "allungato"] as const).map((id) => ({ id, label: cap(id), patch: { face: id } }))} onPick={(id) => set("face", id as AvatarLook["face"])} />
+            </Row>
+            <Row label="Occhi"><Tint value={look.eyes} onPick={(c) => set("eyes", c)} quick={EYE_COLORS} /></Row>
+              {extra("age")}
+              {extra("eyeShape")}
+              {extra("mouth")}
+          {look.body === "uomo" ? <Strip title="Barba" current={look.beard} onPick={(id) => set("beard", id as AvatarLook["beard"])} items={BEARD_OPTS.map(([id, label]) => ({ id, label, preview: <AvatarFace look={{ ...shown, beard: id, frame: "nessuna" }} className="absolute left-[-30%] top-[-26%] h-[160%] w-[160%]" /> }))} /> : null}
+            </>
+          ) : null}
+          {sec === "capelli" ? (
+            <>
           <Strip title="Capelli" current={look.hair} onPick={(id) => set("hair", id as AvatarLook["hair"])} items={HAIR_OPTS.map(([id, label]) => ({ id, label, preview: <AvatarFace look={{ ...shown, hair: id, hat: "nessuno", frame: "nessuna" }} className="h-full w-full" /> }))} />
           <Row label="Colore dei capelli"><Tint value={look.hairColor} onPick={(c) => set("hairColor", c)} quick={HAIR_COLORS} /></Row>
-          {look.body === "uomo" ? <Strip title="Barba" current={look.beard} onPick={(id) => set("beard", id as AvatarLook["beard"])} items={BEARD_OPTS.map(([id, label]) => ({ id, label, preview: <AvatarFace look={{ ...shown, beard: id, frame: "nessuna" }} className="absolute left-[-30%] top-[-26%] h-[160%] w-[160%]" /> }))} /> : null}
+          <Strip title="In testa" current={look.hat} onPick={(id) => set("hat", id as AvatarLook["hat"])} items={hats.map(([id, label]) => ({ id, label, preview: <AvatarFace look={{ ...shown, hat: id, frame: "nessuna" }} className="h-full w-full" /> }))} />
+            </>
+          ) : null}
+          {sec === "abiti" ? (
+            <>
+          <Strip title="Sopra" current={look.top} onPick={(id) => set("top", id as AvatarLook["top"])} items={[...TOPS.moderno, ...TOPS.medievale].map((t) => ({ id: t.id, label: t.label, preview: <ArcherFront look={{ ...shown, top: t.id, cape: false, lefty: false }} crop="30 70 140 170" className="h-full w-full" /> }))} />
+          <Row label="Colore della veste"><Tint value={look.shirt} onPick={(c) => set("shirt", c)} quick={CLOTH_COLORS} /></Row>
+          <Strip title="Sotto" current={look.bottom} onPick={(id) => set("bottom", id as AvatarLook["bottom"])} items={BOTTOM_OPTS.map(([id, label]) => ({ id, label, preview: <ArcherFront look={{ ...shown, bottom: id, cape: false, lefty: false }} crop="35 180 130 170" className="h-full w-full" /> }))} />
+              <Row label="Colore di pantaloni e gonne"><Tint value={look.pants} onPick={(c) => set("pants", c)} quick={["#2b3440", "#3a2a1e", "#1f3a5f", "#2a4a7a", "#4b4b4b", "#5b4a2e", "#e9e4d8", "#4b6b2e", "#3f4a2e", "#6b4a2e", "#1b1c1f", "#5a3a22"]} /></Row>
+          <Strip title="Ai piedi" current={look.footwear} onPick={(id) => set("footwear", id as AvatarLook["footwear"])} items={FOOT_OPTS.map(([id, label]) => ({ id, label, preview: <ArcherFront look={{ ...shown, footwear: id, cape: false, lefty: false }} crop="45 250 110 110" className="h-full w-full" /> }))} />
+              {extra("palette")}
+            </>
+          ) : null}
+          {sec === "accessori" ? (
+            <>
+          <AccessoryStrip title="Sul viso" items={ACCS_FACE} look={look} shown={shown} onToggle={(k, v) => setLook((l) => ({ ...l, [k]: v }))} />
+          <AccessoryStrip title="Addosso" items={ACCS_BODY} look={look} shown={shown} onToggle={(k, v) => setLook((l) => ({ ...l, [k]: v }))} />
+              {extra("pendant")}
+              {extra("eyepatch")}
           <Row label="Stemma della compagnia">
             <div className="flex flex-wrap gap-1.5">
               <Toggle on={crestOnChest} label="Sul petto" onChange={(v) => setLook((l) => ({ ...l, emblem: v ? "compagnia" : "nessuno", crest: v ? l.crest || myCrest : l.crest }))} />
               <Toggle on={crestOnCape} label="Sul mantello" onChange={(v) => setLook((l) => ({ ...l, cape: v ? true : l.cape, capePattern: v ? "stemma" : "liscio", crest: v ? l.crest || myCrest : l.crest }))} />
             </div>
           </Row>
-          <AccessoryStrip title="Sul viso" items={ACCS_FACE} look={look} shown={shown} onToggle={(k, v) => setLook((l) => ({ ...l, [k]: v }))} />
-          <AccessoryStrip title="Addosso" items={ACCS_BODY} look={look} shown={shown} onToggle={(k, v) => setLook((l) => ({ ...l, [k]: v }))} />
-          {(["palette", "pendant", "eyepatch"] as ExtraKey[]).map((k) => (
-            <Strip key={k} title={EXTRA_OPTIONS[k].label} current={String(look[k] ?? "")} onPick={(id) => setX(k, id)} items={(EXTRA_OPTIONS[k].items as readonly (readonly [string, string])[]).map(([id, label]) => ({ id, label, preview: <ExtraPreview k={k} look={shown} value={id} /> }))} />
-          ))}
-          <Strip title="In testa" current={look.hat} onPick={(id) => set("hat", id as AvatarLook["hat"])} items={hats.map(([id, label]) => ({ id, label, preview: <AvatarFace look={{ ...shown, hat: id, frame: "nessuna" }} className="h-full w-full" /> }))} />
-          <Strip title="Sopra" current={look.top} onPick={(id) => set("top", id as AvatarLook["top"])} items={[...TOPS.moderno, ...TOPS.medievale].map((t) => ({ id: t.id, label: t.label, preview: <ArcherFront look={{ ...shown, top: t.id, cape: false, lefty: false }} crop="30 70 140 170" className="h-full w-full" /> }))} />
-          <Row label="Colore della veste"><Tint value={look.shirt} onPick={(c) => set("shirt", c)} quick={CLOTH_COLORS} /></Row>
-          <Strip title="Sotto" current={look.bottom} onPick={(id) => set("bottom", id as AvatarLook["bottom"])} items={BOTTOM_OPTS.map(([id, label]) => ({ id, label, preview: <ArcherFront look={{ ...shown, bottom: id, cape: false, lefty: false }} crop="35 180 130 170" className="h-full w-full" /> }))} />
-          <Strip title="Ai piedi" current={look.footwear} onPick={(id) => set("footwear", id as AvatarLook["footwear"])} items={FOOT_OPTS.map(([id, label]) => ({ id, label, preview: <ArcherFront look={{ ...shown, footwear: id, cape: false, lefty: false }} crop="45 250 110 110" className="h-full w-full" /> }))} />
+            </>
+          ) : null}
+          {sec === "carattere" ? (
+            <>
+            <Row label="Espressione">
+              <FaceGrid look={shown} current={look.expression} items={(["sorriso", "sereno", "concentrato", "deciso"] as const).map((id) => ({ id, label: cap(id), patch: { expression: id } }))} onPick={(id) => set("expression", id as AvatarLook["expression"])} />
+            </Row>
+          <Strip title="Posa" current={look.pose} onPick={(id) => set("pose", id as AvatarLook["pose"])} items={POSE_OPTS.map(([id, label]) => ({ id, label, preview: <span className="absolute left-[-14%] top-[-4%] w-[128%]"><ArcherAvatar look={{ ...shown, pose: id, lefty: false }} pose={id === "animata" ? "mira" : id} still interactive={false} className="h-auto w-full" /></span> }))} />
+              {extra("idle")}
+          <Strip title="Ambientazione" current={look.scene} onPick={(id) => set("scene", id)} items={scenes.map((sc) => ({ id: sc.id, label: sc.label.replace(" (al chiuso)", ""), preview: <SceneThumb scene={sc.id} sky={sky} className="h-full w-full" /> }))} />
+            </>
+          ) : null}
+          {sec === "arco" ? (
+            <>
           <Strip title="Arco" current={look.bowType} onPick={(id) => setLook((l) => ({ ...l, bowType: id, useMain: false }))} items={BOW_TYPES.map((t) => ({ id: t.id, label: t.label, preview: <span className="absolute left-[-30%] top-[-12%] w-[150%]"><ArcherAvatar look={{ ...shown, bowType: t.id, useMain: false, lefty: false }} pose="mira" still interactive={false} className="h-auto w-full" /></span> }))} />
-          <p className="text-xs text-muted">Altre {Object.values(EXTRA_OPTIONS).reduce((n, o) => n + o.items.length, 0)} scelte: pitture, tatuaggi, stemmi, fantasie, cornici, faretre, penne e molto altro, in Completa.</p>
-          <Button variant="ghost" onClick={() => pickMode("completa")}>Apri l'editor completo</Button>
+            </>
+          ) : null}
+          <Button variant="ghost" onClick={() => { setTab(SEC_TAB[sec]); pickMode("completa"); }}>Tutte le regolazioni: {SECS.find((s) => s[0] === sec)?.[1].toLowerCase()}</Button>
         </Card>
       ) : null}
       {mode === "completa" ? <>
@@ -862,8 +968,10 @@ export function AvatarEditor() {
         <ExtraStrips tab={tab} look={look} shown={shown} set={setX} founder={founder} />
       </Card>
       </> : null}
+      <AvatarPhotoButton look={shown} />
       <Button variant="ghost" onClick={() => history.back()}>Fatto</Button>
     </div>
+    </ThumbStamp.Provider>
   );
 }
 
