@@ -2,6 +2,7 @@ import type { db } from "./access";
 import { championshipName, oursInGara, type GaraTable, type PortalResult, type Who } from "./fitast-ours";
 import { namePattern, pastTables, trustedPast } from "./fitast-past";
 import { seasonTag } from "./stagioni";
+import { garaHeld } from "./gara-held";
 
 type Sql = Awaited<ReturnType<typeof db>>;
 
@@ -187,7 +188,14 @@ export async function garaLoads(sql: Sql, userId: string | null = null): Promise
     if (!c) continue;
     merged.set(k, { user_id: p.user_id, competition_id: id, score: null, rank: null, championship_points: null, lane_count: null, starts_on: c.starts_on, lanes: c.lanes, name: c.name, notes: c.notes, category: "", spot: null, source: "presenza", garaId: fitastIdOf(c.notes) });
   }
-  const entries = [...merged.values()];
+  // Gare rimandate o annullate (anche gli anni del covid): nel portale restano con zero punti, zero campionato
+  // e nessuno spot. Non sono gare fatte: fuori da conteggi, frecce, punti esperienza e classifiche.
+  // Resta chi ha segnato «Ho partecipato».
+  const attended = new Set(presence.map((p) => `${p.user_id}|${Number(p.competition_id)}`));
+  const num = (v: unknown) => (v == null ? null : Number(v));
+  const entries = [...merged.values()].filter(
+    (e) => attended.has(`${e.user_id}|${Number(e.competition_id)}`) || garaHeld({ score: num(e.score), championshipPoints: num(e.championship_points), spot: num(e.spot) }),
+  );
   const laneRows = await sql<{ user_id: string; competition_id: number; n: number; score: number; arrows: string }>`
     select user_id, competition_id, n, score::int as score, arrows from piazzole
     where (${userId}::text is null or user_id = ${userId})`;
