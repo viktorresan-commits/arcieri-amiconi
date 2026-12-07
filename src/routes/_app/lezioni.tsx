@@ -5,7 +5,7 @@ import { LessonArt } from "@/components/lesson-art";
 import { LessonChart } from "@/components/lesson-charts";
 import { Button, Card, PageHead, Segmented } from "@/components/kit";
 import { useEntryState } from "@/lib/arcieri/back-restore";
-import { QuizBody } from "./quiz";
+import { QuizBody } from "@/components/pages/quiz";
 import { Glyph } from "@/components/icons";
 import { LESSONS, LEVELS, type Lesson } from "@/lib/arcieri/lessons";
 import { useLocalState } from "@/lib/arcieri/local-store";

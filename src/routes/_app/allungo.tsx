@@ -4,7 +4,7 @@ import { ArcherFront, FRONT_LIFT, frontScale } from "@/components/archer-front";
 import { useAvatar } from "@/components/avatar-hero";
 import { useEntryState } from "@/lib/arcieri/back-restore";
 import type { AvatarLook } from "@/lib/arcieri/avatar";
-import { TempiBody } from "./tempi";
+import { TempiBody } from "@/components/pages/tempi";
 import { realLb } from "@/lib/arcieri/gear-advice";
 import { Num, Mini, num, fmt } from "@/components/tool-kit";
 import { useLocalState } from "@/lib/arcieri/local-store";

@@ -8,7 +8,7 @@ import { refreshCrests } from "@/lib/arcieri/crest";
 import { companyInvite, createRoleCode, decideRequest, redeemCode, removeFromCompany, requestLeader, setRole, staffOverview } from "@/lib/arcieri/staff.api";
 import { removeTeamMember } from "@/lib/arcieri/account.api";
 import { useEntryState } from "@/lib/arcieri/back-restore";
-import { SegreteriaBody } from "./segreteria";
+import { SegreteriaBody } from "@/components/pages/segreteria";
 import { UtentiPanel } from "@/components/utenti-panel";
 
 export const Route = createFileRoute("/_app/staff")({ component: Page });

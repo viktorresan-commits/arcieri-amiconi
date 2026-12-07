@@ -1,7 +1,7 @@
 import { useEntryState } from "@/lib/arcieri/back-restore";
 import { createFileRoute } from "@tanstack/react-router";
 import { Card, Chips, PageHead, Segmented } from "@/components/kit";
-import { StimaBody } from "./stima";
+import { StimaBody } from "@/components/pages/stima";
 
 export const Route = createFileRoute("/_app/regole")({ component: Page });
 

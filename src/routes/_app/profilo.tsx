@@ -20,7 +20,7 @@ import { Button, Card, ErrorNote, Field, PageHead, Select, TextArea, TextInput }
 import { saveFile } from "@/lib/arcieri/native";
 import { Trasloco } from "@/components/trasloco";
 import { GestureGallery } from "@/components/gesture-gallery";
-import { AvatarEditor } from "./avatar";
+import { AvatarEditor } from "@/components/pages/avatar";
 import { Migrazione } from "@/components/migrazione";
 import { PersonalizePanel } from "@/components/personalize";
 import { AppIcon, Glyph, IconTitle, type IconName } from "@/components/icons";

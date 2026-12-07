@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { CompagniaPage } from "./squadra";
+import { CompagniaPage } from "@/components/pages/squadra";
 
 export const Route = createFileRoute("/_app/gare")({ component: Page });
 
