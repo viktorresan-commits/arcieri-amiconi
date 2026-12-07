@@ -1,10 +1,10 @@
-// Si lancia impacchettata (anatomy-body importa senza estensione): esbuild src/lib/arcieri/arm-roll.test.ts --bundle --platform=node --format=esm --outfile=/tmp/arm-roll.mjs && node --test /tmp/arm-roll.mjs
+// Si lancia impacchettata (anatomy-body importa senza estensione): esbuild src/lib/arcieri/arm-roll.test.ts --bundle --platform=node --format=esm --outfile=/tmp/arm-roll.mjs && node --test /tmp/arm-roll.mjs (dalla cartella del progetto)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { bodyMatrices, type BodyMeta } from "./anatomy-body";
 type V3 = [number, number, number];
-const meta = JSON.parse(fs.readFileSync(new URL("../../../public/anatomia/corpo.json", import.meta.url), "utf8")) as BodyMeta;
+const meta = JSON.parse(fs.readFileSync("public/anatomia/corpo.json", "utf8")) as BodyMeta;
 const R = meta.rest as Record<string, V3>;
 let seed = 7;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
