@@ -16,3 +16,5 @@ jobs:
       - run: cp .github/smoke/open.mjs /tmp/sm/open.mjs && cd /tmp/sm && node open.mjs
       - name: Senza rete
         run: cp .github/smoke/offline.mjs /tmp/sm/offline.mjs && cd /tmp/sm && node offline.mjs
+      - name: Velocità
+        run: cp .github/smoke/speed.mjs /tmp/sm/speed.mjs && cd /tmp/sm && node speed.mjs
