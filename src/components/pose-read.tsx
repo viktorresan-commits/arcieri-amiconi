@@ -1,3 +1,4 @@
+import { frameAdvice } from "@/lib/arcieri/frame-advice";
 import { Glyph, IconLabel, StatusMark } from "./icons";
 import { Link } from "@tanstack/react-router";
 import { Anatomy3D, auraFit, sagomaPainter } from "@/components/anatomy-3d";
@@ -2382,6 +2383,7 @@ function LivePose({ hand, quality, onRecorded }: { hand: Hand; quality: Quality;
   const [lm, setLm] = useState<Landmark[] | null>(null);
   const [m, setM] = useState<Metrics | null>(null);
   const [recording, setRecording] = useState(false);
+  const advice = useMemo(() => frameAdvice(lm), [lm]);
   const [secs, setSecs] = useState(0);
   const [ratio, setRatio] = useState(9 / 16);
   const [saveState, setSaveState] = useState("");
@@ -2713,6 +2715,15 @@ function LivePose({ hand, quality, onRecorded }: { hand: Hand; quality: Quality;
               {full ? <span className="text-xs font-semibold">Chiudi</span> : <Glyph name="expand" size={17} />}
             </button>
           </div>
+        ) : null}
+        {on && !recording ? (
+          // guida all'inquadratura: cornice dove deve stare l'arciere e una riga che dice cosa cambiare
+          <>
+            <div aria-hidden className={cx("pointer-events-none absolute inset-x-[14%] bottom-[9%] top-[7%] rounded-3xl border-2 border-dashed", advice.ok ? "border-emerald-300/80" : "border-white/45")} />
+            <p role="status" className={cx("pointer-events-none absolute inset-x-3 top-14 mx-auto w-fit max-w-[92%] rounded-full px-3 py-1.5 text-center text-xs font-semibold backdrop-blur", advice.ok ? "bg-emerald-400/90 text-black" : "bg-black/70 text-white")}>
+              {advice.text}
+            </p>
+          </>
         ) : null}
         {on && m ? (
           <div className={cx("absolute inset-x-2 grid grid-cols-3 gap-1 rounded-xl bg-black/60 p-1.5 text-center text-[0.7rem] text-white backdrop-blur", full ? "bottom-[calc(max(1rem,env(safe-area-inset-bottom))+3.6rem)]" : "bottom-2")}>
