@@ -7,6 +7,7 @@ import { Anatomy3D } from "./anatomy-3d";
 import { drawCmOf, postureOf, readRecord, unpackLm } from "@/lib/arcieri/gesture-record";
 import { AREA_LABEL } from "@/lib/arcieri/pose-pro";
 import { CoachNotes } from "./coach-notes";
+import { bestToCompare } from "@/lib/arcieri/gesture-best";
 
 const fmtDate = (iso: string) => {
   const d = new Date(iso);
@@ -40,12 +41,18 @@ export function GestureGallery({ reloadKey = 0, initialOpen = null }: { reloadKe
   const a = rows.find((r) => r.id === pick[0]);
   const b = rows.find((r) => r.id === pick[1]);
   const sel = rows.find((r) => r.id === open) ?? null;
+  const best = sel ? bestToCompare(rows, sel.id) : null;
 
   return (
     <div className="grid gap-3">
       {list.loading ? <Loading /> : null}
       {!list.loading && !rows.length ? <Card><p className="text-sm text-muted">Nessuna analisi salvata, per ora. Fai un'analisi e tocca «Salva»: compare qui con tutti i dati.</p></Card> : null}
       {sel ? <GestureDetail row={sel} onClose={() => setOpen(null)} onDelete={() => deleteGesture({ data: { id: sel.id } }).then(() => { setOpen(null); setNonce((n) => n + 1); })} /> : null}
+      {sel && best && !(pick.includes(sel.id) && pick.includes(best.id)) ? (
+        <button type="button" onClick={() => setPick([best.id, sel.id])} className="aa-press min-h-12 rounded-2xl border border-accent px-4 text-sm font-semibold">
+          {best.openIsBest ? `Questa è la tua migliore: confrontala con la seconda (${best.score}/100)` : `Confronta con la tua migliore (${best.score}/100)`}
+        </button>
+      ) : null}
       {sel ? <CoachNotes key={sel.id} gestureId={sel.id} /> : null}
       {scored.length >= 2 ? <Card><Trend rows={scored} /></Card> : null}
       {a && b ? <Card><Compare a={a} b={b} onClose={() => setPick([])} /></Card> : null}

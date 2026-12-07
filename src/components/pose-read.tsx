@@ -13,7 +13,8 @@ import { archeryKit } from "@/lib/arcieri/pose-kit";
 import { buildRecord } from "@/lib/arcieri/gesture-record";
 import { placeLabel, resetLabels } from "@/lib/arcieri/overlay-labels";
 import { audioOnsets, videoAudio } from "@/lib/arcieri/audio-onsets";
-import { rtmEngine, type Box as RtmBox, type RtmEngine } from "@/lib/arcieri/rtm-pose";
+import { rtmCached, rtmEngine, type Box as RtmBox, type RtmEngine } from "@/lib/arcieri/rtm-pose";
+import { askBeforeDownload, netInfo } from "@/lib/arcieri/model-download";
 import { fillRtm, fuseRtm, type RtmRead } from "@/lib/arcieri/rtm-fuse";
 export { archeryKit };
 import {
@@ -386,6 +387,10 @@ export function PoseRead() {
   async function preciseEngine(): Promise<RtmEngine | null> {
     if (!preciseRef.current) return null;
     try {
+      if (askBeforeDownload(netInfo(), await rtmCached()) && !confirm("La lettura precisa scarica 60 MB la prima volta, e adesso sei sulla rete del telefono.\n\nOK: la scarico ora.\nAnnulla: analizzo senza, e la scarico quando sei in Wi-Fi.")) {
+        setRtmNote("Lettura precisa rimandata al Wi-Fi: questa analisi usa solo MediaPipe.");
+        return null;
+      }
       setBusy("Preparo la lettura precisa (RTMW)…");
       const e = await rtmEngine((done, total) => setBusy(`Scarico il modello della lettura precisa: ${Math.round((done / total) * 100)}% di 60 MB (solo la prima volta)`));
       setRtmNote(`Lettura doppia: MediaPipe + RTMW${e.ep === "webgpu" ? " (scheda grafica)" : ""}.`);

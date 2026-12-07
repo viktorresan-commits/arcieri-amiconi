@@ -197,6 +197,19 @@ async function session(ort: Ort, model: Uint8Array, check: (s: Session) => Promi
 }
 
 let engineJob: Promise<RtmEngine> | null = null;
+/** il modello RTMW è già nella memoria del telefono (niente da scaricare) */
+export async function rtmCached(): Promise<boolean> {
+  if (engineJob) return true;
+  try {
+    if (typeof caches === "undefined") return false;
+    const cache = await caches.open(CACHE);
+    for (const url of [...POSE_PARTS, ...DET_PARTS]) if (!(await cache.match(url))) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 let progressFn: ((done: number, total: number) => void) | null = null;
 
 /** il motore RTMW (una volta sola per pagina); onProgress segue il download la prima volta */

@@ -1,3 +1,4 @@
+import { RECAP_MIN_ARROWS } from "./session-recap";
 import { createServerFn } from "@tanstack/react-start";
 import { garaLoads } from "./gara-volume";
 import { authMiddleware } from "@/lib/auth/middleware";
@@ -422,6 +423,23 @@ export const getSession = createServerFn({ method: "POST" })
         };
       }
     }
+    // sessioni uguali fatte prima (stessa distanza e bersaglio, almeno RECAP_MIN_ARROWS frecce segnate): per il riepilogo e il record
+    let past: { startedAt: string; arrows: number; avg: number }[] = [];
+    if (own && asNum(row.arrows) >= RECAP_MIN_ARROWS) {
+      const before = await sql.query<{ started_at: unknown; arrows: number; points: number }>(
+        `select s.started_at, count(sh.id)::int as arrows, coalesce(sum(sh.score),0)::int as points
+         from sessions s
+         join shots sh on sh.session_id = s.id
+         where s.user_id = $1 and s.distance_m = $2 and s.face = $3 and s.id <> $4
+           and s.started_at < $5 and s.ended_at is not null
+         group by s.id, s.started_at
+         having count(sh.id) >= $6
+         order by s.started_at desc
+         limit 200`,
+        [context.userId, row.distance_m, row.face, data.id, row.started_at, RECAP_MIN_ARROWS],
+      );
+      past = before.map((r) => ({ startedAt: asIso(r.started_at), arrows: asNum(r.arrows), avg: asNum(r.points) / Math.max(1, asNum(r.arrows)) }));
+    }
     // schede delle frecce dell'assetto: numeri (da/quante) e colori, per numerare i colpi
     let arrowSpecs = "";
     if (row.setup_id) {
@@ -439,6 +457,7 @@ export const getSession = createServerFn({ method: "POST" })
       /** l'allenamento è tuo: puoi cambiarne l'attrezzatura (le configurazioni sono le tue) */
       own,
       prior,
+      past,
       arrowSpecs,
       arrowSets,
       shots: shots.map((s) => ({

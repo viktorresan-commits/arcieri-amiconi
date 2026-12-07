@@ -18,6 +18,7 @@ import { SagomaLab } from "@/components/sagoma-lab";
 import { BoarTarget } from "@/components/boar-target";
 import { AimPick } from "@/components/aim-pick";
 import { CoachNotes } from "@/components/coach-notes";
+import { SessionRecap } from "@/components/session-recap";
 
 export const Route = createFileRoute("/_app/allenamento/$id")({ component: Page });
 
@@ -84,6 +85,14 @@ function Page() {
           onSaved={() => setNonce((n) => n + 1)}
         />
       )}
+      {data.own && !editing ? (
+        <SessionRecap
+          id={numeric}
+          endedAt={data.session.endedAt ?? null}
+          past={data.past ?? []}
+          now={{ arrows: tally.arrows, volume, avg: tally.avg, points: tally.points, distanceM: data.session.distanceM, faceLabel: face.label, startedAt: data.session.startedAt }}
+        />
+      ) : null}
       {plan && !editing ? (
         <Card>
           <p className="text-xs uppercase tracking-wide text-muted">Rispetto alle sessioni precedenti</p>
