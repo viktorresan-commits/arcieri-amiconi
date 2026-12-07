@@ -1,3 +1,5 @@
+import { isMoreHat } from "@/components/avatar-hats-more";
+import { FantasyFx, FantasyHead } from "@/components/avatar-fantasy";
 import { animHeld } from "@/lib/arcieri/anim-pace";
 import { ink, cubicPts, Tufts, Clumps, fanStrokes, MetalDefs } from "./avatar-ink";
 import { PATTERN2_IDS } from "@/lib/arcieri/avatar-more";
@@ -1810,6 +1812,7 @@ function Head({ look, H, face, blink, uid, t, cssBlink = false }: { look: Avatar
       ) : null}
       <g transform={capOn ? undefined : turnHat(look, 151)}>
         <Hat look={look} uid={uid} />
+        <FantasyHead look={look} view="side" uid={uid} />
       </g>
       {look.sunglasses ? (
         <g>
@@ -1967,7 +1970,7 @@ function Beard({ look, uid }: { look: AvatarLook; uid: string }) {
 
 /** Ciocche e riflessi sopra i capelli: danno volume e verso alla pettinatura. */
 function HairStrands({ look }: { look: AvatarLook }) {
-  if (["calvo", "rasati", "cresta", "undercut", "vichinga", "dread"].includes(look.hair) || ["cappuccio", "elmo", "bandana", "tesa", "robin", "cuffia"].includes(look.hat)) return null;
+  if (["calvo", "rasati", "cresta", "undercut", "vichinga", "dread"].includes(look.hair) || (["cappuccio", "elmo", "bandana", "tesa", "robin", "cuffia"].includes(look.hat) || isMoreHat(look.hat))) return null;
   const hi = shade(look.hairColor, 0.38);
   const lo = shade(look.hairColor, -0.42);
   const curly = look.hair === "ricci" || look.hair === "afro";
@@ -2125,7 +2128,7 @@ function Hat({ look, uid }: { look: AvatarLook; uid: string }) {
   // cappuccio e cuffia su misura di Simone restano qui; gli altri copricapi sono in avatar-hats
   const node = look.hat === "cappuccio" || (look.hat === "cuffia" && look.special === "simone-inverno") ? HatShape({ look }) : SideHat({ look, uid });
   if (!node) return null;
-  const kind: ProfileWeave = look.hat === "cuffia" && look.special !== "simone-inverno" ? "knit" : look.hat === "elmo" || look.hat === "corona" || look.hat === "cerchietto" ? "metal" : "felt";
+  const kind: ProfileWeave = look.hat === "cuffia" && look.special !== "simone-inverno" ? "knit" : look.hat === "elmo" || look.hat === "corona" || look.hat === "cerchietto" || look.hat === "vichingo" ? "metal" : "felt";
   return (
     <g>
       {node}
@@ -2533,7 +2536,9 @@ export function ArcherAvatar({ look, className = "h-72 w-auto", interactive = tr
         <ellipse cx="150" cy="339.5" rx="40" ry="3.6" fill="#000" opacity="0.26" />
         {/* luce di contorno (calda davanti, fredda dietro); nel gioco no, la figura si muove di continuo */}
         <g transform={`translate(150 342) scale(${((kid ? 0.8 : 1) * (0.9 + (tune(look.stature, 50, 0, 100) / 100) * 0.2)).toFixed(3)}) translate(-150 -342)`}>
+          <FantasyFx look={look} view="side" layer="back" uid={uid} />
           <Figure look={look} def={def} t={t} flying={hideFlight ? null : flying} blink={blink} uid={uid} wind={wind} cssBlink={cssBlink} />
+          <FantasyFx look={look} view="side" layer="front" uid={uid} />
         </g>
       </g>
     </svg>
@@ -2839,7 +2844,7 @@ export function AvatarFace({ look, className = "h-10 w-10", bare = false, part }
       {[0, 1, 2, 3, 4].map((i) => <ellipse key={`r${i}`} cx={50 + rx + 2} cy={fy + 4 + i * 8} rx={4.6 - i * 0.3} ry="5" stroke={shade(hair, -0.4)} strokeWidth="0.6" />)}
     </g>
   );
-  const strands = ["calvo", "rasati", "cresta", "afro", "ricci", "undercut", "vichinga", "dread"].includes(look.hair) || capOn || ["bandana", "tesa", "robin", "cuffia"].includes(look.hat) ? null : (
+  const strands = ["calvo", "rasati", "cresta", "afro", "ricci", "undercut", "vichinga", "dread"].includes(look.hair) || capOn || (["bandana", "tesa", "robin", "cuffia"].includes(look.hat) || isMoreHat(look.hat)) ? null : (
     <g fill="none" strokeLinecap="round">
       <path d={`M${50 - rx + 5} ${fy - ry + 4} Q50 ${fy - ry - 4} ${50 + rx - 5} ${fy - ry + 4}`} stroke={shade(hair, 0.4)} strokeOpacity="0.45" strokeWidth="0.7" />
       <path d={`M${50 - rx + 2} ${fy - 6} Q${50 - rx / 2 + 1} ${fy - ry + 3} 46 ${fy - ry + 1} M54 ${fy - ry + 1} Q${50 + rx / 2 - 1} ${fy - ry + 3} ${50 + rx - 2} ${fy - 6}`} stroke={shade(hair, -0.4)} strokeOpacity="0.45" strokeWidth="0.8" />
@@ -3342,7 +3347,7 @@ export function AvatarFace({ look, className = "h-10 w-10", bare = false, part }
         ) : null}
         </g>
   );
-  const hatMat = look.hat === "cuffia" && look.special !== "simone-inverno" ? "knit" : look.hat === "elmo" || look.hat === "corona" || look.hat === "cerchietto" ? "metal" : "felt";
+  const hatMat = look.hat === "cuffia" && look.special !== "simone-inverno" ? "knit" : look.hat === "elmo" || look.hat === "corona" || look.hat === "cerchietto" || look.hat === "vichingo" ? "metal" : "felt";
   return (
     <svg viewBox="0 0 100 100" className={className} role="img" aria-label="Volto dell'arciere" overflow={bare ? "visible" : undefined}>
       <defs>
@@ -3601,6 +3606,7 @@ export function AvatarFace({ look, className = "h-10 w-10", bare = false, part }
         {capNode ? paintOver(capNode, "capx", "felt", [8, fy - ry - 32, 84, 104 - (fy - ry - 32)], 31) : null}
         {hatGroup}
         {look.hat !== "nessuno" && look.hat !== "cappuccio" ? paintOver(hatGroup, "hatx", hatMat, [4, fy - ry - 42, 92, ry + 38], 33) : null}
+        <FantasyHead look={look} view="face" uid={uid} top={fy - ry - 3} />
         {look.warpaint ? <g>{[0, 5].map((d) => <g key={d}><PaintStroke a={[41, fy + 3.5 + d]} b={[32.5, fy + 1.5 + d]} bend={0.8} w={2.3 - d * 0.05} color="#2a3a5a" /><PaintStroke a={[59, fy + 3.5 + d]} b={[67.5, fy + 1.5 + d]} bend={-0.8} w={2.3 - d * 0.05} color="#2a3a5a" /></g>)}</g> : null}
         {look.scar ? <path d={`M56 ${eyeY - 12} L62 ${eyeY + 10} M57 ${eyeY - 6} l3 -1 M59 ${eyeY + 3} l3 -1`} stroke={shade(skin, -0.42)} strokeWidth="1.2" strokeLinecap="round" /> : null}
         {look.mask ? <path d={`M${50 - rx} ${fy + 3} Q50 ${fy} ${50 + rx} ${fy + 3} C${50 + rx} ${fy + ry} ${50 - rx} ${fy + ry} ${50 - rx} ${fy + 3} Z`} fill={look.cowlColor} /> : null}

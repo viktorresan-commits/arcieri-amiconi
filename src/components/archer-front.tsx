@@ -1,3 +1,4 @@
+import { FantasyFx } from "@/components/avatar-fantasy";
 import { useId } from "react";
 import { tune, type AvatarLook, nearSide, sideOf } from "@/lib/arcieri/avatar";
 import { Aura, AvatarFace, blend, bodyWidth, CAPE_CLOTH, shade } from "./archer-avatar";
@@ -302,7 +303,7 @@ export function ArcherFront({ look, className = "h-96 w-auto", crop, fit = false
   );
   const splay = 4;
   return (
-    <svg viewBox={crop ?? "0 0 200 370"} className={className} style={crop ? undefined : { aspectRatio: "200 / 370" }} role="img" aria-label="L'arciere di fronte">
+    <svg viewBox={crop ?? "0 0 200 370"} className={className} style={crop ? undefined : { aspectRatio: "200 / 370" }} overflow={look.fxHead && look.fxHead !== "nessuno" ? "visible" : undefined} role="img" aria-label="L'arciere di fronte">
       <defs>
         {/* volume dipinto sopra gli abiti: luce da sinistra, ombra sul fianco destro, ombra sotto il petto e sotto la cintura */}
         <linearGradient id={`${uid}vol`} x1="0" x2="1">
@@ -410,6 +411,7 @@ export function ArcherFront({ look, className = "h-96 w-auto", crop, fit = false
       <g transform={`translate(100 360) scale(${(fit ? 1 : frontScale(look)).toFixed(3)}) translate(-100 -360)`}>
         {/* ombra a terra morbida, più scura sotto i piedi */}
         <ellipse cx="100" cy="356" rx="70" ry="8.5" fill={`url(#${uid}rimg)`} />
+        <FantasyFx look={look} view="front" layer="back" uid={uid} />
         <ellipse cx="100" cy="355" rx="34" ry="3.4" fill="#000" opacity="0.28" />
         <g>
         <g className={live ? "aa-front-sway" : undefined}>
@@ -827,6 +829,7 @@ export function ArcherFront({ look, className = "h-96 w-auto", crop, fit = false
         </g>
         </g>
         </g>
+        <FantasyFx look={look} view="front" layer="front" uid={uid} />
       </g>
     </svg>
   );

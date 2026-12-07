@@ -6,6 +6,7 @@
  */
 import { Fragment, type ReactNode } from "react";
 import type { AvatarLook } from "@/lib/arcieri/avatar";
+import { FaceHatMore, SideHatMore, isMoreHat } from "@/components/avatar-hats-more";
 
 const f = (n: number) => n.toFixed(2);
 const INK = "#1b130d";
@@ -98,6 +99,7 @@ export function FaceHat({ look, uid, rx, ry, fy }: { look: AvatarLook; uid: stri
   const R = 50 + rx;
   const top = fy - ry;
   const cl = `url(#${uid}hcl)`;
+  if (isMoreHat(look.hat)) return <FaceHatMore look={look} uid={uid} rx={rx} ry={ry} fy={fy} />;
   switch (look.hat) {
     case "berretto":
       return (
@@ -368,6 +370,7 @@ export function MailCoif({ uid }: { uid: string }) {
 export function SideHat({ look, uid }: { look: AvatarLook; uid: string }): ReactNode {
   const c = look.hatColor;
   const cl = `url(#${uid}hcl)`;
+  if (isMoreHat(look.hat)) return SideHatMore({ look, uid });
   switch (look.hat) {
     case "berretto":
       return (

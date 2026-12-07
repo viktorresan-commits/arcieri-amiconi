@@ -1,3 +1,4 @@
+import { MORE_HATS } from "@/components/avatar-hats-more";
 import { holdAnimations } from "@/lib/arcieri/anim-pace";
 import { useEntryState } from "@/lib/arcieri/back-restore";
 import { createContext, memo, useContext, useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
@@ -48,10 +49,10 @@ const sceneLabel = (id: string) => sceneById(id).label;
 
 type Tab = "corpo" | "viso" | "barba" | "capelli" | "abiti" | "accessori" | "attrezzatura" | "posa" | "scena";
 /** le sezioni dell'editor semplice: una alla volta, sotto l'arciere */
-type Sec = "idee" | "persona" | "viso" | "capelli" | "abiti" | "accessori" | "carattere" | "arco";
-const SECS: [Sec, string][] = [["idee", "Idee"], ["persona", "Persona"], ["viso", "Viso"], ["capelli", "Capelli"], ["abiti", "Abiti"], ["accessori", "Accessori"], ["carattere", "Carattere"], ["arco", "Arco"]];
+type Sec = "idee" | "persona" | "viso" | "capelli" | "abiti" | "accessori" | "fantasy" | "carattere" | "arco";
+const SECS: [Sec, string][] = [["idee", "Idee"], ["persona", "Persona"], ["viso", "Viso"], ["capelli", "Capelli"], ["abiti", "Abiti"], ["accessori", "Accessori"], ["fantasy", "Fantasy"], ["carattere", "Carattere"], ["arco", "Arco"]];
 /** dove porta «Tutte le regolazioni» da ogni sezione */
-const SEC_TAB: Record<Sec, Tab> = { idee: "abiti", persona: "corpo", viso: "viso", capelli: "capelli", abiti: "abiti", accessori: "accessori", carattere: "posa", arco: "attrezzatura" };
+const SEC_TAB: Record<Sec, Tab> = { idee: "abiti", persona: "corpo", viso: "viso", capelli: "capelli", abiti: "abiti", accessori: "accessori", fantasy: "accessori", carattere: "posa", arco: "attrezzatura" };
 
 const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 const BODY_LABEL = { uomo: "Uomo", donna: "Donna", ragazzo: "Ragazzo", ragazza: "Ragazza" } as const;
@@ -62,7 +63,7 @@ const HAIR_OPTS: [AvatarLook["hair"], string][] = [
   ["corti", "Corti"], ["spettinati", "Spettinati"], ["rasati", "Rasati"], ["frangia", "Con frangia"], ["ciuffo", "Ciuffo"], ["undercut", "Rasati ai lati"], ["mossi", "Mossi"], ["ricci", "Ricci"], ["afro", "Afro"], ["dread", "Dread"],
   ["lunghi", "Lunghi"], ["lunghi-mossi", "Lunghi mossi"], ["coda", "Coda"], ["coda-alta", "Coda alta"], ["raccolti", "Raccolti in alto"], ["chignon", "Chignon"], ["treccia", "Treccia"], ["trecce", "Due trecce"], ["vichinga", "Treccia vichinga"], ["codini", "Codini"], ["caschetto", "Caschetto"], ["cresta", "Cresta"], ["calvo", "Calvo"],
 ];
-const HAT_OPTS: [AvatarLook["hat"], string][] = [["nessuno", "Niente"], ["berretto", "Berretto"], ["cuffia", "Cuffia"], ["fascia", "Fascia"], ["bandana", "Bandana"], ["piuma", "Con piuma"], ["robin", "A punta"], ["tesa", "Tesa larga"], ["cappuccio", "Cappuccio"], ["cerchietto", "Diadema"], ["alloro", "Alloro"], ["elmo", "Elmo"]];
+const HAT_OPTS: [AvatarLook["hat"], string][] = [["nessuno", "Niente"], ["berretto", "Berretto"], ["cuffia", "Cuffia"], ["fascia", "Fascia"], ["bandana", "Bandana"], ["piuma", "Con piuma"], ["robin", "A punta"], ["tesa", "Tesa larga"], ["cappuccio", "Cappuccio"], ["cerchietto", "Diadema"], ["alloro", "Alloro"], ["elmo", "Elmo"], ...(MORE_HATS as unknown as [AvatarLook["hat"], string][])];
 const BOTTOM_OPTS: [AvatarLook["bottom"], string][] = [["pantaloni", "Pantaloni"], ["jeans", "Jeans"], ["cargo", "Con tasche"], ["pantaloncini", "Pantaloncini"], ["calzamaglia", "Calzamaglia"], ["brache", "Brache"], ["larghi", "Larghi"], ["gonna", "Gonnellino"]];
 const POSE_OPTS: [AvatarLook["pose"], string][] = [["animata", "Tira in continuo"], ["riposo", "Posizione"], ["incocco", "Incocca"], ["mira", "Mira"], ["accompagna", "Accompagna"], ["vittoria", "Vittoria"], ["esulta", "Esulta"], ["fiero", "Fiero"], ["saluto", "Saluto"], ["pensa", "Pensa"], ["mostra", "Mostra l'arco"], ["spalla", "Arco imbracciato"]];
 const FOOT_OPTS: [AvatarLook["footwear"], string][] = [["sportive", "Sportive"], ["stivaletti", "Stivaletti"], ["scarponi", "Scarponi"], ["mocassini", "Mocassini"], ["sandali", "Sandali"], ["stivali", "Stivali"], ["stivali-risvolto", "Con risvolto"], ["stivali-alti", "Alti"], ["stivali-pelliccia", "Con pelliccia"]];
@@ -144,6 +145,7 @@ const EXTRA_PREVIEW: Record<ExtraKey, "volto" | "fronte" | "arco" | "testo"> = {
   blush: "volto", age: "volto", mark: "volto", buckle: "fronte", pouchType: "fronte", clasp: "fronte",
   capePattern: "fronte", frame: "volto", idle: "testo",
   aura: "fronte",
+  fxBack: "fronte", fxHead: "fronte", fxAround: "fronte", fxGround: "fronte",
   eyepatch: "volto", browShape: "volto", pendant: "fronte", palette: "fronte",
 };
 /** i colori di una tavolozza, pronti da mettere sull'arciere */
@@ -169,7 +171,7 @@ function ExtraPreview({ k, look, value }: { k: ExtraKey; look: AvatarLook; value
     return <AvatarFace look={k === "frame" ? l : { ...l, frame: "nessuna" }} className={zoom} />;
   }
   if (kind === "fronte") {
-    const crop = k === "buckle" ? "70 165 60 50" : k === "pouchType" ? "40 170 120 70" : k === "quiverStyle" ? "15 160 100 110" : k === "clasp" ? "40 80 120 60" : k === "pendant" ? "62 88 76 62" : k === "palette" ? "15 40 170 320" : k === "capePattern" ? "10 90 180 200" : "40 90 120 130";
+    const crop = k === "fxHead" ? "45 -24 110 110" : k === "fxBack" ? "-10 10 220 220" : k === "fxAround" ? "-10 0 220 260" : k === "fxGround" ? "5 262 190 110" : k === "buckle" ? "70 165 60 50" : k === "pouchType" ? "40 170 120 70" : k === "quiverStyle" ? "15 160 100 110" : k === "clasp" ? "40 80 120 60" : k === "pendant" ? "62 88 76 62" : k === "palette" ? "15 40 170 320" : k === "capePattern" ? "10 90 180 200" : "40 90 120 130";
     return <ArcherFront look={{ ...l, lefty: false }} crop={crop} className="h-full w-full" />;
   }
   if (kind === "arco") {
@@ -721,6 +723,16 @@ export function AvatarEditor() {
               <Toggle on={crestOnCape} label="Sul mantello" onChange={(v) => setLook((l) => ({ ...l, cape: v ? true : l.cape, capePattern: v ? "stemma" : "liscio", crest: v ? l.crest || myCrest : l.crest }))} />
             </div>
           </Row>
+            </>
+          ) : null}
+          {sec === "fantasy" ? (
+            <>
+              <p className="px-1 text-xs text-muted">Cento accessori in quattro posti: uno per posto, tutti abbinabili fra loro e con qualsiasi abito.</p>
+              {extra("fxBack")}
+              {extra("fxHead")}
+              {extra("fxAround")}
+              {extra("fxGround")}
+              {extra("aura")}
             </>
           ) : null}
           {sec === "carattere" ? (

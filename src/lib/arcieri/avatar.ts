@@ -1,4 +1,5 @@
 /** L'arciere della Home: aspetto, abiti, accessori e attrezzatura. Salvato sul telefono e sul profilo. */
+import { FX_AROUND, FX_BACK, FX_GROUND, FX_HEAD } from "./avatar-fantasy";
 import { AURAS } from "./avatar-aura";
 export { auraColor } from "./avatar-aura";
 import { BROWSHAPES, BUCKLES2, CAPE2, CLASPS2, EARRINGS2, EMBLEMS2, EYEPATCHES, FRAMES2, HAIRACC2, MARKS2, PAINTS2, PALETTES, PATTERNS2, PENDANTS, QUIVERS2, TATTOO2 } from "./avatar-more";
@@ -23,7 +24,7 @@ export type AvatarLook = {
   stache: "auto" | "nessuno" | "sottili" | "classici" | "folti" | "manubrio" | "ferro";
   /** colore di barba e baffi ("" = come i capelli) */
   beardColor: string;
-  hat: "nessuno" | "berretto" | "fascia" | "piuma" | "cappuccio" | "elmo" | "bandana" | "robin" | "tesa" | "cerchietto" | "cuffia" | "alloro" | "corona";
+  hat: "nessuno" | "berretto" | "fascia" | "piuma" | "cappuccio" | "elmo" | "bandana" | "robin" | "tesa" | "cerchietto" | "cuffia" | "alloro" | "corona" | "mago" | "tricorno" | "cilindro" | "paglia" | "basco" | "cowboy" | "vichingo" | "turbante" | "colbacco" | "bombetta" | "conico";
   hatColor: string;
   /** stile degli abiti: moderno o medievale */
   style: "moderno" | "medievale";
@@ -150,6 +151,11 @@ export type AvatarLook = {
   idle: string;
   /** alone di luce dietro la figura (stile fantasy): si somma a qualsiasi abito */
   aura: string;
+  /** accessori fantasy: un pezzo per posto (schiena, testa, intorno, ai piedi) */
+  fxBack: string;
+  fxHead: string;
+  fxAround: string;
+  fxGround: string;
   /** benda sull'occhio, ciondolo al collo, forma delle sopracciglia, ultima tavolozza scelta */
   eyepatch: string;
   pendant: string;
@@ -337,6 +343,10 @@ export const AVATAR_DEFAULT: AvatarLook = {
   frame: "nessuna",
   idle: "respiro",
   aura: "nessuna",
+  fxBack: "nessuno",
+  fxHead: "nessuno",
+  fxAround: "nessuno",
+  fxGround: "nessuno",
   eyepatch: "nessuna",
   pendant: "nessuno",
   browShape: "naturali",
@@ -394,6 +404,10 @@ export const EXTRA_OPTIONS = {
   browShape: { label: "Forma delle sopracciglia", tab: "viso", items: BROWSHAPES.map((q) => [q[0], q[1]] as const) },
   pendant: { label: "Ciondolo al collo", tab: "accessori", items: PENDANTS.map((q) => [q[0], q[1]] as const) },
   aura: { label: "Alone di luce", tab: "accessori", items: AURAS.map((q) => [q[0], q[1]] as const) },
+  fxBack: { label: "Fantasy: sulla schiena", tab: "accessori", items: FX_BACK },
+  fxHead: { label: "Fantasy: sulla testa", tab: "accessori", items: FX_HEAD },
+  fxAround: { label: "Fantasy: intorno", tab: "accessori", items: FX_AROUND },
+  fxGround: { label: "Fantasy: ai piedi", tab: "accessori", items: FX_GROUND },
   palette: { label: "Tavolozze di colori (tutti gli abiti)", tab: "abiti", items: PALETTES.map((q) => [q.id, q.label] as const) },
 } as const;
 
