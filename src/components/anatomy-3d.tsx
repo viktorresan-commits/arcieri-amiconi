@@ -1,3 +1,4 @@
+import { diffEdges } from "@/lib/arcieri/ghost-outline";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { boneCal, buildModel, depthMemo, setBowInches, setBowKind, v3, type BoneCal, type Build, type ImageFrame, type Model, type PrePose, type V3 } from "@/lib/arcieri/anatomy-model";
 import { readMainGear } from "@/lib/arcieri/main-gear";
@@ -666,6 +667,25 @@ export function Anatomy3D({
       /* niente memoria: vale per ora */
     }
   };
+  // postura corretta in trasparenza: il corpo resta il tuo, il contorno verde è lo stesso corpo messo come si deve
+  const [ghost, setGhostS] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("sagoma-postura-ombra") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const ghostRef = useRef(ghost);
+  ghostRef.current = ghost;
+  const setPosture = (mode: "tu" | "corretta" | "insieme") => {
+    setFixPose(mode === "corretta");
+    setGhostS(mode === "insieme");
+    try {
+      localStorage.setItem("sagoma-postura-ombra", mode === "insieme" ? "1" : "0");
+    } catch {
+      /* niente memoria: vale per ora */
+    }
+  };
   const setStyle = (v: SagomaStyle) => {
     setStyleS(v);
     try {
@@ -1212,7 +1232,7 @@ export function Anatomy3D({
         });
       }
       const aimKey = am.on ? `${am.mode}|${am.D}|${ac.zoom.toFixed(3)}|${ac.yaw.toFixed(4)}|${ac.pitch.toFixed(4)}|${R.targetReady()}|${am.setup.drawLb},${am.setup.drawIn},${am.setup.grains},${am.setup.lengthIn},${am.setup.bowType}` : "";
-      const key = `${aimKey}|${ready}|${styleRef.current}|${c.yaw.toFixed(4)}|${c.pitch.toFixed(4)}|${c.zoom.toFixed(3)}|${v2 ? `${v2.z},${v2.x},${v2.y}` : ""}|${L0.pelle}${L0.muscolo}${L0.osso}${L0.nervo}${L0.punti}${L0.quote}${realRef.current ? 1 : 0}${fixRef.current ? 1 : 0}|${canvas.clientWidth}x${canvas.clientHeight}|${scale}|${bodyTick}|${R.gearReady()}|${bowInRef.current ?? 0}|${bowKindRef.current}`;
+      const key = `${aimKey}|${ready}|${styleRef.current}|${c.yaw.toFixed(4)}|${c.pitch.toFixed(4)}|${c.zoom.toFixed(3)}|${v2 ? `${v2.z},${v2.x},${v2.y}` : ""}|${L0.pelle}${L0.muscolo}${L0.osso}${L0.nervo}${L0.punti}${L0.quote}${realRef.current ? 1 : 0}${fixRef.current ? 1 : 0}|${canvas.clientWidth}x${canvas.clientHeight}|${scale}|${bodyTick}|${R.gearReady()}|${bowInRef.current ?? 0}|${bowKindRef.current}|${ghostRef.current ? 1 : 0}`;
       // dopo un movimento si disegna ancora un attimo con il corpo leggero, poi una volta con quello pieno; durante il
       // play dal vivo (vista girata) sempre quello leggero: sul telefono il pieno andava a 8-12 immagini al secondo
       const fast = now - lastChange < 450 || dragging.current || playing || Boolean(input.current.playing);
@@ -1364,7 +1384,30 @@ export function Anatomy3D({
           moveDts.length = 0;
         }
       }
+      // postura corretta in trasparenza: da fermi si prende la silhouette del corpo corretto (a metà risoluzione) e
+      // se ne disegna il solo contorno sopra il corpo vero; in movimento si salta, per non rallentare
+      let ghostEdges: number[] | null = null;
+      let gW = 0;
+      let gH = 0;
+      const shot = lastShot.current;
+      if (ghostRef.current && !fixRef.current && !fast && shot?.lm) {
+        const gm = withPosture(true, () => buildModel(shot.lm!, shot.aspect, shot.hand, shot.gear, shot.cal, null, shot.time, shot.pre ?? null));
+        gW = Math.max(1, Math.round(W / 2));
+        gH = Math.max(1, Math.round(H / 2));
+        // le due silhouette alla pari (stessa pelle, stesse mani): resta il contorno solo dove la postura cambia
+        const own = gm ? R.silhouette(model, VP, eye, gW, gH) : null;
+        const mask = own && gm ? R.silhouette(gm, VP, eye, gW, gH) : null;
+        if (own && mask) ghostEdges = diffEdges(own, mask, gW, gH, 4);
+        R.clear(W, H);
+      }
       R.draw(model, VP, eye, time, L, null, fast && slowDevice);
+      if (ghostEdges) {
+        const kx = W / gW;
+        const ky = H / gH;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.fillStyle = "rgba(124, 240, 168, 0.95)";
+        for (let i = 0; i < ghostEdges.length; i += 2) ctx.fillRect(ghostEdges[i] * kx - kx * 0.25, ghostEdges[i + 1] * ky - ky * 0.25, kx * 1.5, ky * 1.5);
+      }
 
       if (sctx) {
         sctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1605,8 +1648,12 @@ export function Anatomy3D({
             {more ? (
               <div className="flex flex-wrap justify-center gap-1">
                 {/* la sagoma come nelle tavole di postura: le parti fuori misura si correggono e restano segnate in oro */}
-                <button type="button" aria-pressed={fixPose} onClick={() => setFixPose(!fixPose)} className={cx(chip, fixPose ? chipOn : chipOff)}>
+                <button type="button" aria-pressed={fixPose} onClick={() => setPosture(fixPose ? "tu" : "corretta")} className={cx(chip, fixPose ? chipOn : chipOff)}>
                   Postura corretta
+                </button>
+                {/* le due insieme: il corpo è il tuo, il contorno verde è lo stesso corpo nella postura corretta */}
+                <button type="button" aria-pressed={ghost && !fixPose} onClick={() => setPosture(ghost && !fixPose ? "tu" : "insieme")} className={cx(chip, ghost && !fixPose ? chipOn : chipOff)}>
+                  Corretta in trasparenza
                 </button>
                 {/* lunghezza dell'arco: dal video (le punte trovate nei fotogrammi) o scelta a mano */}
                 <label className={cx(chip, "relative inline-flex cursor-pointer items-center", bowIn ? chipOn : chipOff)}>
