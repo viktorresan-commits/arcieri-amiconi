@@ -33,6 +33,10 @@ async function visit(label, path, slow) {
   console.log(`VELOCITA ${label} ${JSON.stringify({ ...m, pronta: ready, richieste: n, scaricatiKB: Math.round(bytes / 1024) })}`);
   await page.close();
 }
+await visit("prima-visita-4g", "/login", true);
+await sleep(12000); // la copia sul telefono si salva
+await visit("visita-dopo-4g", "/login", true);
+await visit("visita-dopo-wifi", "/login", false);
 // cosa c'è nei file più grossi dell'avvio, e chi li chiama
 {
   const page = await browser.newPage();
@@ -54,10 +58,6 @@ async function visit(label, path, slow) {
   for (const o of info.out) console.log("VELOCITA file " + JSON.stringify(o));
   await page.close();
 }
-await visit("prima-visita-4g", "/login", true);
-await sleep(12000); // la copia sul telefono si salva
-await visit("visita-dopo-4g", "/login", true);
-await visit("visita-dopo-wifi", "/login", false);
 // tempo del server: salute del database, 5 volte
 for (let i = 0; i < 5; i++) { const t = Date.now(); const r = await fetch(`${base}/api/salute`).catch(() => null); console.log(`VELOCITA server ${r?.status} ${Date.now() - t} ms`); await sleep(400); }
 await browser.close();
