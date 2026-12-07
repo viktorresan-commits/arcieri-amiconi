@@ -33,6 +33,27 @@ async function visit(label, path, slow) {
   console.log(`VELOCITA ${label} ${JSON.stringify({ ...m, pronta: ready, richieste: n, scaricatiKB: Math.round(bytes / 1024) })}`);
   await page.close();
 }
+// cosa c'è nei file più grossi dell'avvio, e chi li chiama
+{
+  const page = await browser.newPage();
+  await page.goto(base + "/login", { waitUntil: "load", timeout: 120000 });
+  await sleep(1500);
+  const info = await page.evaluate(async () => {
+    const pre = [...document.querySelectorAll('link[rel="modulepreload"]')].map((l) => l.href.split("/").pop());
+    const res = performance.getEntriesByType("resource").filter((r) => r.name.endsWith(".js")).sort((a, b) => b.decodedBodySize - a.decodedBodySize).slice(0, 7);
+    const out = [];
+    for (const r of res) {
+      const t = await (await fetch(r.name)).text();
+      const marks = { recharts: /recharts|CartesianGrid/.test(t), avatar: /giubbetto|farsetto/.test(t), scena: /scene-2d|aa-apron/.test(t), tre: /WebGLRenderer/.test(t), react: /react-dom|scheduler/.test(t), router: /tanstack/i.test(t), auth: /better-auth|betterFetch/.test(t), icone: /insegne|viewBox/.test(t), gesto: /mediterranea|scapola/.test(t), zod: /ZodError/.test(t) };
+      const imports = [...t.matchAll(/from"\.\/([^"]+)"/g)].map((m) => m[1].replace(/-[A-Za-z0-9_-]{8}\.js$/, "")).slice(0, 12);
+      out.push({ f: r.name.split("/").pop(), kb: Math.round(r.decodedBodySize / 1024), tipo: r.initiatorType, marks: Object.keys(marks).filter((k) => marks[k]).join(","), imports: imports.join(",") });
+    }
+    return { pre, out };
+  });
+  console.log("VELOCITA preload " + JSON.stringify(info.pre));
+  for (const o of info.out) console.log("VELOCITA file " + JSON.stringify(o));
+  await page.close();
+}
 await visit("prima-visita-4g", "/login", true);
 await sleep(12000); // la copia sul telefono si salva
 await visit("visita-dopo-4g", "/login", true);
