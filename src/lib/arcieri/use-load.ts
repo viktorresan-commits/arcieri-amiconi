@@ -1,3 +1,4 @@
+import { slowNote } from "./app-report";
 import { useEffect, useState } from "react";
 import { forgetOfflinePages } from "./offline-app";
 
@@ -169,6 +170,22 @@ export function staleLoad(key: string) {
   window.dispatchEvent(new CustomEvent(STALE_EV, { detail: key }));
 }
 
+/** una richiesta lenta si segnala (una volta per chiave e per apertura dell'app): il fondatore vede quali e quanto */
+const slowSent = new Set<string>();
+function reportSlow(key: string, clientMs: number, serverMs: number | undefined) {
+  try {
+    const c = (navigator as unknown as { connection?: { effectiveType?: string; rtt?: number } }).connection;
+    const note = slowNote(key, clientMs, serverMs, c?.effectiveType, c?.rtt);
+    if (!note || slowSent.has(key)) return;
+    slowSent.add(key);
+    const body = JSON.stringify({ kind: "lenta", url: location.pathname, ua: navigator.userAgent, errs: [], extra: note });
+    if (navigator.sendBeacon) navigator.sendBeacon("/api/errore", body);
+    else void fetch("/api/errore", { method: "POST", body, keepalive: true });
+  } catch {
+    /* la segnalazione non deve mai rompere niente */
+  }
+}
+
 export function useLoad<T>(key: string, fn: () => Promise<T>) {
   const [data, setData] = useState<T | null>(() => (cache.get(slot(key)) as T | undefined) ?? null);
   const [error, setError] = useState("");
@@ -196,9 +213,11 @@ export function useLoad<T>(key: string, fn: () => Promise<T>) {
     if (known && fresh(id)) return;
     // quali richieste sono ancora in attesa (e da quando): le legge l'avviso «L'app non è partita»
     const waitingOn = ((window as unknown as { __aaPending?: Record<string, number> }).__aaPending ??= {});
-    waitingOn[key] = Date.now();
+    const startedAt = Date.now();
+    waitingOn[key] = startedAt;
     fn()
       .then((got) => {
+        reportSlow(key, Date.now() - startedAt, (got as { serverMs?: number } | null)?.serverMs);
         // dati uguali a quelli già mostrati: si tiene lo stesso oggetto, così la pagina non si ridisegna
         // tutta (tornando sulla Home l'arciere andava a scatti per un ridisegno inutile)
         const old = cache.get(id);

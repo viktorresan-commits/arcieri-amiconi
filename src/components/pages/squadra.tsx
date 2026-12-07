@@ -251,10 +251,15 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
   const shotsOf = (userId: string) => targetsOf.get(userId)?.shots ?? [];
   const sagomaOf = (userId: string) => targetsOf.get(userId)?.sagoma ?? [];
 
-  // la pagina compare tutta insieme: lo stemma della compagnia arriva con l'elenco, non dopo spingendolo giù
-  if (loading || (companies.loading && !companies.data)) return <Loading />;
-  if (error || !data) return <ErrorNote text={error || "Errore"} />;
-  if (people.length === 0) return <Empty title="Ancora nessuno" text="Il primo account apre la compagnia. Gli altri si registrano da soli." />;
+  // la pagina compare subito e si riempie man mano: intestazione, schede, Gare e Compagnie non aspettano i numeri
+  // di tutti gli arcieri (la richiesta più pesante). Solo Arcieri, Classifiche e Bersaglio mostrano l'attesa al loro posto
+  const boardGate = loading && !data
+    ? <div className="grid gap-2"><p className="px-1 text-sm text-muted">Sto contando frecce, gare e podi di tutta la compagnia…</p><Loading /></div>
+    : error || !data
+      ? <ErrorNote text={error || "Errore"} />
+      : people.length === 0
+        ? <Empty title="Ancora nessuno" text="Il primo account apre la compagnia. Gli altri si registrano da soli." />
+        : null;
 
   const bows: string[] = [...new Set<string>(people.map((row) => String(row.bowType ?? "")).filter(Boolean))].sort((a, b) => bowLabel(a).localeCompare(bowLabel(b), "it"));
   const bowOn = bows.includes(bow) ? bow : "";
@@ -327,7 +332,8 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
   return (
     <div className="grid gap-4">
       {linkFor ? <JoinLinkSheet team={linkFor.team} companyName={linkFor.name} onClose={() => { setLinkFor(null); setNonce((n) => n + 1); }} /> : null}
-      {company ? <CompanyHero co={company} canEdit={Boolean(companies.data?.canEdit)} onEdit={() => setEditing("edit")} /> : <PageHead title="Compagnia" />}
+      {/* lo stemma ha già il suo posto mentre arriva: quando compare non spinge giù il resto */}
+      {company ? <CompanyHero co={company} canEdit={Boolean(companies.data?.canEdit)} onEdit={() => setEditing("edit")} /> : companies.loading && !companies.data ? <div className="aa-skel h-28 rounded-2xl" aria-hidden /> : <PageHead title="Compagnia" />}
       {/* la prossima gara in una riga, sempre in vista: chi dei nostri e da quale piazzola (scheda Gare) */}
       {section !== "gare" || gareSub !== "gare" ? <NextGaraCard compact meId={me.userId ?? ""} looks={looks} onOpen={goGare} /> : null}
       {editing !== "none" ? (
@@ -353,7 +359,8 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
       </nav>
       <p className="-mt-2 px-1 text-xs text-muted">{SECTIONS.find((x) => x.id === section)?.lede}</p>
 
-      {section === "arcieri" ? (
+      {section === "arcieri" && boardGate ? boardGate : null}
+      {section === "arcieri" && !boardGate ? (
         <>
           {/* una divisione alla volta: podio, elenco e classifiche seguono la scelta */}
           <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none]">
@@ -402,7 +409,8 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
         </>
       ) : null}
 
-      {section === "classifiche" ? (
+      {section === "classifiche" && boardGate ? boardGate : null}
+      {section === "classifiche" && !boardGate ? (
         <>
           <div className="aa-subtabs" role="group" aria-label="Quali classifiche">
             {([["compagnia", "In compagnia", "team"], ["campionato", "Campionato", "chart"], ["podi", "Podi", "trophy"]] as const).map(([id, label, icon]) => (
@@ -566,7 +574,8 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
         </>
       ) : null}
 
-      {section === "gare" && gareSub === "bersaglio" ? (
+      {section === "gare" && gareSub === "bersaglio" && boardGate ? boardGate : null}
+      {section === "gare" && gareSub === "bersaglio" && !boardGate ? (
         <>
           {/* un solo pannello: di chi, poi un solo grafico che passa da padiglione a sagome, termica e piana */}
           <Card className="grid gap-3">

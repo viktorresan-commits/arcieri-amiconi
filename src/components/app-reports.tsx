@@ -3,7 +3,7 @@ import { Card, ErrorNote, Loading, SectionHead } from "@/components/kit";
 import { useLoad } from "@/lib/arcieri/use-load";
 import { listAppReports } from "@/lib/arcieri/segnalazioni.api";
 
-const KIND: Record<string, string> = { "in-attesa": "In attesa del server", "non-partita": "App non partita" };
+const KIND: Record<string, string> = { "in-attesa": "In attesa del server", "non-partita": "App non partita", lenta: "Richiesta lenta (oltre 6 s)" };
 const phone = (ua: string) => (/Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iPhone" : "Computer") + (/; wv\)/.test(ua) ? " (app)" : "");
 const when = (iso: string) => {
   const d = new Date(iso);
@@ -19,7 +19,7 @@ export function AppReports() {
   if (!data) return null;
   return (
     <Card className="grid gap-2">
-      <SectionHead title="Segnalazioni dell'app" sub="Le manda l'app da sola quando non parte o aspetta il server per più di 12 secondi. Nessun dato personale." />
+      <SectionHead title="Segnalazioni dell'app" sub="Le manda l'app da sola quando non parte, aspetta il server per più di 12 secondi o una richiesta supera i 6 secondi (con il tempo del telefono e quello del server). Nessun dato personale." />
       {data.week.length ? (
         <ul className="grid gap-1 text-sm">
           {data.week.map((g) => (

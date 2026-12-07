@@ -1537,15 +1537,11 @@ export const saveEvent = createServerFn({ method: "POST" })
 export const squadBoard = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
+    const t0 = Date.now();
     const sql = await db();
     await ensureMember(sql, context.userId);
-    const missing = await sql<{ id: string }>`
-      select u.id from "user" u
-      left join members m on m.user_id = u.id
-      where m.id is null`;
-    for (const person of missing) await ensureMember(sql, person.id);
-
-    const everyone = await sql<{
+    // chi non ha ancora la scheda, l'elenco e i compagni partono insieme (erano cinque attese in fila)
+    const everyoneQ = () => sql<{
       id: number; user_id: string; given_name: string; family_name: string; nickname: string; slug: string;
       avatar_color: string; photo_url: string | null; bow_type: string; user_image: string | null; role: string; xp: number | null; fitast_name: string | null; fitast_team: string | null;
     }>`
@@ -1554,8 +1550,22 @@ export const squadBoard = createServerFn({ method: "GET" })
       join "user" u on u.id = m.user_id
       where m.user_id is not null
       order by m.given_name, m.id`;
-    // si vedono solo gli arcieri della propria compagnia
-    const peers = await companyPeers(sql, context.userId);
+    const [missing, firstEveryone, firstPeers] = await Promise.all([
+      sql<{ id: string }>`
+        select u.id from "user" u
+        left join members m on m.user_id = u.id
+        where m.id is null`,
+      everyoneQ(),
+      // si vedono solo gli arcieri della propria compagnia
+      companyPeers(sql, context.userId),
+    ]);
+    let everyone = firstEveryone;
+    let peers = firstPeers;
+    if (missing.length) {
+      // raro (un account appena creato senza scheda): si crea e si rilegge
+      for (const person of missing) await ensureMember(sql, person.id);
+      [everyone, peers] = await Promise.all([everyoneQ(), companyPeers(sql, context.userId)]);
+    }
     const people = everyone.filter((row) => peers.has(row.user_id));
     const ids = people.map((row) => row.user_id);
     // le letture che non dipendono l'una dall'altra partono insieme, e solo per gli arcieri della compagnia.
@@ -1706,6 +1716,8 @@ export const squadBoard = createServerFn({ method: "GET" })
           division: divisionOfEntry.get(row.user_id)?.name ?? lastDivision,
         };
       }),
+      /** quanto ha lavorato il server: serve a capire, quando la pagina è lenta, se è il server o la rete */
+      serverMs: Date.now() - t0,
     };
   });
 

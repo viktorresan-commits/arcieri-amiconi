@@ -16,3 +16,14 @@ test("taglia i testi lunghi", () => {
   assert.equal(r?.extra.length, 400);
   assert.ok((r?.errs.length ?? 0) <= 1200);
 });
+
+import { slowNote } from "./app-report.ts";
+test("una richiesta veloce non si segnala", () => {
+  assert.equal(slowNote("squad-board-0", 2500, 900), null);
+});
+test("una richiesta lenta dice quanto ha aspettato il telefono e quanto ha lavorato il server", () => {
+  assert.equal(slowNote("squad-board-0", 9400, 1800, "4g", 150), "squad-board-0: telefono 9.4s, server 1.8s | rete 4g rtt 150");
+});
+test("senza il tempo del server lo dice", () => {
+  assert.equal(slowNote("companies-0", 7000, null), "companies-0: telefono 7.0s, server ? | rete ? rtt ?");
+});

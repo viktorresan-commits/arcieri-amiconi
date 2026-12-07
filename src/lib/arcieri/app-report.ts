@@ -19,3 +19,15 @@ export function cleanReport(text: string): AppReport | null {
   const errs = Array.isArray(r.errs) ? r.errs.map((e) => cut(e, 300)).slice(-6).join(" | ") : "";
   return { kind, url, extra: cut(r.extra, 400), errs: errs.slice(0, 1200), ua: cut(r.ua, 200) };
 }
+
+/** oltre quanti millisecondi una richiesta è «lenta» e si segnala */
+export const SLOW_MS = 6000;
+/**
+ * Nota per una richiesta lenta: quanto ha aspettato il telefono e quanto di quel tempo è lavoro del server
+ * (il resto è rete o avvio a freddo). Null se non era lenta.
+ */
+export function slowNote(key: string, clientMs: number, serverMs: number | null | undefined, net?: string, rtt?: number | null): string | null {
+  if (!(clientMs >= SLOW_MS)) return null;
+  const s = (ms: number) => (ms / 1000).toFixed(1) + "s";
+  return `${key}: telefono ${s(clientMs)}, server ${serverMs != null && Number.isFinite(serverMs) ? s(serverMs) : "?"} | rete ${net || "?"} rtt ${rtt == null ? "?" : rtt}`;
+}
