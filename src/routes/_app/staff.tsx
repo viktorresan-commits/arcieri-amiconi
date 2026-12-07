@@ -5,6 +5,7 @@ import { Glyph } from "@/components/icons";
 import { useLoad } from "@/lib/arcieri/use-load";
 import { SITE_URL } from "@/lib/arcieri/native";
 import { refreshCrests } from "@/lib/arcieri/crest";
+import { canSetCoach, canSetCompanyAdmin, canSetPresident, removeBlock } from "@/lib/arcieri/staff-rules";
 import { companyInvite, createRoleCode, decideRequest, redeemCode, removeFromCompany, requestLeader, setRole, staffOverview } from "@/lib/arcieri/staff.api";
 import { removeTeamMember } from "@/lib/arcieri/account.api";
 import { useEntryState } from "@/lib/arcieri/back-restore";
@@ -44,10 +45,13 @@ function Page() {
   const lvl = data.me.level;
   const leader = data.me.leader;
   const coach = data.me.coach;
-  const manager = Boolean(lvl) || leader || coach;
-  const title = lvl ? "Fondatore" : leader ? "Presidente" : coach ? "Allenatore" : "Arciere";
+  const cAdmin = data.me.companyAdmin;
+  const manager = Boolean(lvl) || leader || coach || cAdmin;
+  const title = lvl ? "Fondatore" : cAdmin ? "Admin della compagnia" : leader ? "Presidente" : coach ? "Allenatore" : "Arciere";
   const lede = lvl
-    ? "Nomini i presidenti delle compagnie, rispondi alle richieste e tieni d'occhio chi non si vede da tempo."
+    ? "Nomini gli admin e i presidenti delle compagnie, rispondi alle richieste e tieni d'occhio chi non si vede da tempo."
+    : cAdmin
+      ? `Amministri ${data.me.companyName}: nomini presidenti e allenatori, inviti e togli persone. Solo in questa compagnia.`
     : leader
       ? `Guidi ${data.me.companyName}: aggiungi e togli persone, nomini gli allenatori.`
       : coach
@@ -58,9 +62,9 @@ function Page() {
       <PageHead kicker={`Il tuo incarico · ${title}`} title="Gestione compagnia" lede={manager && view === "segreteria" ? "Quote, certificati medici e presenze ai corsi. La vedono il fondatore, il presidente e gli allenatori." : lvl && view === "utenti" ? "Tutti gli account dell'app con l'ultimo accesso. Puoi escludere un account: non riceve nessun avviso." : lede} />
       {manager ? <Segmented value={view === "utenti" && !lvl ? "persone" : view} onChange={setView} options={[{ id: "persone", label: lvl ? "Persone" : "Persone e incarichi" }, { id: "segreteria", label: "Segreteria" }, ...(lvl ? [{ id: "utenti" as const, label: "Utenti" }] : [])]} /> : null}
       {lvl && view === "utenti" ? <UtentiPanel /> : manager && view === "segreteria" ? <SegreteriaBody embedded /> : <>
-      <RoleMap level={lvl} leader={leader} coach={coach} />
+      <RoleMap level={lvl} leader={leader} coach={coach} companyAdmin={cAdmin} />
       <RedeemCard onDone={reload} />
-      {!lvl && !leader ? <LeaderRequest data={data} onDone={reload} /> : null}
+      {!lvl && !leader && !cAdmin ? <LeaderRequest data={data} onDone={reload} /> : null}
       {manager ? <InviteCard data={data} /> : null}
       {lvl ? <Requests data={data} onDone={reload} /> : null}
       {lvl ? <CodeMaker data={data} onDone={reload} /> : null}
@@ -72,20 +76,21 @@ function Page() {
 }
 
 /** chi può fare cosa: tre incarichi, con quello attuale in evidenza */
-function RoleMap({ level, leader, coach }: { level: string | null; leader: boolean; coach?: boolean }) {
+function RoleMap({ level, leader, coach, companyAdmin }: { level: string | null; leader: boolean; coach?: boolean; companyAdmin?: boolean }) {
   const steps = [
-    { id: "super", label: "Fondatore", text: "Tutte le compagnie: nomina i presidenti. Nessuno lo può togliere." },
+    { id: "super", label: "Fondatore", text: "Tutte le compagnie: nomina gli admin e i presidenti. Nessuno lo può togliere." },
+    { id: "cadmin", label: "Admin della compagnia", text: "Uno per compagnia, lo nomina il fondatore. Nella sua compagnia nomina presidenti e allenatori, invita e toglie persone." },
     { id: "leader", label: "Presidente della compagnia", text: "Aggiunge e toglie persone della sua compagnia e ne nomina gli allenatori." },
     { id: "coach", label: "Allenatore", text: "Aggiunge e toglie persone della sua compagnia, segue gli allievi con schede e analisi." },
   ];
-  const mine = level ?? (leader ? "leader" : coach ? "coach" : "");
+  const mine = level ?? (companyAdmin ? "cadmin" : leader ? "leader" : coach ? "coach" : "");
   return (
     <Card className="grid gap-2">
       <SectionHead title="Chi può fare cosa" />
       <ol className="grid gap-1.5">
         {steps.map((s, i) => (
           <li key={s.id} className={cx("aa-staff-step flex items-start gap-3 rounded-2xl p-2.5", s.id === mine ? "is-mine" : "")} style={{ animationDelay: `${i * 60}ms` }}>
-            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full font-display text-sm text-[#1a1408]" style={{ background: s.id === "leader" ? "#7cf0a8" : s.id === "coach" ? "#8cc3f0" : LEVEL[s.id].color }}>{i + 1}</span>
+            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full font-display text-sm text-[#1a1408]" style={{ background: s.id === "cadmin" ? "#f6d24f" : s.id === "leader" ? "#7cf0a8" : s.id === "coach" ? "#8cc3f0" : LEVEL[s.id].color }}>{i + 1}</span>
             <span className="min-w-0">
               <span className="block text-sm font-semibold">{s.label}{s.id === mine ? " · sei tu" : ""}</span>
               <span className="block text-xs text-muted">{s.text}</span>
@@ -247,6 +252,7 @@ function CodeMaker({ data, onDone }: { data: Overview; onDone: () => void }) {
 function Badge({ p }: { p: Person }) {
   const items = [
     ...(p.level ? [LEVEL[p.level]] : []),
+    ...(p.companyAdmin ? [{ label: "Admin compagnia", color: "#f6d24f" }] : []),
     ...(p.leader ? [{ label: "Presidente", color: "#7cf0a8" }] : []),
     ...(p.coach ? [{ label: "Allenatore", color: "#8cc3f0" }] : []),
   ];
@@ -285,10 +291,14 @@ function People({ data, onDone }: { data: Overview; onDone: () => void }) {
           const founder = p.level === "super";
           const sameCompany = p.companyId === data.me.companyId;
           // il presidente lo nomina solo il fondatore; gli allenatori il fondatore o il presidente della compagnia
-          const canLeader = Boolean(lvl) && !founder;
-          const canCoach = !founder && (Boolean(lvl) || (leader && sameCompany));
-          // togliere: il fondatore ovunque, presidente e allenatori nella loro compagnia; l'allenatore non toglie il presidente
-          const canRemove = !me && !founder && (Boolean(lvl) || (sameCompany && (leader || !p.leader)));
+          // le stesse regole che controlla il server (staff-rules): qui decidono solo quali tasti mostrare
+          const actor = { founder: lvl === "super", companyId: data.me.companyId, president: leader, coach: data.me.coach, companyAdmin: data.me.companyAdmin };
+          const tgt = { founder, companyId: p.companyId, president: p.leader, companyAdmin: p.companyAdmin, self: me };
+          const canAdmin = canSetCompanyAdmin(actor, tgt);
+          const canLeader = canSetPresident(actor, tgt) && !founder;
+          const canCoach = canSetCoach(actor, tgt) && !founder;
+          const block = removeBlock(actor, tgt);
+          const canRemove = !block;
           return (
             <li key={p.memberId} className="rounded-2xl bg-white/[0.03]">
               <button type="button" className="flex w-full items-center gap-3 p-2 text-left" onClick={() => { setOpen(open === p.memberId ? null : p.memberId); setArmed(null); }}>
@@ -303,6 +313,7 @@ function People({ data, onDone }: { data: Overview; onDone: () => void }) {
               {open === p.memberId ? (
                 <div className="flex flex-wrap items-center gap-1.5 px-2 pb-2">
                   <Link to="/arciere/$id" params={{ id: String(p.memberId) }} className="aa-chip">Profilo</Link>
+                  {canAdmin ? <button type="button" className="aa-chip" onClick={() => act(() => setRole({ data: { memberId: p.memberId, companyAdmin: !p.companyAdmin } }))}>{p.companyAdmin ? "Togli admin compagnia" : "Fai admin della compagnia"}</button> : null}
                   {canLeader ? <button type="button" className="aa-chip" onClick={() => act(() => setRole({ data: { memberId: p.memberId, leader: !p.leader } }))}>{p.leader ? "Togli presidente" : "Fai presidente"}</button> : null}
                   {canCoach ? <button type="button" className="aa-chip" onClick={() => act(() => setRole({ data: { memberId: p.memberId, coach: !p.coach } }))}>{p.coach ? "Togli allenatore" : "Fai allenatore"}</button> : null}
                   {canRemove ? (
@@ -313,7 +324,7 @@ function People({ data, onDone }: { data: Overview; onDone: () => void }) {
                     )
                   ) : null}
                   {founder && !me ? <span className="text-xs text-muted">Il fondatore non si può modificare.</span> : null}
-                  {!founder && !me && !canRemove && sameCompany && p.leader ? <span className="text-xs text-muted">Il presidente lo toglie solo il fondatore.</span> : null}
+                  {!founder && !me && block && sameCompany && (p.leader || p.companyAdmin) ? <span className="text-xs text-muted">{block}</span> : null}
                 </div>
               ) : null}
             </li>

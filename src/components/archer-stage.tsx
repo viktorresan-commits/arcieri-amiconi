@@ -17,13 +17,14 @@ export type Board = Awaited<ReturnType<typeof archerBoard>>;
 
 export const ROLE_STYLE: Record<string, { label: string; color: string }> = {
   super: { label: "Fondatore", color: "#ffd27a" },
+  cadmin: { label: "Admin compagnia", color: "#f6d24f" },
   leader: { label: "Presidente", color: "#7cf0a8" },
   coach: { label: "Allenatore", color: "#8cc3f0" },
 };
 
 /** gli incarichi della persona, come etichette colorate */
 function roleBadges(r: Board["roles"]) {
-  return [...(r.level ? [r.level] : []), ...(r.leader ? ["leader"] : []), ...(r.coach ? ["coach"] : [])].map((k) => ROLE_STYLE[k]);
+  return [...(r.level ? [r.level] : []), ...(r.companyAdmin ? ["cadmin"] : []), ...(r.leader ? ["leader"] : []), ...(r.coach ? ["coach"] : [])].map((k) => ROLE_STYLE[k]);
 }
 
 /** «marzo 2025» da una data AAAA-MM-GG */

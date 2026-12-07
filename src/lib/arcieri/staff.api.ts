@@ -3,6 +3,9 @@
  *
  * - Fondatore (is_super): ha le credenziali di amministratore, vede tutte le compagnie, nomina i presidenti.
  *   Nessuno lo può togliere né declassare.
+ * - Admin di compagnia (companies.admin_user_id, uno per compagnia, lo nomina solo il fondatore): nella sua
+ *   compagnia nomina presidenti e allenatori, invita e toglie persone. Non vede le altre compagnie né le
+ *   funzioni del fondatore (richieste, codici, elenco delle compagnie). Regole in staff-rules.ts.
  * - Presidente della compagnia (company_members.role = 'owner'): aggiunge (invito) e toglie persone
  *   della sua compagnia e ne nomina gli allenatori. Non tocca le altre compagnie.
  * - Allenatore (members.coach): aggiunge e toglie persone della sua compagnia (non il presidente),
@@ -17,6 +20,7 @@ import type { Sql } from "@/lib/db";
 import { asBool, asNum, clip, db, ensureMember, staffLevel, type MemberRow } from "./access";
 import { dropIfEmpty, homeId, myMembership } from "./compagnie.api";
 import { redeemClassCode } from "./classi.api";
+import { canInvite, canSetCoach, canSetCompanyAdmin, canSetPresident, removeBlock, seesCompany, type Actor } from "./staff-rules";
 
 type Level = ReturnType<typeof staffLevel>;
 const ABSENT_DAYS = 90;
@@ -49,6 +53,17 @@ async function me(sql: Sql, userId: string) {
   return { row, level: staffLevel(row) as Level };
 }
 
+/** gli admin di compagnia: id della compagnia → utente (la colonna può non esserci ancora: allora nessuno) */
+async function companyAdmins(sql: Sql) {
+  const rows = await sql<{ id: number; admin_user_id: string | null }>`select id, admin_user_id from companies where admin_user_id is not null`.catch(() => [] as { id: number; admin_user_id: string | null }[]);
+  return new Map(rows.map((r) => [asNum(r.id), String(r.admin_user_id)]));
+}
+
+/** chi agisce, per le regole di staff-rules: l'admin vale solo finché sta nella compagnia che amministra */
+function actorOf(row: MemberRow, level: Level, mine: { companyId: number; role: string }, admins: Map<number, string>): Actor {
+  return { founder: level === "super", companyId: mine.companyId, president: mine.role === "owner", coach: asBool(row.coach), companyAdmin: admins.get(mine.companyId) === row.user_id };
+}
+
 /** l'ultima volta che una persona si è fatta viva: accesso all'app (registro degli accessi o sessione) o allenamento registrato */
 async function lastSeenMap(sql: Sql) {
   const rows = await sql<{ user_id: string; seen: unknown }>`
@@ -72,8 +87,10 @@ export const staffOverview = createServerFn({ method: "GET" })
     const company = await sql<{ id: number; name: string; color: string }>`select id, name, color from companies where id = ${mine.companyId} limit 1`;
     const myRequests = await sql<{ id: number; kind: string; status: string; created_at: unknown }>`
       select id, kind, status, created_at from role_requests where user_id = ${context.userId} order by created_at desc limit 5`;
+    const admins = await companyAdmins(sql);
+    const actor = actorOf(row, level, mine, admins);
     const base = {
-      me: { memberId: asNum(row.id), level, leader: mine.role === "owner", coach: asBool(row.coach), manager: Boolean(level) || mine.role === "owner" || asBool(row.coach), companyId: mine.companyId, companyName: company[0]?.name ?? "", companyColor: company[0]?.color ?? "#1f7a46" },
+      me: { memberId: asNum(row.id), level, leader: mine.role === "owner", coach: asBool(row.coach), companyAdmin: actor.companyAdmin, manager: Boolean(level) || mine.role === "owner" || asBool(row.coach) || actor.companyAdmin, companyId: mine.companyId, companyName: company[0]?.name ?? "", companyColor: company[0]?.color ?? "#1f7a46" },
       myRequests: myRequests.map((r) => ({ id: asNum(r.id), kind: r.kind, status: r.status, createdAt: asIso(r.created_at) })),
     };
 
@@ -98,9 +115,10 @@ export const staffOverview = createServerFn({ method: "GET" })
       companyName: nameOf.get(asNum(p.company_id ?? home)) ?? "",
       leader: p.company_role === "owner",
       coach: asBool(p.coach),
+      companyAdmin: admins.get(asNum(p.company_id ?? home)) === p.user_id,
       lastSeen: seen.get(p.user_id) ?? null,
     });
-    const visible = level ? people : mine.role === "owner" || asBool(row.coach) ? people.filter((p) => asNum(p.company_id ?? home) === mine.companyId) : [];
+    const visible = people.filter((p) => seesCompany(actor, asNum(p.company_id ?? home)));
     const list = visible.map(toPerson);
     const limit = Date.now() - ABSENT_DAYS * 86_400_000;
     const absent = list.filter((p) => p.lastSeen && new Date(p.lastSeen).getTime() < limit && p.userId !== context.userId);
@@ -264,25 +282,34 @@ export const decideRequest = createServerFn({ method: "POST" })
 export const setRole = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
-    const raw = (input ?? {}) as { memberId?: unknown; leader?: unknown; coach?: unknown };
+    const raw = (input ?? {}) as { memberId?: unknown; leader?: unknown; coach?: unknown; companyAdmin?: unknown };
     return {
       memberId: asNum(raw.memberId),
       leader: typeof raw.leader === "boolean" ? raw.leader : null,
       coach: typeof raw.coach === "boolean" ? raw.coach : null,
+      companyAdmin: typeof raw.companyAdmin === "boolean" ? raw.companyAdmin : null,
     };
   })
   .handler(async ({ context, data }) => {
     const sql = await db();
-    const { level } = await me(sql, context.userId);
+    const { row, level } = await me(sql, context.userId);
     const rows = await sql<MemberRow>`select * from members where id = ${data.memberId} limit 1`;
     const target = rows[0];
     if (!target?.user_id) throw new Error("Persona non trovata.");
     const mine = await myMembership(sql, context.userId);
     const theirs = await myMembership(sql, target.user_id);
-    const presidentOfTheirs = mine.role === "owner" && mine.companyId === theirs.companyId;
-    if (staffLevel(target) === "super" && level !== "super") throw new Error("Il fondatore non si può modificare.");
-    if (data.leader != null && !level) throw new Error("Solo il fondatore nomina i presidenti.");
-    if (data.coach != null && !level && !presidentOfTheirs) throw new Error("Gli allenatori li nomina il presidente della compagnia.");
+    const admins = await companyAdmins(sql);
+    const actor = actorOf(row, level, mine, admins);
+    const tgt = { founder: staffLevel(target) === "super", companyId: theirs.companyId, president: theirs.role === "owner", companyAdmin: admins.get(theirs.companyId) === target.user_id, self: target.user_id === context.userId };
+    if (tgt.founder && level !== "super") throw new Error("Il fondatore non si può modificare.");
+    if (data.companyAdmin != null && !canSetCompanyAdmin(actor, tgt)) throw new Error("L'admin di compagnia lo nomina solo il fondatore.");
+    if (data.leader != null && !canSetPresident(actor, tgt)) throw new Error("I presidenti li nomina il fondatore o l'admin della compagnia.");
+    if (data.coach != null && !canSetCoach(actor, tgt)) throw new Error("Gli allenatori li nomina l'admin o il presidente della compagnia.");
+    if (data.companyAdmin != null) {
+      // uno per compagnia: nominarne uno nuovo sostituisce il precedente
+      if (data.companyAdmin) await sql`update companies set admin_user_id = ${target.user_id} where id = ${theirs.companyId}`;
+      else await sql`update companies set admin_user_id = null where id = ${theirs.companyId} and admin_user_id = ${target.user_id}`;
+    }
     if (data.leader != null) {
       await sql`update company_members set role = ${data.leader ? "owner" : "member"} where user_id = ${target.user_id} and company_id = ${theirs.companyId}`;
     }
@@ -290,9 +317,15 @@ export const setRole = createServerFn({ method: "POST" })
       await sql`update members set coach = ${data.coach} where id = ${target.id}`;
     }
     // chi riceve un incarico lo sa subito, con un avviso in Bacheca
-    const what = data.leader ? "presidente" : data.coach ? "allenatore" : "";
+    const what = data.companyAdmin ? "admin della compagnia" : data.leader ? "presidente" : data.coach ? "allenatore" : "";
     if (what && target.user_id !== context.userId) {
-      await notify(sql, target.user_id, `Sei ${what}`, what === "allenatore" ? "Nel Menu trovi la scheda Allenatore: i tuoi allievi, le schede e i loro progressi." : "Nel Menu trovi Gestione compagnia: inviti, allenatori e iscritti.", what === "allenatore" ? "/istruttore" : "/staff", `role-${what}-${target.user_id}-${Date.now()}`);
+      const coName = (await sql<{ name: string }>`select name from companies where id = ${theirs.companyId} limit 1`)[0]?.name ?? "la tua compagnia";
+      const body = data.companyAdmin
+        ? `Il fondatore ti ha nominato admin di ${coName}. Puoi: nominare e togliere presidenti e allenatori, creare inviti (anche da mandare su WhatsApp), togliere persone dalla compagnia, modificare la scheda della compagnia. Vale solo per ${coName}. Trovi tutto nel Menu, in Gestione compagnia.`
+        : what === "allenatore"
+          ? "Nel Menu trovi la scheda Allenatore: i tuoi allievi, le schede e i loro progressi."
+          : "Nel Menu trovi Gestione compagnia: inviti, allenatori e iscritti.";
+      await notify(sql, target.user_id, `Sei ${what}`, body, what === "allenatore" ? "/istruttore" : "/staff", `role-${what}-${target.user_id}-${Date.now()}`);
     }
     return { ok: true as const };
   });
@@ -306,8 +339,7 @@ export const companyInvite = createServerFn({ method: "POST" })
     const { row, level } = await me(sql, context.userId);
     const mine = await myMembership(sql, context.userId);
     const companyId = data.companyId || mine.companyId;
-    const manager = mine.role === "owner" || asBool(row.coach);
-    if (!level && !(manager && mine.companyId === companyId)) throw new Error("Invitano nella compagnia il presidente e gli allenatori, solo nella loro.");
+    if (!canInvite(actorOf(row, level, mine, await companyAdmins(sql)), companyId)) throw new Error("Invitano nella compagnia l'admin, il presidente e gli allenatori, solo nella loro.");
     const old = await sql<{ code: string }>`select code from company_invites where company_id = ${companyId} and created_by = ${context.userId} order by created_at desc limit 1`;
     if (old[0]) return { code: old[0].code };
     for (let i = 0; i < 5; i++) {
@@ -333,15 +365,12 @@ export const removeFromCompany = createServerFn({ method: "POST" })
     const rows = await sql<MemberRow>`select * from members where id = ${data.memberId} limit 1`;
     const target = rows[0];
     if (!target?.user_id) throw new Error("Persona non trovata.");
-    if (target.user_id === context.userId) throw new Error("Per uscire scegli un'altra compagnia.");
     const theirs = await myMembership(sql, target.user_id);
-    if (staffLevel(target) === "super") throw new Error("Il fondatore non si può togliere.");
-    if (!level) {
-      const president = mine.role === "owner";
-      if (!president && !asBool(meRow.coach)) throw new Error("Tolgono persone dalla compagnia il presidente e gli allenatori.");
-      if (theirs.companyId !== mine.companyId) throw new Error("Puoi gestire solo la tua compagnia.");
-      if (!president && theirs.role === "owner") throw new Error("Un allenatore non toglie il presidente.");
-    }
+    const admins = await companyAdmins(sql);
+    const block = removeBlock(actorOf(meRow, level, mine, admins), { founder: staffLevel(target) === "super", companyId: theirs.companyId, president: theirs.role === "owner", companyAdmin: admins.get(theirs.companyId) === target.user_id, self: target.user_id === context.userId });
+    if (block) throw new Error(block);
+    // chi esce dalla compagnia che amministrava perde l'incarico
+    await sql`update companies set admin_user_id = null where id = ${theirs.companyId} and admin_user_id = ${target.user_id}`.catch(() => null);
     const home = await homeId(sql);
     await sql`update company_members set company_id = ${home}, role = 'member', chosen = false, joined_at = now() where user_id = ${target.user_id}`;
     if (theirs.companyId !== home) await dropIfEmpty(sql, theirs.companyId);

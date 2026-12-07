@@ -3,7 +3,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { asBool, asIso, asNum, asNumOrNull, canScore, clip, db, ensureMember, PRIZES, staffLevel, type MemberRow } from "./access";
 import { syncBadges } from "./badges";
 import { realCompetitionId } from "./portal-gara";
-import { companyPeers, myMembership } from "./compagnie.api";
+import { companyPeers, isCompanyAdmin, myMembership } from "./compagnie.api";
 import { teamResultsOf } from "./palmares.api";
 import { challengeScores, gameScores, garaScores, metricInfo, ruleKind, rulesFair, teamMeans, type Metric, type Rule } from "./challenge";
 import { kindOf } from "./kinds";
@@ -1293,6 +1293,7 @@ export const archerBoard = createServerFn({ method: "POST" })
         level: staffLevel(member),
         leader: theirs.role === "owner",
         coach: asBool(member.coach),
+        companyAdmin: await isCompanyAdmin(sql, member.user_id, theirs.companyId),
         companyName: coName[0]?.name ?? "",
         companyColor: coName[0]?.color ?? "#1f7a46",
       },

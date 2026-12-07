@@ -70,6 +70,12 @@ export async function myMembership(sql: Sql, userId: string) {
   return { companyId: home, role: "member" as const, chosen: false };
 }
 
+/** l'utente è l'admin (nominato dal fondatore) della compagnia in cui sta */
+export async function isCompanyAdmin(sql: Sql, userId: string, companyId: number) {
+  const rows = await sql<{ ok: number }>`select 1 as ok from companies where id = ${companyId} and admin_user_id = ${userId} limit 1`.catch(() => [] as { ok: number }[]);
+  return rows.length > 0;
+}
+
 /** id degli utenti che stanno nella stessa compagnia di userId */
 export async function companyPeers(sql: Sql, userId: string) {
   const mine = await myMembership(sql, userId);
@@ -170,6 +176,8 @@ export const listCompanies = createServerFn({ method: "GET" })
     // frecce delle gare: dal cartellino o dalle piazzole inserite, altrimenti piazzole della gara × 3
     const loads = await garaLoads(sql).catch(() => new Map<string, GaraLoad[]>());
     const volOf = (userId: string) => sumLoads(loads.get(userId));
+    const adminRows = await sql<{ id: number; admin_user_id: string | null }>`select id, admin_user_id from companies where admin_user_id is not null`.catch(() => [] as { id: number; admin_user_id: string | null }[]);
+    const adminOf = new Map(adminRows.map((r) => [asNum(r.id), String(r.admin_user_id)]));
     const board = companies.map((row) => {
       const id = asNum(row.id);
       const crew = people.filter((p) => asNum(p.company_id) === id);
@@ -224,13 +232,15 @@ export const listCompanies = createServerFn({ method: "GET" })
           avatarColor: p.avatar_color,
           photoUrl: p.photo_url,
           owner: p.role === "owner",
+          /** admin della compagnia (nominato dal fondatore): lo vedono tutti gli iscritti */
+          admin: adminOf.get(id) === p.user_id,
           arrows: asNum(trainOf.get(p.user_id)?.arrows) + volOf(p.user_id).arrows,
         })),
       };
     });
     const current = board.find((c) => c.id === mine.companyId) ?? board[0];
     const staff = staffLevel(me);
-    const canEdit = mine.role === "owner" || staff != null || (me.role === "admin" && current?.owner == null);
+    const canEdit = mine.role === "owner" || staff != null || (me.role === "admin" && current?.owner == null) || (await isCompanyAdmin(sql, context.userId, mine.companyId));
     return { companies: board, mine: mine.companyId, myRole: mine.role, canEdit, homeId: home, isAdmin: staff != null, staff, chosen: mine.chosen };
   });
 
@@ -282,8 +292,8 @@ export const updateCompany = createServerFn({ method: "POST" })
     const staff = staffLevel(me);
     if (!staff && mine.companyId !== data.id) throw new Error("Puoi modificare solo la tua compagnia.");
     const owners = await sql<{ user_id: string }>`select user_id from company_members where company_id = ${data.id} and role = 'owner'`;
-    const allowed = staff != null || (mine.role === "owner" && mine.companyId === data.id) || (me.role === "admin" && owners.length === 0);
-    if (!allowed) throw new Error("Solo il presidente della compagnia o lo staff possono modificarla.");
+    const allowed = staff != null || (mine.role === "owner" && mine.companyId === data.id) || (me.role === "admin" && owners.length === 0) || (mine.companyId === data.id && (await isCompanyAdmin(sql, context.userId, data.id)));
+    if (!allowed) throw new Error("Solo l'admin o il presidente della compagnia, o il fondatore, possono modificarla.");
     const clash = await sql<{ id: number }>`select id from companies where lower(name) = lower(${data.fields.name}) and id <> ${data.id} limit 1`;
     if (clash[0]) throw new Error("Esiste già una compagnia con questo nome.");
     const f = data.fields;
