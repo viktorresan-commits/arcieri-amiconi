@@ -59,6 +59,17 @@ export function bowInchesSet() {
 }
 const halfFromInches = (inch: number) => (inch * 0.0254 * 0.94) / 2;
 /**
+ * Tipo di arco disegnato: gli archi «a bastone» (longbow, storico, flatbow, asiatico) sono un legno solo, senza
+ * impugnatura sagomata né finestra; gli altri usano il ricurvo vero. Lo sceglie l'arciere nell'analisi.
+ */
+let bowStick = false;
+export function isStickBow(kind: string | null | undefined) {
+  return kind === "longbow" || kind === "storico" || kind === "flatbow" || kind === "asiatico";
+}
+export function setBowKind(kind: string | null | undefined) {
+  bowStick = isStickBow(kind);
+}
+/**
  * Posa già risolta sull'intero video (motion-solve): punti del corpo con ossa di lunghezza costante,
  * niente scatti né compenetrazioni, e arco rigido filtrato. Se c'è, il fotogramma non si ricalcola da solo.
  */
@@ -654,6 +665,7 @@ function bodyPointsRaw(lm: Landmark[], aspect: number, cal: BoneCal | null = nul
 const SKIN: V3 = [0.33, 0.74, 1.0];
 const BONE: V3 = [0.86, 0.95, 1.0];
 const WOOD: V3 = [0.62, 0.36, 0.17];
+const LEATHER: V3 = [0.2, 0.11, 0.06];
 
 /** muscolo: rosso naturale a riposo, verso il giallo quando lavora */
 const muscleCol = (a: number): V3 => {
@@ -1111,17 +1123,20 @@ export function buildModel(lm: Landmark[], aspect: number, hand: Hand, gear: Gea
     const s0 = -1 + (2 * i) / steps;
     const s1 = -1 + (2 * (i + 1)) / steps;
     const mid = (s0 + s1) / 2;
-    const r = Math.abs(mid) < 0.28 ? 0.018 : 0.011 - Math.abs(mid) * 0.004;
-    push("tube", seg(curve(s0), curve(s1), r, r * 0.7, 1.04, u), WOOD, 3, 1, "arco");
-    parts[parts.length - 1].alt = "proc";
+    // arco a bastone: impugnatura fasciata di cuoio al centro, legno che si assottiglia verso le punte
+    const gripZone = bowStick && Math.abs(mid) < 0.09;
+    const r = bowStick ? (gripZone ? 0.0165 : 0.0145 - Math.abs(mid) * 0.0085) : Math.abs(mid) < 0.28 ? 0.018 : 0.011 - Math.abs(mid) * 0.004;
+    push("tube", seg(curve(s0), curve(s1), r, r * (bowStick ? 0.8 : 0.7), 1.04, u), gripZone ? LEATHER : WOOD, 3, 1, "arco");
+    // l'arco a bastone è questo (si disegna sempre); per gli altri è solo la riserva finché il ricurvo vero non è pronto
+    if (!bowStick) parts[parts.length - 1].alt = "proc";
   }
   const tipU = curve(1);
   const tipD = curve(-1);
   push("tube", seg(tipU, nock, 0.0022, 0.0022, 1.0), [0.95, 0.95, 0.9], 3, 0.9, "arco");
-  parts[parts.length - 1].alt = "proc";
+  if (!bowStick) parts[parts.length - 1].alt = "proc";
   parts[parts.length - 1].id = "corda";
   push("tube", seg(tipD, nock, 0.0022, 0.0022, 1.0), [0.95, 0.95, 0.9], 3, 0.9, "arco");
-  parts[parts.length - 1].alt = "proc";
+  if (!bowStick) parts[parts.length - 1].alt = "proc";
   parts[parts.length - 1].id = "corda";
   // arco vero: il ricurvo tradizionale Samik Sage (riser di legno, flettenti laminati), con la presa nel
   // pugno della mano dell'arco e la corda dai suoi puntali. Per un mancino è lo stesso arco a specchio
@@ -1133,11 +1148,13 @@ export function buildModel(lm: Landmark[], aspect: number, hand: Hand, gear: Gea
   const bowO = sub(grip, add(mul(bowXm, SAMIK.grip[0]), add(mul(n, SAMIK.grip[1] * sBow), mul(u, SAMIK.grip[2]))));
   const bowPl = place(bowO, bowXm, n, u, 1, sBow, 1);
   const realPart = (mesh: GearMesh, pl: { m: Float32Array; nm: Float32Array }, color: V3) => parts.push({ mesh, m: pl.m, nm: pl.nm, color, mode: 3, alpha: 1, act: 0, layer: "arco", alt: "real" });
-  realPart("sbRiser", bowPl, [0.4, 0.25, 0.12]);
-  realPart("sbLight", bowPl, [0.33, 0.19, 0.09]);
-  realPart("sbDark", bowPl, [0.02, 0.02, 0.02]);
+  if (!bowStick) {
+    realPart("sbRiser", bowPl, [0.4, 0.25, 0.12]);
+    realPart("sbLight", bowPl, [0.33, 0.19, 0.09]);
+    realPart("sbDark", bowPl, [0.02, 0.02, 0.02]);
+  }
   const onBow = (q: V3): V3 => add(bowO, add(mul(bowXm, q[0]), add(mul(n, q[1] * sBow), mul(u, q[2]))));
-  for (const tq of [SAMIK.tipA, SAMIK.tipB]) {
+  for (const tq of bowStick ? [] : [SAMIK.tipA, SAMIK.tipB]) {
     parts.push({ ...seg(onBow(tq), nock, 0.0022, 0.0022, 1.0), mesh: "tube", color: [0.95, 0.95, 0.9], mode: 3, alpha: 0.9, act: 0, layer: "arco", alt: "real", id: "corda" });
   }
   // freccia: incoccata quando le dita sono sulla corda (in trazione o pronte a tirare)
@@ -1155,7 +1172,8 @@ export function buildModel(lm: Landmark[], aspect: number, hand: Hand, gear: Gea
     // dell'arco per un destro (a destra per un mancino), non in mezzo alla presa
     const leftOfBow = norm(cross(n, u));
     // sulla mensola del riser, contro la finestra
-    const restPt = onBow(SAMIK.rest);
+    // sull'arco a bastone non c'è mensola: la freccia appoggia sulla mano, appena sopra l'impugnatura
+    const restPt = bowStick ? add(grip, add(mul(n, 0.045), mul(bowXm, 0.014))) : onBow(SAMIK.rest);
     const ua = len(sub(restPt, nock)) > 0.1 ? norm(sub(restPt, nock)) : u;
     const gn = len(sub(restPt, nock));
     rawBow.draw = gn;

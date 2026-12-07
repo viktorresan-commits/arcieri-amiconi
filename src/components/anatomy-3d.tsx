@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { boneCal, buildModel, depthMemo, setBowInches, v3, type BoneCal, type Build, type ImageFrame, type Model, type PrePose, type V3 } from "@/lib/arcieri/anatomy-model";
+import { boneCal, buildModel, depthMemo, setBowInches, setBowKind, v3, type BoneCal, type Build, type ImageFrame, type Model, type PrePose, type V3 } from "@/lib/arcieri/anatomy-model";
 import { readMainGear } from "@/lib/arcieri/main-gear";
 import { solveMotion } from "@/lib/arcieri/motion-solve";
 import { aimScene, type AimInfo, type AimSetup } from "@/lib/arcieri/aim-view";
@@ -769,6 +769,14 @@ export function Anatomy3D({
       /* niente */
     }
   }, []);
+  // tipo di arco scelto nell'analisi (longbow, storico, flatbow e asiatico sono un legno solo): cambia l'arco disegnato
+  const [proSetup] = useLocalState<{ bowType: string }>("aa-pose-pro-setup", { bowType: "ricurvo" });
+  const bowKindRef = useRef("");
+  // subito, non in un effetto: il primo disegno deve già avere l'arco giusto
+  if (bowKindRef.current !== proSetup.bowType) {
+    bowKindRef.current = proSetup.bowType;
+    setBowKind(proSetup.bowType);
+  }
   const chooseBow = (v: number | null) => {
     setBowIn(v);
     bowInRef.current = v;
@@ -1204,7 +1212,7 @@ export function Anatomy3D({
         });
       }
       const aimKey = am.on ? `${am.mode}|${am.D}|${ac.zoom.toFixed(3)}|${ac.yaw.toFixed(4)}|${ac.pitch.toFixed(4)}|${R.targetReady()}|${am.setup.drawLb},${am.setup.drawIn},${am.setup.grains},${am.setup.lengthIn},${am.setup.bowType}` : "";
-      const key = `${aimKey}|${ready}|${styleRef.current}|${c.yaw.toFixed(4)}|${c.pitch.toFixed(4)}|${c.zoom.toFixed(3)}|${v2 ? `${v2.z},${v2.x},${v2.y}` : ""}|${L0.pelle}${L0.muscolo}${L0.osso}${L0.nervo}${L0.punti}${L0.quote}${realRef.current ? 1 : 0}${fixRef.current ? 1 : 0}|${canvas.clientWidth}x${canvas.clientHeight}|${scale}|${bodyTick}|${R.gearReady()}|${bowInRef.current ?? 0}`;
+      const key = `${aimKey}|${ready}|${styleRef.current}|${c.yaw.toFixed(4)}|${c.pitch.toFixed(4)}|${c.zoom.toFixed(3)}|${v2 ? `${v2.z},${v2.x},${v2.y}` : ""}|${L0.pelle}${L0.muscolo}${L0.osso}${L0.nervo}${L0.punti}${L0.quote}${realRef.current ? 1 : 0}${fixRef.current ? 1 : 0}|${canvas.clientWidth}x${canvas.clientHeight}|${scale}|${bodyTick}|${R.gearReady()}|${bowInRef.current ?? 0}|${bowKindRef.current}`;
       // dopo un movimento si disegna ancora un attimo con il corpo leggero, poi una volta con quello pieno; durante il
       // play dal vivo (vista girata) sempre quello leggero: sul telefono il pieno andava a 8-12 immagini al secondo
       const fast = now - lastChange < 450 || dragging.current || playing || Boolean(input.current.playing);
