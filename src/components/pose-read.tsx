@@ -15,6 +15,8 @@ import { placeLabel, resetLabels } from "@/lib/arcieri/overlay-labels";
 import { audioOnsets, videoAudio } from "@/lib/arcieri/audio-onsets";
 import { rtmCached, rtmEngine, type Box as RtmBox, type RtmEngine } from "@/lib/arcieri/rtm-pose";
 import { askBeforeDownload, netInfo } from "@/lib/arcieri/model-download";
+import { moveHandle, pointHandles } from "@/lib/arcieri/point-fix";
+import { PointFix } from "@/components/point-fix";
 import { fillRtm, fuseRtm, type RtmRead } from "@/lib/arcieri/rtm-fuse";
 export { archeryKit };
 import {
@@ -285,6 +287,8 @@ export function PoseRead() {
   const [info, setInfo] = useState("");
   const [now, setNow] = useState<Metrics | null>(null);
   const [gear, setGear] = useState<Gear | null>(null);
+  /** controllo dei punti a mano sul fotogramma fermo (cocca, punta, arco, impugnatura, mano e gomito della corda) */
+  const [fixing, setFixing] = useState(false);
   // arco e freccia del fotogramma mostrato: lo aggiornano lettura, analisi e riproduzione (non il render,
   // che riporterebbe l'arco dell'ultima pausa e lo farebbe saltare mentre il video scorre)
   const gearRef = useRef<Gear | null>(null);
@@ -1553,7 +1557,27 @@ export function PoseRead() {
               onPointerUp={cropUp}
               onPointerCancel={() => { cropStart.current = null; draftRef.current = null; paintOverlay(lastLm.current); }}
             />
+            {/* controllo dei punti a mano, sul fotogramma fermo: le maniglie stanno sopra l'immagine e si muovono con lo zoom */}
+            {fixing && !playing && lastLm.current && look !== "sagoma" ? (
+              <PointFix
+                handles={pointHandles(lastLm.current, gearRef.current, effHand)}
+                onMove={(id, x, y) => {
+                  if (!lastLm.current) return;
+                  const r = moveHandle(lastLm.current, gearRef.current, effHand, id, x, y, size.w / Math.max(1, size.h));
+                  lastLm.current = r.lm;
+                  gearRef.current = r.gear;
+                  setGear(r.gear);
+                  paintOverlay(r.lm);
+                  setNow(metricsOf(r.lm, effHand, size.w / Math.max(1, size.h), size.h));
+                }}
+              />
+            ) : null}
             </div>
+            {!playing && lastLm.current && look !== "sagoma" && !cropMode ? (
+              <button type="button" onClick={(e) => { e.stopPropagation(); setFixing((x) => !x); }} className={`absolute left-2 top-2 z-[4] rounded-full px-3 py-1.5 text-xs font-bold ${fixing ? "bg-[#7cf0a8] text-[#0b120e]" : "bg-[#14181c]/80 text-[#f4f1ea]"}`}>
+                {fixing ? "Fatto" : "Controlla i punti"}
+              </button>
+            ) : null}
             {/* Sagoma: il corpo in 3D (pelle, muscoli, scheletro) al posto del video, nello stesso riquadro */}
             {/* una volta aperta la vista 3D resta pronta (nascosta): cambiare vista non la ricrea, niente scatti */}
             {used3d ? (
