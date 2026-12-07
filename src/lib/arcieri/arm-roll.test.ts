@@ -1,0 +1,47 @@
+// Si lancia impacchettata (anatomy-body importa senza estensione): esbuild src/lib/arcieri/arm-roll.test.ts --bundle --platform=node --format=esm --outfile=/tmp/arm-roll.mjs && node --test /tmp/arm-roll.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { bodyMatrices, type BodyMeta } from "./anatomy-body";
+type V3 = [number, number, number];
+const meta = JSON.parse(fs.readFileSync(new URL("../../../public/anatomia/corpo.json", import.meta.url), "utf8")) as BodyMeta;
+const R = meta.rest as Record<string, V3>;
+let seed = 7;
+const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+/** braccio dell'arco (sinistro) teso di lato verso il bersaglio, con il rumore tipico dei punti del video */
+function pose(noise: number) {
+  const J: Record<number, V3> = {};
+  for (const k of Object.keys(R)) if (/^\d+$/.test(k)) J[Number(k)] = [...R[k]] as V3;
+  const sh = J[11];
+  const ua = 0.28, fa = 0.25;
+  const n = (): V3 => [rnd() * noise, rnd() * noise, rnd() * noise];
+  const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+  J[13] = add([sh[0] + ua, sh[1], sh[2]], n());
+  J[15] = add([sh[0] + ua + fa, sh[1], sh[2]], n());
+  J[19] = add([sh[0] + ua + fa + 0.08, sh[1] + 0.03, sh[2]], n());
+  J[17] = add([sh[0] + ua + fa + 0.08, sh[1] - 0.04, sh[2]], n());
+  J[21] = add([sh[0] + ua + fa + 0.04, sh[1] + 0.03, sh[2] + 0.02], n());
+  return J;
+}
+/** di quanto gira un segmento attorno al proprio asse rispetto alla posa senza rumore, in gradi */
+function rollOf(m: Float32Array, seg: string, ref: Float32Array) {
+  const i = meta.segments.indexOf(seg) * 16;
+  const col = (a: Float32Array, c: number): V3 => { const v: V3 = [a[i + c * 4], a[i + c * 4 + 1], a[i + c * 4 + 2]]; const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+  // R = M * Mref^-1 sulle sole rotazioni (colonne ortonormali)
+  const A = [col(m, 0), col(m, 1), col(m, 2)], B = [col(ref, 0), col(ref, 1), col(ref, 2)];
+  let tr = 0;
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) tr += A[c][r] * B[c][r];
+  return (Math.acos(Math.max(-1, Math.min(1, (tr - 1) / 2))) * 180) / Math.PI;
+}
+const grips = { wrap: { side: "L" as const, k: 1, toward: [R["11"][0] + 0.62, R["11"][1], R["11"][2]] as V3, axis: [0, 1, 0] as V3, dir: [1, 0, 0] as V3 } };
+test("il braccio dell'arco teso non gira su se stesso per il rumore dei punti", () => {
+  const ref = bodyMatrices(meta, pose(0), undefined, grips);
+  const worst = { omero_L: 0, avambr_L: 0 };
+  for (let f = 0; f < 60; f++) {
+    const m = bodyMatrices(meta, pose(0.03), undefined, grips);
+    for (const s of ["omero_L", "avambr_L"] as const) worst[s] = Math.max(worst[s], rollOf(m, s, ref));
+  }
+  console.log("gradi massimi di scarto:", JSON.stringify(worst));
+  assert.ok(worst.omero_L < 20, `omero ${worst.omero_L.toFixed(0)}°`);
+  assert.ok(worst.avambr_L < 25, `avambraccio ${worst.avambr_L.toFixed(0)}°`);
+});

@@ -207,6 +207,12 @@ function frame(a: V3, b: V3, ref: V3, fallback: V3): Frame {
   return { o: a, e1, e2, e3: cross(e1, e2), L };
 }
 
+/** quanto conta il piano del gomito nella torsione dell'omero, da quanto è piegato (seno dell'angolo) */
+export function elbowWeight(bend: number) {
+  const t = Math.max(0, Math.min(1, (bend - 0.35) / 0.25));
+  return t * t * (3 - 2 * t);
+}
+
 /** matrice (colonne, come WebGL) che porta il segmento di riposo su quello attuale */
 function segMatrix(r: Frame, c: Frame, thick: number, out: Float32Array, at: number, lo = 0, hi = 99) {
   const s1 = Math.max(lo, Math.min(hi, c.L / r.L));
@@ -276,7 +282,10 @@ function frames(P: Pts, hands: { L: [number, number, number] | null; R: [number,
     const fa = sub(get(wr), get(el));
     const bend = sub(fa, mul(ua, dot(fa, ua)));
     const bl = len(bend) / (len(fa) || 1);
-    const w = Math.max(0, Math.min(1, (bl - 0.18) / 0.3));
+    // Sotto i 20° di piega il braccio è teso (quello dell'arco): la piega letta dal video è solo rumore dei
+    // punti e cambiava verso a ogni fotogramma, quindi l'omero e i suoi muscoli giravano a caso (fino a 65°
+    // con 3 cm di errore). Lì la torsione viene solo dal busto; il piano del gomito entra piano tra 20° e 37°
+    const w = elbowWeight(bl);
     const fwdP = perpTo(ua, fwd, up);
     const ref = w > 0 ? norm(add(mul(fwdP, 1 - w), mul(norm(bend), w))) : fwdP;
     F[`omero_${s}`] = frame(get(sh), get(el), ref, fwd);
@@ -633,6 +642,10 @@ export function bodyMatrices(meta: BodyMeta, J0: Record<number, V3>, look?: V3, 
         const e2 = norm(R(fr.e2));
         // la mano resta della sua misura (la presa è misurata su questa mano contro il riser vero)
         Fc[`mano_${s}`] = { o: W, e1, e2, e3: cross(e1, e2), L: fr.L };
+        // l'avambraccio dell'arco gira con la mano in presa (ferma sull'impugnatura), non con il palmo letto
+        // dal video, che a ogni fotogramma cambiava e faceva ruotare i muscoli dell'avambraccio
+        const elW = J[s === "L" ? 13 : 14];
+        if (elW) Fc[`avambr_${s}`] = frame(elW, W, e2, fwd);
         thumbRest[s] = { c1, ax, grip: sub(g.toward, mul(c1, 0.05)) };
         continue;
       }
