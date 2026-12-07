@@ -6,7 +6,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import type { Sql } from "@/lib/db";
 import { asBool, asNum, clip, db, ensureMember, staffLevel, type MemberRow } from "./access";
-import { homeId, myMembership } from "./compagnie.api";
+import { homeId, myMembership, leadsCompany } from "./compagnie.api";
 
 const DAY = 86_400_000;
 
@@ -25,7 +25,7 @@ export function currentSeason(now = new Date()) {
 async function access(sql: Sql, me: MemberRow, userId: string, wanted: number) {
   const staff = staffLevel(me);
   const mine = await myMembership(sql, userId);
-  if (!staff && mine.role !== "owner" && !asBool(me.coach)) throw new Error("La segreteria è per il presidente, gli allenatori e lo staff della compagnia.");
+  if (!staff && !(await leadsCompany(sql, userId, mine)) && !asBool(me.coach)) throw new Error("La segreteria è per il presidente, gli allenatori e lo staff della compagnia.");
   return { companyId: staff && wanted ? wanted : mine.companyId, staff: staff != null };
 }
 

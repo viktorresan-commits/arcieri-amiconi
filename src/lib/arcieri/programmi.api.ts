@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { asBool, asNum, db, ensureMember, staffLevel } from "./access";
-import { myMembership } from "./compagnie.api";
+import { myMembership, leadsCompany } from "./compagnie.api";
 import { cleanProgram, type ExProgram } from "./exercise-catalog";
 
 /**
@@ -29,8 +29,9 @@ async function coachOf(sql: Sql, userId: string) {
   const me = await ensureMember(sql, userId);
   const staff = staffLevel(me) != null;
   const mine = await myMembership(sql, userId);
-  if (!staff && mine.role !== "owner" && !asBool(me.coach)) throw new Error("I programmi di esercizi li fanno gli allenatori e il presidente della compagnia.");
-  return { me, staff, mine };
+  const lead = await leadsCompany(sql, userId, mine);
+  if (!staff && !lead && !asBool(me.coach)) throw new Error("I programmi di esercizi li fanno gli allenatori e il presidente della compagnia.");
+  return { me, staff, mine, lead };
 }
 
 async function coachNames(sql: Sql, ids: string[]) {
@@ -79,7 +80,7 @@ export const saveProgram = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }) => {
     const sql = await db();
-    const { staff, mine } = await coachOf(sql, context.userId);
+    const { staff, mine, lead } = await coachOf(sql, context.userId);
     const companyId = staff && data.companyId ? data.companyId : mine.companyId;
     let athleteName = data.program.header.athlete.trim();
     if (data.athleteMemberId) {
@@ -97,7 +98,7 @@ export const saveProgram = createServerFn({ method: "POST" })
     if (data.id) {
       const prev = await sql<{ coach_user_id: string; company_id: number | null }>`select coach_user_id, company_id from exercise_programs where id = ${data.id} limit 1`;
       if (!prev[0]) throw new Error("Programma non trovato.");
-      if (!staff && prev[0].coach_user_id !== context.userId && !(mine.role === "owner" && asNum(prev[0].company_id) === mine.companyId)) throw new Error("Può modificarlo solo chi l'ha fatto o il presidente.");
+      if (!staff && prev[0].coach_user_id !== context.userId && !(lead && asNum(prev[0].company_id) === mine.companyId)) throw new Error("Può modificarlo solo chi l'ha fatto o il presidente.");
       await sql`update exercise_programs set athlete_member_id = ${data.athleteMemberId}, athlete_name = ${athleteName}, level = ${data.program.level}, data = ${json}::jsonb, updated_at = now() where id = ${data.id}`;
       return { id: data.id };
     }
@@ -112,10 +113,10 @@ export const deleteProgram = createServerFn({ method: "POST" })
   .validator((input: unknown) => ({ id: asNum((input as { id?: unknown })?.id) }))
   .handler(async ({ context, data }) => {
     const sql = await db();
-    const { staff, mine } = await coachOf(sql, context.userId);
+    const { staff, mine, lead } = await coachOf(sql, context.userId);
     const prev = await sql<{ coach_user_id: string; company_id: number | null }>`select coach_user_id, company_id from exercise_programs where id = ${data.id} limit 1`;
     if (!prev[0]) return { ok: true as const };
-    if (!staff && prev[0].coach_user_id !== context.userId && !(mine.role === "owner" && asNum(prev[0].company_id) === mine.companyId)) throw new Error("Può eliminarlo solo chi l'ha fatto o il presidente.");
+    if (!staff && prev[0].coach_user_id !== context.userId && !(lead && asNum(prev[0].company_id) === mine.companyId)) throw new Error("Può eliminarlo solo chi l'ha fatto o il presidente.");
     await sql`delete from exercise_programs where id = ${data.id}`;
     return { ok: true as const };
   });

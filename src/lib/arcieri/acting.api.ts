@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { asBool, asNum, db, ensureMember, staffLevel, type MemberRow } from "./access";
-import { myMembership } from "./compagnie.api";
+import { myMembership, leadsCompany } from "./compagnie.api";
 
 type Sql = Awaited<ReturnType<typeof db>>;
 const HOURS = 3;
@@ -19,7 +19,7 @@ async function allowed(sql: Sql, me: MemberRow, userId: string, target: Target) 
   if (staffLevel(me)) return true;
   if (!target.user_id || target.user_id === userId) return false;
   const mine = await myMembership(sql, userId);
-  if (mine.role !== "owner" && !asBool(me.coach)) return false;
+  if (!(await leadsCompany(sql, userId, mine)) && !asBool(me.coach)) return false;
   const theirs = await myMembership(sql, target.user_id);
   return theirs.companyId === mine.companyId;
 }

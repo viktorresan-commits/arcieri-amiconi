@@ -7,7 +7,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import type { Sql } from "@/lib/db";
 import { asNum, clip, db, ensureMember, staffLevel, type MemberRow } from "./access";
-import { myMembership } from "./compagnie.api";
+import { myMembership, leadsCompany } from "./compagnie.api";
 import { cleanCategory, teamKey, titleName, type RankRow } from "./fitast-league";
 import { nameKey } from "./fitast-rank";
 
@@ -24,7 +24,7 @@ async function mayLink(sql: Sql, me: MemberRow, userId: string, target: string) 
   if (target === userId) return true;
   if (staffLevel(me)) return true;
   const mine = await myMembership(sql, userId);
-  if (mine.role !== "owner") return false;
+  if (!(await leadsCompany(sql, userId, mine))) return false;
   const theirs = await sql<{ company_id: number }>`select company_id from company_members where user_id = ${target} limit 1`;
   return Boolean(theirs[0]) && asNum(theirs[0].company_id) === mine.companyId;
 }
@@ -57,9 +57,10 @@ export const fitastLinkState = createServerFn({ method: "GET" })
     const sql = await db();
     const me = (await ensureMember(sql, context.userId)) as Row;
     const mine = await myMembership(sql, context.userId);
+    const lead = await leadsCompany(sql, context.userId, mine);
     const home = await homeTeam(sql, context.userId);
     const founder = staffLevel(me) != null;
-    const canManage = mine.role === "owner" || founder;
+    const canManage = lead || founder;
     // il fondatore collega chiunque; il presidente i compagni della sua compagnia
     const mates = founder
       ? await sql<Row>`

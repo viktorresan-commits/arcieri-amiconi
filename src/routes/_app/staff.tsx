@@ -1,3 +1,4 @@
+import { AppReports } from "@/components/app-reports";
 import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Avatar, Button, Card, Empty, ErrorNote, Loading, PageHead, SectionHead, Segmented, Select, TextArea, TextInput, cx } from "@/components/kit";
@@ -61,7 +62,7 @@ function Page() {
     <div className="grid gap-4">
       <PageHead kicker={`Il tuo incarico · ${title}`} title="Gestione compagnia" lede={manager && view === "segreteria" ? "Quote, certificati medici e presenze ai corsi. La vedono il fondatore, il presidente e gli allenatori." : lvl && view === "utenti" ? "Tutti gli account dell'app con l'ultimo accesso. Puoi escludere un account: non riceve nessun avviso." : lede} />
       {manager ? <Segmented value={view === "utenti" && !lvl ? "persone" : view} onChange={setView} options={[{ id: "persone", label: lvl ? "Persone" : "Persone e incarichi" }, { id: "segreteria", label: "Segreteria" }, ...(lvl ? [{ id: "utenti" as const, label: "Utenti" }] : [])]} /> : null}
-      {lvl && view === "utenti" ? <UtentiPanel /> : manager && view === "segreteria" ? <SegreteriaBody embedded /> : <>
+      {lvl && view === "utenti" ? <><UtentiPanel /><AppReports /></> : manager && view === "segreteria" ? <SegreteriaBody embedded /> : <>
       <RoleMap level={lvl} leader={leader} coach={coach} companyAdmin={cAdmin} />
       <RedeemCard onDone={reload} />
       {!lvl && !leader && !cAdmin ? <LeaderRequest data={data} onDone={reload} /> : null}

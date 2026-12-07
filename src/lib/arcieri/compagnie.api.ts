@@ -76,6 +76,11 @@ export async function isCompanyAdmin(sql: Sql, userId: string, companyId: number
   return rows.length > 0;
 }
 
+/** guida la sua compagnia: ne è il presidente o l'admin nominato dal fondatore (stessi permessi sulla compagnia) */
+export async function leadsCompany(sql: Sql, userId: string, mine: { companyId: number; role: string }) {
+  return mine.role === "owner" || (await isCompanyAdmin(sql, userId, mine.companyId));
+}
+
 /** id degli utenti che stanno nella stessa compagnia di userId */
 export async function companyPeers(sql: Sql, userId: string) {
   const mine = await myMembership(sql, userId);

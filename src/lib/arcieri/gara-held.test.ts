@@ -14,3 +14,11 @@ test("una gara senza punteggio ma con piazzole o punti campionato resta (risulta
   assert.equal(garaHeld({ score: 0, championshipPoints: 12, spot: null }), true);
   assert.equal(garaHeld({ score: 0, championshipPoints: 0, spot: 2 }), true);
 });
+
+test("una riga del portale senza punti, posto né campionato non è una gara tirata", () => {
+  assert.equal(garaHeld({ score: null, championshipPoints: null, spot: null, rank: null, fromPortal: true }), false);
+  assert.equal(garaHeld({ score: null, championshipPoints: null, spot: null, rank: 4, fromPortal: true }), true);
+});
+test("una gara segnata nell'app senza punteggio resta: il risultato può arrivare dopo", () => {
+  assert.equal(garaHeld({ score: null, championshipPoints: null, spot: null, rank: null, fromPortal: false }), true);
+});

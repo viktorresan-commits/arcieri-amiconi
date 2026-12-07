@@ -10,7 +10,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import type { Sql } from "@/lib/db";
 import { asBool, asNum, db, ensureMember, staffLevel } from "./access";
-import { myMembership } from "./compagnie.api";
+import { myMembership, leadsCompany } from "./compagnie.api";
 
 export const REQUEST_KINDS = [
   { id: "punteggi", label: "Segnare i punteggi", href: "/allenamento?avvia=rapido" },
@@ -66,7 +66,8 @@ async function coachOf(sql: Sql, userId: string) {
   const me = await ensureMember(sql, userId);
   const staff = staffLevel(me);
   const mine = await myMembership(sql, userId);
-  const president = mine.role === "owner";
+  const lead = await leadsCompany(sql, userId, mine);
+  const president = lead;
   if (!staff && !president && !asBool(me.coach)) throw new Error("Le classi le gestiscono gli allenatori e il presidente della compagnia.");
   return { me, staff, mine, president };
 }

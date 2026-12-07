@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { publishNews } from "./news";
-import { myMembership } from "./compagnie.api";
+import { myMembership, leadsCompany } from "./compagnie.api";
 import { actingOf } from "./acting.api";
 import {
   asNum,
@@ -30,7 +30,8 @@ export const getMe = createServerFn({ method: "GET" })
     const out = toMember(row, true, email[0]?.email ?? null);
     const staff = staffLevel(row);
     const mine = await myMembership(sql, context.userId);
-    const leader = mine.role === "owner";
+    const lead = await leadsCompany(sql, context.userId, mine);
+    const leader = lead;
     // percorso essenziale: solo per chi ha scelto un percorso al primo accesso, finché non ha 5 allenamenti
     let essenziale = false;
     if (["principiante", "compagnia", "istruttore"].includes(out.percorso)) {

@@ -6,7 +6,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import type { Sql } from "@/lib/db";
 import { asNum, canScore, clip, db, ensureMember, staffLevel } from "./access";
-import { homeId, myMembership } from "./compagnie.api";
+import { homeId, myMembership, leadsCompany } from "./compagnie.api";
 import { cleanCategory, matchTeam, teamKey, titleName } from "./fitast-league";
 
 export type Podium = { competition: string; day: string; place: number; score: number | null; category: string; userId: string; memberId: number; name: string };
@@ -179,7 +179,8 @@ const wordsOf = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, ""
 async function companyAccess(sql: Sql, userId: string, companyId: number) {
   const me = await ensureMember(sql, userId);
   const mine = await myMembership(sql, userId);
-  return staffLevel(me) != null || (mine.role === "owner" && mine.companyId === companyId);
+  const lead = await leadsCompany(sql, userId, mine);
+  return staffLevel(me) != null || (lead && mine.companyId === companyId);
 }
 
 /** bacheca della compagnia: trofei di squadra e podi dei suoi arcieri */

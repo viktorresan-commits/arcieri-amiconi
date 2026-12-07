@@ -9,7 +9,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { asBool, asNum, db, ensureMember, staffLevel } from "./access";
-import { homeId, myMembership } from "./compagnie.api";
+import { homeId, myMembership, leadsCompany } from "./compagnie.api";
 import { faceById } from "./scoring";
 
 const DAY = 86_400_000;
@@ -48,7 +48,8 @@ export const coachBoard = createServerFn({ method: "POST" })
     const me = await ensureMember(sql, context.userId);
     const staff = staffLevel(me);
     const mine = await myMembership(sql, context.userId);
-    const leader = mine.role === "owner";
+    const lead = await leadsCompany(sql, context.userId, mine);
+    const leader = lead;
     if (!staff && !leader && !asBool(me.coach)) {
       throw new Error("La scheda Allenatore è per gli allenatori e il presidente della compagnia.");
     }
@@ -203,7 +204,7 @@ export async function coachAccess(sql: Awaited<ReturnType<typeof db>>, userId: s
   const me = await ensureMember(sql, userId);
   const staff = staffLevel(me);
   const mine = await myMembership(sql, userId);
-  if (!staff && mine.role !== "owner" && !asBool(me.coach)) throw new Error("La scheda Allenatore è per gli allenatori e il presidente della compagnia.");
+  if (!staff && !(await leadsCompany(sql, userId, mine)) && !asBool(me.coach)) throw new Error("La scheda Allenatore è per gli allenatori e il presidente della compagnia.");
   const rows = await sql<{ id: number; user_id: string | null; given_name: string; family_name: string; nickname: string; photo_url: string | null; avatar_color: string; share_coach: boolean | null; bow_type: string }>`
     select id, user_id, given_name, family_name, nickname, photo_url, avatar_color, share_coach, bow_type from members where id = ${memberId} limit 1`;
   const target = rows[0];
@@ -341,7 +342,7 @@ export const companyPlans = createServerFn({ method: "POST" })
     const me = await ensureMember(sql, context.userId);
     const staff = staffLevel(me);
     const mine = await myMembership(sql, context.userId);
-    if (!staff && mine.role !== "owner" && !asBool(me.coach)) throw new Error("La scheda Allenatore è per gli allenatori e il presidente della compagnia.");
+    if (!staff && !(await leadsCompany(sql, context.userId, mine)) && !asBool(me.coach)) throw new Error("La scheda Allenatore è per gli allenatori e il presidente della compagnia.");
     const companyId = staff && data.companyId ? data.companyId : mine.companyId;
     const rows = await sql<PlanRaw>`select * from coach_plans where company_id = ${companyId} order by (status = 'attiva') desc, updated_at desc limit 80`;
     const { names, ids } = await nameMap(sql, [...new Set(rows.flatMap((r) => [r.coach_user_id, r.athlete_user_id]))]);
@@ -431,7 +432,8 @@ export const deletePlan = createServerFn({ method: "POST" })
     if (!p) throw new Error("Scheda non trovata.");
     const me = await ensureMember(sql, context.userId);
     const mine = await myMembership(sql, context.userId);
-    const allowed = p.coach_user_id === context.userId || Boolean(staffLevel(me)) || (mine.role === "owner" && asNum(p.company_id) === mine.companyId);
+    const lead = await leadsCompany(sql, context.userId, mine);
+    const allowed = p.coach_user_id === context.userId || Boolean(staffLevel(me)) || (lead && asNum(p.company_id) === mine.companyId);
     if (!allowed) throw new Error("La toglie chi l'ha scritta o il presidente della compagnia.");
     await sql`delete from coach_plans where id = ${p.id}`;
     return { ok: true as const };

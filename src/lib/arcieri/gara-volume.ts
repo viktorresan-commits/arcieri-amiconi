@@ -194,7 +194,7 @@ export async function garaLoads(sql: Sql, userId: string | null = null): Promise
   const attended = new Set(presence.map((p) => `${p.user_id}|${Number(p.competition_id)}`));
   const num = (v: unknown) => (v == null ? null : Number(v));
   const entries = [...merged.values()].filter(
-    (e) => attended.has(`${e.user_id}|${Number(e.competition_id)}`) || garaHeld({ score: num(e.score), championshipPoints: num(e.championship_points), spot: num(e.spot) }),
+    (e) => attended.has(`${e.user_id}|${Number(e.competition_id)}`) || garaHeld({ score: num(e.score), championshipPoints: num(e.championship_points), spot: num(e.spot), rank: num(e.rank), fromPortal: e.source === "portale" }),
   );
   const laneRows = await sql<{ user_id: string; competition_id: number; n: number; score: number; arrows: string }>`
     select user_id, competition_id, n, score::int as score, arrows from piazzole
