@@ -6,7 +6,6 @@ import { useCrests } from "@/lib/arcieri/crest";
 import { useMemberMaybe } from "@/components/shell";
 import { Link } from "@tanstack/react-router";
 import { AvatarScene, useAvatar } from "@/components/avatar-hero";
-import { Archer3D } from "@/components/archer-3d";
 import { ArcherAvatar, AvatarFace } from "@/components/archer-avatar";
 import { AvatarPhotoButton } from "@/components/avatar-photo";
 import { BOW_TYPES, MAIN_BOW_TYPES, bowTypesShown } from "@/components/gear-icons";
@@ -529,7 +528,9 @@ export function AvatarEditor() {
   const crestOnCape = look.cape && look.capePattern === "stemma";
   // alcune scelte si vedono solo se c'è l'oggetto: lo accendo insieme
   const setX = (k: ExtraKey, v: string) => setLook((l) => ({ ...l, [k]: v, ...(k === "earringType" ? { earring: true } : k === "pouchType" ? { pouch: true } : k === "clasp" && v !== "nessuno" ? { cape: true } : k === "palette" ? paletteOf(v) : k === "capePattern" && v !== "liscio" ? { cape: true } : {}) }));
-  const [view, setView] = useEntryState<"lato" | "fronte" | "3d">("avatar-view", "lato");
+  const [savedView, setView] = useEntryState<"lato" | "fronte" | "3d">("avatar-view", "lato");
+  // la vista 3D non c'è più: chi l'aveva lasciata aperta torna al profilo
+  const view = savedView === "fronte" ? "fronte" : "lato";
   const { sky } = useSky();
   const member = useMemberMaybe();
   const profileName = member ? [member.me.givenName, member.me.familyName].filter(Boolean).join(" ").trim() || member.me.nickname : "";
@@ -584,9 +585,7 @@ export function AvatarEditor() {
       </div>
       <div ref={stickyRef} className="sticky top-16 z-10">
         <div className="relative">
-          {view === "3d" ? (
-            <Archer3D look={shown} height="h-72" />
-          ) : view === "fronte" ? (
+          {view === "fronte" ? (
             <div className="aa-avatar-stage relative h-72 overflow-hidden">
               <SceneBackdrop sky={sky} id="edfront" scene={shown.scene} />
               <div className="absolute inset-x-0 bottom-[2%] top-[3%] flex justify-center">
@@ -597,7 +596,7 @@ export function AvatarEditor() {
             <AvatarScene look={shown} height="h-72" phase adaptive />
           )}
           <div className="absolute right-2 top-2 z-10 flex gap-1 rounded-full bg-black/45 p-1 backdrop-blur">
-            {([["lato", "Profilo"], ["fronte", "Fronte"], ["3d", "3D"]] as const).map(([id, label]) => (
+            {([["lato", "Profilo"], ["fronte", "Fronte"]] as const).map(([id, label]) => (
               <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)} className={`min-h-8 rounded-full px-2.5 text-[0.7rem] font-bold ${view === id ? "bg-[#7cf0a8] text-[#0b120e]" : "text-white"}`}>{label}</button>
             ))}
           </div>
