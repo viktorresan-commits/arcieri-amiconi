@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { type Gear, type Hand, type Landmark, type Sample, type Shot, sides } from "@/lib/arcieri/pose-analysis";
 import { AREA_LABEL, type Area, type ProMetrics, type RefCheck, type ProSetup, anchorTarget, bowLengthFor, evaluate, gearSizes, proMedian, proMetrics, proSteadiness } from "@/lib/arcieri/pose-pro";
 import { listGestures } from "@/lib/arcieri/gesture.api";
+import { compareWithLast, type ProLast, type ProNow } from "@/lib/arcieri/pro-compare";
 import { useLocalState } from "@/lib/arcieri/local-store";
 import { BOW_TYPES } from "./gear-icons";
 import { Glyph } from "./icons";
@@ -76,7 +77,8 @@ export function ProPanel({
   }
 
   const at = anchorTarget(setup.bowType);
-  const issues = showAll ? ev.issues : ev.issues.slice(0, 3);
+  // due cose alla volta: sono quelle che si riescono a correggere davvero in un allenamento
+  const issues = showAll ? ev.issues : ev.issues.slice(0, 2);
   return (
     <section className="aa-pro grid gap-3 rounded-[var(--radius-card)] p-3.5">
       <ProHead score={ev.total} frames={frames.length} />
@@ -103,7 +105,7 @@ export function ProPanel({
 
       {ev.issues.length ? (
         <div className="grid gap-2">
-          <p className="flex items-center gap-2 text-sm font-semibold"><Glyph name="target" size={22} className="aa-tone-hi shrink-0" />Da migliorare, in ordine</p>
+          <p className="flex items-center gap-2 text-sm font-semibold"><Glyph name="target" size={22} className="aa-tone-hi shrink-0" />{ev.issues.length > 1 ? "Le 2 cose da sistemare adesso" : "La cosa da sistemare adesso"}</p>
           {issues.map((it, i) => (
             <div key={it.title} className="aa-issue grid gap-1 rounded-2xl p-3" style={{ animationDelay: `${i * 80}ms` }}>
               <p className="flex items-start gap-2 font-semibold">
@@ -117,15 +119,17 @@ export function ProPanel({
               ) : null}
             </div>
           ))}
-          {ev.issues.length > 3 ? (
+          {ev.issues.length > 2 ? (
             <button type="button" className="justify-self-start text-xs font-semibold text-muted" onClick={() => setShowAll(!showAll)}>
-              {showAll ? "Mostra solo le prime 3" : `Altre ${ev.issues.length - 3} cose da sistemare`}
+              {showAll ? "Mostra solo le prime 2" : `Tutte le osservazioni (altre ${ev.issues.length - 2})`}
             </button>
           ) : null}
         </div>
       ) : (
         <p className="rounded-2xl bg-emerald-500/15 p-3 text-sm text-emerald-100">Nessun difetto evidente in questo tiro. Ora conta ripeterlo uguale: guarda la stabilità qui sotto.</p>
       )}
+
+      <LastCompare now={{ total: ev.total, areas: ev.areas.map((a) => ({ id: a.id, label: a.label, score: a.score })), issues: ev.issues.map((x) => x.title) }} />
 
       <div className="grid gap-2">
         <p className="text-sm font-semibold">Ogni misura, con la sua fascia ideale</p>
@@ -445,6 +449,52 @@ function DrawLength({ m, setup, gear, aspect }: { m: ProMetrics; setup: ProSetup
       </div>
       <GearSizes m={m} setup={setup} gear={gear} aspect={aspect} drawIn={inch} />
       <p className="text-[0.68rem] text-muted">Stima ±3 cm, misurata {m.scaleFrom === "piedi" ? "dalla tua altezza (piedi visibili)" : "dalla larghezza delle spalle (meno precisa: inquadra anche i piedi)"}. L'allungo vero si misura con una freccia graduata.</p>
+    </div>
+  );
+}
+
+/** Rispetto all'ultima analisi salvata: punteggio, zone migliorate o peggiorate, cose sistemate. */
+function LastCompare({ now }: { now: ProNow }) {
+  const [last, setLast] = useState<{ at: string; pro: ProLast } | null>(null);
+  useEffect(() => {
+    let live = true;
+    listGestures()
+      .then((list) => {
+        if (!live) return;
+        for (const g of list) {
+          // quella salvata negli ultimi 10 minuti è questa stessa analisi: si confronta con la precedente
+          if (Date.now() - new Date(g.createdAt).getTime() < 10 * 60_000) continue;
+          try {
+            const d = JSON.parse(g.data || "{}") as { pro?: Partial<ProLast> };
+            if (typeof d.pro?.total === "number" && d.pro.areas) {
+              setLast({ at: g.createdAt, pro: { total: d.pro.total, areas: d.pro.areas, issues: d.pro.issues ?? [] } });
+              return;
+            }
+          } catch {
+            /* dati vecchi */
+          }
+        }
+      })
+      .catch(() => null);
+    return () => {
+      live = false;
+    };
+  }, []);
+  const c = compareWithLast(now, last?.pro);
+  if (!c || !last) return null;
+  const day = new Date(last.at).toLocaleDateString("it-IT", { day: "numeric", month: "long" });
+  const sign = (d: number) => `${d > 0 ? "+" : "−"}${Math.abs(d)}`;
+  return (
+    <div className="grid gap-1.5 rounded-2xl bg-white/[0.05] p-3 text-sm">
+      <p className="flex items-baseline justify-between gap-2 font-semibold">
+        <span>Rispetto all'analisi del {day}</span>
+        <span className={c.total > 0 ? "text-emerald-300" : c.total < 0 ? "text-rose-300" : "text-muted"}>{c.total === 0 ? "uguale" : `${sign(c.total)} punti`}</span>
+      </p>
+      {c.better.map((x) => <p key={x.label} className="flex justify-between gap-2 text-xs"><span>{x.label}</span><b className="text-emerald-300">{sign(x.d)} meglio</b></p>)}
+      {c.worse.map((x) => <p key={x.label} className="flex justify-between gap-2 text-xs"><span>{x.label}</span><b className="text-rose-300">{sign(x.d)} peggio</b></p>)}
+      {!c.better.length && !c.worse.length ? <p className="text-xs text-muted">Nessuna zona è cambiata in modo evidente.</p> : null}
+      {c.fixed.length ? <p className="text-xs text-muted">Non più segnalato: {c.fixed.join(", ")}.</p> : null}
+      <p className="text-[0.68rem] text-muted">Il confronto vale se le due riprese sono fatte dallo stesso punto.</p>
     </div>
   );
 }
