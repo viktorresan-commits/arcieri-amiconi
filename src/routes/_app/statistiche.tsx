@@ -10,6 +10,7 @@ import { BodyStats } from "@/components/body-stats";
 import { useMember } from "@/components/shell";
 import { ActivityHeat, AvgLine, ComboBars, DistBars, Ring, ScoreLine } from "@/components/charts";
 import { GaraTrend, type GaraPoint } from "@/components/gara-trend";
+import { garaHeld } from "@/lib/arcieri/gara-held";
 import { Card, Chips, ErrorNote, Kpi, Loading, PageHead, SectionHead, Segmented } from "@/components/kit";
 import { KindChip, KindEmblem } from "@/components/kind-emblem";
 import { bowLabel } from "@/lib/arcieri/labels";
@@ -69,7 +70,20 @@ function Page() {
     .flatMap((x) => x.races)
     .filter((r) => !appDays.has(r.day))
     .map((r) => ({ id: `p:${r.day}:${r.name}`, day: r.day, name: r.name, laneCount: r.lanes || null, score: r.score, spot: r.spot, championshipPoints: r.champ }));
-  const mine: GaraPoint[] = [...inApp, ...fromPortal].sort((a, b) => a.day.localeCompare(b.day) || a.id.localeCompare(b.id));
+  // le gare rimandate o annullate (zero su tutto) non sono risultati: fuori da grafici e somme
+  // dal profilo («Gare»): si arriva qui con l'elenco delle gare già aperto e in vista
+  const [fromProfile, setFromProfile] = useState(false);
+  const ready = Boolean(comps.data);
+  useEffect(() => {
+    if (typeof location === "undefined" || location.hash !== "#gare") return;
+    setFromProfile(true);
+    setTab("gare");
+    if (!ready) return;
+    const id = window.setTimeout(() => document.getElementById("gare")?.scrollIntoView({ block: "start" }), 150);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+  const mine: GaraPoint[] = [...inApp, ...fromPortal].filter(garaHeld).sort((a, b) => a.day.localeCompare(b.day) || a.id.localeCompare(b.id));
   const years = mine.length > 1 && mine[0].day.slice(0, 4) !== mine[mine.length - 1].day.slice(0, 4);
   const tick = (day: string) => {
     const [y, m, d] = day.split("-");
@@ -218,7 +232,7 @@ function Page() {
             ) : (
               <p className="text-xs text-muted">Il confronto tra gare compare dalla seconda che segni.</p>
             )}
-            <GaraTrend points={mine} />
+            <div id="gare" className="scroll-mt-24"><GaraTrend key={fromProfile ? "aperto" : "chiuso"} points={mine} listOpen={fromProfile} /></div>
           </Card>
           <Card><SectionHead title="Punti, gara dopo gara" /><ScoreLine data={gara} label="Punti" /></Card>
           <Card><SectionHead title="Spot, gara dopo gara" /><ScoreLine data={spots} label="Spot" empty="Servono almeno due gare con gli spot." /></Card>

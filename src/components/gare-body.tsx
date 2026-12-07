@@ -8,6 +8,7 @@ import { useLoad } from "@/lib/arcieri/use-load";
 import { useMember } from "@/components/shell";
 import { Avatar, Button, Card, Empty, ErrorNote, Field, HoldDelete, Loading, PageHead, TextInput, cx } from "@/components/kit";
 import { GaraTrend, type GaraPoint } from "@/components/gara-trend";
+import { garaHeld } from "@/lib/arcieri/gara-held";
 import { GaraResult } from "@/components/gara-result";
 import { LaneEditor } from "@/components/lane-editor";
 import { Glyph, type IconName } from "@/components/icons";
@@ -770,6 +771,7 @@ function pointsOf(comps: Comp[], userId: string): GaraPoint[] {
       spot: entry.spot,
       championshipPoints: entry.championshipPoints,
     })))
+    .filter(garaHeld)
     .sort((a, b) => a.day.localeCompare(b.day) || a.id.localeCompare(b.id));
 }
 

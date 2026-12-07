@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { clearReadNotifications, deleteMessage, listMessages, listNotifications, markNotificationsRead, postMessage } from "@/lib/arcieri/members.api";
 import { memberLabel } from "@/lib/arcieri/labels";
@@ -13,6 +13,29 @@ function Page() {
   const [err, setErr] = useState("");
   const notes = useLoad(`n-${nonce}`, () => listNotifications());
   const posts = useLoad(`m-${nonce}`, () => listMessages());
+  // Aprire gli avvisi è leggerli: dopo un attimo si segnano letti e il numero sulla campanella sparisce.
+  // In questa visita restano evidenziati, così si vede quali erano nuovi. Prima la campanella restava accesa
+  // finché non si tornava in Casa, anche dopo «Segna letti».
+  const unread = notes.data?.unread;
+  useEffect(() => {
+    if (unread == null) return;
+    const bell = (n: number) => {
+      try {
+        localStorage.setItem("aa-unread", String(n));
+        window.dispatchEvent(new Event("aa-unread"));
+      } catch {
+        /* niente */
+      }
+    };
+    if (unread === 0) {
+      bell(0);
+      return;
+    }
+    const id = window.setTimeout(() => {
+      markNotificationsRead().then(() => bell(0)).catch(() => null);
+    }, 1200);
+    return () => window.clearTimeout(id);
+  }, [unread]);
   return (
     <div className="grid gap-3">
       <PageHead title="Bacheca" lede="Avvisi del gruppo. Le notifiche arrivano solo per gare, sfide e medaglie, non a ogni messaggio." />

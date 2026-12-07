@@ -100,13 +100,13 @@ function monotone(pts: { x: number; y: number }[]) {
  * un punto per gara. Si tocca un punto per vedere la gara e lo scarto dalla precedente; l'elenco
  * completo resta a un tocco.
  */
-export function GaraTrend({ points, activeId }: { points: GaraPoint[]; activeId?: string }) {
+export function GaraTrend({ points, activeId, listOpen = false }: { points: GaraPoint[]; activeId?: string; /** l'elenco delle gare già aperto (dal profilo: «Gare») */ listOpen?: boolean }) {
   const available = METRICS.filter((mt) => points.some((g) => mt.get(g) != null));
   const [metric, setMetric] = useState<MetricId>(available[0]?.id ?? "score");
   const mt = METRICS.find((x) => x.id === metric) ?? METRICS[0];
   const start = Math.max(0, activeId ? points.findIndex((g) => g.id === activeId) : points.length - 1);
   const [sel, setSel] = useState(start);
-  const [list, setList] = useState(false);
+  const [list, setList] = useState(listOpen);
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(340);
   useEffect(() => {
@@ -247,7 +247,8 @@ export function GaraTrend({ points, activeId }: { points: GaraPoint[]; activeId?
       </button>
       {list ? (
         <ol className="grid gap-2">
-          {points.map((x, i) => (
+          {/* dalla più recente: è quella che si cerca più spesso */}
+          {points.map((_, k) => points.length - 1 - k).map((i) => ({ x: points[i], i })).map(({ x, i }) => (
             <li key={x.id}>
               <button type="button" onClick={() => setSel(i)} className={cx("w-full rounded-xl border px-3 py-2 text-left", i === sel || x.id === activeId ? "border-accent" : "border-line")}>
                 <p className="text-xs text-muted">{dayLong(x.day)}{x.name ? ` · ${x.name}` : ""}</p>

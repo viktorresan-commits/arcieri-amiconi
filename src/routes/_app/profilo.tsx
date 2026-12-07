@@ -248,7 +248,7 @@ function Page() {
           <span className="text-[0.62rem] text-muted">Punti campionato</span>
           <b className="font-display text-2xl leading-tight tabular-nums">{comps.loading ? "…" : season}</b>
         </Link>
-        <Link to="/squadra" className="aa-press grid rounded-2xl border border-hair bg-white/[0.04] px-3 py-2.5">
+        <Link to="/statistiche" hash="gare" className="aa-press grid rounded-2xl border border-hair bg-white/[0.04] px-3 py-2.5">
           <span className="text-[0.62rem] text-muted">Gare</span>
           <b className="font-display text-2xl leading-tight tabular-nums">{board.data ? board.data.stats.gare : comps.loading ? "…" : gareDone}</b>
         </Link>
