@@ -15,9 +15,9 @@ const POSE_H = 256;
 const DET_S = 320;
 
 export type Box = { x: number; y: number; w: number; h: number };
-type Tensor = { data: Float32Array; dims: readonly number[] };
-type Session = { inputNames: string[]; outputNames: string[]; run(feeds: Record<string, unknown>): Promise<Record<string, Tensor>> };
-type Ort = {
+export type Tensor = { data: Float32Array; dims: readonly number[] };
+export type Session = { inputNames: string[]; outputNames: string[]; run(feeds: Record<string, unknown>): Promise<Record<string, Tensor>> };
+export type Ort = {
   env: { wasm: { wasmPaths?: string; numThreads?: number }; logLevel?: string };
   InferenceSession: { create(model: Uint8Array, options?: Record<string, unknown>): Promise<Session> };
   Tensor: new (type: "float32", data: Float32Array, dims: number[]) => unknown;
@@ -48,7 +48,7 @@ function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
 }
 
 let ortJob: Promise<Ort> | null = null;
-function loadOrt(): Promise<Ort> {
+export function loadOrt(): Promise<Ort> {
   if (!ortJob) {
     ortJob = (async () => {
       const imp = new Function("url", "return import(url)") as (u: string) => Promise<Record<string, unknown>>;
@@ -77,7 +77,7 @@ function loadOrt(): Promise<Ort> {
 }
 
 /** scarica (o prende dalla cache del telefono) le parti di un modello, con l'avanzamento in byte */
-async function fetchParts(parts: string[], onBytes: (n: number) => void): Promise<Uint8Array> {
+export async function fetchParts(parts: string[], onBytes: (n: number) => void): Promise<Uint8Array> {
   let cache: Cache | null = null;
   try {
     cache = typeof caches !== "undefined" ? await caches.open(CACHE) : null;

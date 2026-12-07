@@ -20,6 +20,8 @@ import {
 } from "@/lib/arcieri/target-vision";
 import { MediaPick } from "@/components/media-pick";
 import { BADGE_DX, BADGE_DY, BADGE_R, tapTarget } from "@/lib/arcieri/hit-badge";
+import { MODEL_THR, combineWithHeat } from "@/lib/arcieri/arrow-combine";
+import { arrowHeat } from "@/lib/arcieri/arrow-model";
 
 type Hit = { nx: number; ny: number; score: number; isX: boolean; miss: boolean; tag?: number | null; t?: number; kind?: string; tail?: { x: number; y: number } | null };
 type Apply = (hits: { nx: number; ny: number; score: number; isX: boolean; miss: boolean; tag?: number | null }[]) => void;
@@ -80,6 +82,7 @@ export function TargetRead({
   const [faceCm, setFaceCm] = useState(40);
   const [progress, setProgress] = useState<number | null>(null);
   const cancel = useRef(false);
+  const readJob = useRef(0);
   const videoRef = useRef<HTMLVideoElement>(null);
   const photoCanvas = useRef<HTMLCanvasElement>(null);
   const rectCanvas = useRef<HTMLCanvasElement>(null);
@@ -135,6 +138,22 @@ export function TargetRead({
     return { nx, ny, score: s.score, isX: s.isX, miss: s.miss };
   };
 
+  async function checkWithModel(img: HTMLImageElement, c: Calib, p: Pix, base: Hit[]): Promise<Hit[] | null> {
+    try {
+      const heat = await arrowHeat(img, img.naturalWidth, img.naturalHeight, c, p.w, p.h);
+      if (!heat) return null;
+      const merged = combineWithHeat(
+        base.map((h) => ({ nx: h.nx, ny: h.ny, kind: h.kind === "asta" ? ("asta" as const) : ("foro" as const), h })),
+        heat.at,
+        heat.peaks(MODEL_THR.add),
+        MODEL_THR,
+      );
+      return merged.map((m) => ("h" in m ? m.h : { ...scored(m.nx, m.ny), kind: "asta", tail: null }));
+    } catch {
+      return null;
+    }
+  }
+
   function runPhoto(img: HTMLImageElement, forced?: Calib | null) {
     // si leggono tutte le frecce della foto, non un numero fisso: se sono più di quante ne mancano alla
     // volée, le altre vanno nella volée dopo
@@ -145,8 +164,18 @@ export function TargetRead({
     setFacePx(res.facePx);
     setDims({ w: img.naturalWidth, h: img.naturalHeight });
     setRemoved(null);
-    setHits(res.hits.map((h) => ({ nx: h.nx, ny: h.ny, score: h.score, isX: h.isX, miss: h.miss, kind: h.kind, tail: h.tailPx != null && res.calib && res.pix ? toFace(res.calib, (h.tailPx ?? 0) * res.pix.w, (h.tailPy ?? 0) * res.pix.h) : null })));
+    const base: Hit[] = res.hits.map((h) => ({ nx: h.nx, ny: h.ny, score: h.score, isX: h.isX, miss: h.miss, kind: h.kind, tail: h.tailPx != null && res.calib && res.pix ? toFace(res.calib, (h.tailPx ?? 0) * res.pix.w, (h.tailPy ?? 0) * res.pix.h) : null }));
+    setHits(base);
     setApplied(false);
+    const job = ++readJob.current;
+    if (res.found && res.calib && res.pix && face.id === "wa10") {
+      // il riconoscitore addestrato controlla la lettura: toglie le aste che non vede e aggiunge le punte
+      // sicure che mancano. Arriva dopo (si scarica la prima volta): se intanto hai toccato i punti, non cambia nulla
+      void checkWithModel(img, res.calib, res.pix, base).then((out) => {
+        if (!out || job !== readJob.current) return;
+        setHits((prev) => (prev === base ? out : prev));
+      });
+    }
     if (!res.found) setNote(res.note);
     else {
       const where = forced ? "Padiglione sistemato a mano." : res.paper ? "Faccia di carta trovata." : "Faccia trovata dai colori.";
@@ -197,7 +226,9 @@ export function TargetRead({
       const img = await loadImage(file).catch(() => null);
       if (!img) continue;
       const res = readPhoto(img, img.naturalWidth, img.naturalHeight, face, { calib: null, known: [], max: 12 });
-      volleys.push(res.hits.map(({ nx, ny, score, isX, miss }) => ({ nx, ny, score, isX, miss, tag: null })));
+      let list: Hit[] = res.hits.map((h) => ({ nx: h.nx, ny: h.ny, score: h.score, isX: h.isX, miss: h.miss, kind: h.kind }));
+      if (res.found && res.calib && res.pix && face.id === "wa10") list = (await checkWithModel(img, res.calib, res.pix, list)) ?? list;
+      volleys.push(list.map(({ nx, ny, score, isX, miss }) => ({ nx, ny, score, isX, miss, tag: null })));
     }
     onApplyBatch(volleys.filter((v) => v.length));
     setQueue([]);
