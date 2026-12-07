@@ -12,6 +12,9 @@ export type GaraShare = {
   company?: string;
   lanes?: { name: string; piazzola: number }[];
   going?: string[];
+  /** gara fatta: i risultati dei nostri (al posto di piazzole e presenze) e della squadra */
+  results?: { name: string; score: number | null; place?: number | null; category?: string }[];
+  team?: { place: number | null; score?: number | null } | null;
 };
 
 const APP_URL = "https://arcieri-amiconi.vercel.app";
@@ -32,7 +35,17 @@ export function garaShareText(g: GaraShare, today: string): string {
   const stage = [g.step ? `${g.step}ª tappa` : "", g.champ ?? ""].filter(Boolean).join(" · ");
   if (stage) lines.push(stage);
   if (g.place?.trim()) lines.push(`Dove: ${g.place.trim()}`);
-  if (g.lanes?.length) {
+  const done = Boolean(g.results?.length) || Boolean(g.team?.place);
+  if (done) {
+    if (g.team?.place) lines.push("", `${g.company || "La compagnia"}: ${g.team.place}° posto a squadre${g.team.score != null ? ` (${g.team.score} punti)` : ""}`);
+    if (g.results?.length) {
+      lines.push("", "I nostri risultati:");
+      for (const r of g.results) {
+        const rank = [r.place ? `${r.place}°` : "", r.category ?? ""].filter(Boolean).join(" ");
+        lines.push(`• ${r.name}: ${[rank, r.score != null ? `${r.score} punti` : ""].filter(Boolean).join(", ")}`);
+      }
+    }
+  } else if (g.lanes?.length) {
     const byLane = new Map<number, string[]>();
     for (const r of g.lanes) byLane.set(r.piazzola, [...(byLane.get(r.piazzola) ?? []), r.name]);
     lines.push("", `Piazzole${g.company ? ` ${g.company}` : " della compagnia"}:`);

@@ -210,7 +210,7 @@ export function CompanyHero({ co, canEdit, onEdit }: { co: Co; canEdit: boolean;
                 ["Arcieri", st.archers.toLocaleString("it-IT")],
                 ["Gare", st.gare.toLocaleString("it-IT")],
                 ["Pt camp.", st.points != null ? st.points.toLocaleString("it-IT") : "—"],
-                ["Media", st.avg != null ? st.avg.toFixed(1).replace(".", ",") : "—"],
+                ["Pt/arciere", st.avg != null ? st.avg.toFixed(1).replace(".", ",") : "—"],
               ]
             : [
                 ["Arcieri", co.members.toLocaleString("it-IT")],
@@ -504,7 +504,7 @@ export function CompanyLeague({ board, onJoin, busy, onSynced, part, fitastBoard
                     {(() => {
                       const st = statOf(co);
                       return st
-                        ? ([["Arcieri", st.archers], ["Gare", st.gare], ["Pt camp.", st.points ?? 0], ["Media", Math.round((st.avg ?? 0) * 10) / 10]] as [string, number][])
+                        ? ([["Arcieri", st.archers], ["Gare", st.gare], ["Pt camp.", st.points ?? 0], ["Pt/arciere", Math.round((st.avg ?? 0) * 10) / 10]] as [string, number][])
                         : ([["Arcieri", co.members], ["Frecce", co.arrows], ["Punti", co.points], ["Gare", co.gare]] as [string, number][]);
                     })().map(([k, v]) => (
                       <div key={String(k)} className="rounded-xl bg-black/20 py-1.5">

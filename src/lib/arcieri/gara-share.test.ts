@@ -30,3 +30,37 @@ test("senza luogo, o con il luogo già nel nome ripetuto uguale, niente riga vuo
   assert.ok(!garaShareText({ ...base, place: "" }, "2026-12-07").includes("Dove:"));
   assert.ok(garaShareText({ ...base, going: ["Marco"] }, "2026-12-07").includes("Ci va: Marco"));
 });
+
+test("gara fatta: la squadra, poi i nostri con posto, categoria e punti; niente «tra N giorni»", () => {
+  const t = garaShareText(
+    {
+      ...base,
+      company: "Arcieri Fabriano",
+      team: { place: 2, score: 1840 },
+      results: [
+        { name: "Marco R.", score: 412, place: 1, category: "Messeri · Tradizionale" },
+        { name: "Lucia B.", score: 388, place: 4, category: "Madonne · Storico" },
+        { name: "Anna T.", score: 300 },
+      ],
+      lanes: [{ name: "Marco R.", piazzola: 4 }],
+    },
+    "2026-12-14",
+  );
+  assert.equal(
+    t,
+    [
+      "*Gara invernale · Ripa Cerreto*",
+      "Domenica 13 dicembre 2026",
+      "Dove: Ripa Cerreto",
+      "",
+      "Arcieri Fabriano: 2° posto a squadre (1840 punti)",
+      "",
+      "I nostri risultati:",
+      "• Marco R.: 1° Messeri · Tradizionale, 412 punti",
+      "• Lucia B.: 4° Madonne · Storico, 388 punti",
+      "• Anna T.: 300 punti",
+      "",
+      "Dall'app Arcieri Amiconi: https://arcieri-amiconi.vercel.app",
+    ].join("\n"),
+  );
+});

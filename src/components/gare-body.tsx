@@ -21,7 +21,9 @@ import { FitastLinkCard } from "@/components/fitast-link";
 import { ScorecardImport, flushPendingCards, pendingCards } from "@/components/scorecard-import";
 import { PiazzolaPicker } from "@/components/piazzola-picker";
 import { removePiazzolaMate } from "@/lib/arcieri/scorecard.api";
-import { CompanyLanes } from "@/components/next-gara";
+import { CompanyLanes, pickNextGara } from "@/components/next-gara";
+import { garaShareText } from "@/lib/arcieri/gara-share";
+import { openExternal, whatsappLink } from "@/lib/arcieri/native";
 import { categoryGroup, titleName } from "@/lib/arcieri/fitast-league";
 
 
@@ -367,6 +369,35 @@ export function GareBody({ embedded = false, league }: { embedded?: boolean; /**
                   {tab === "next" ? "Piazzole e iscritti" : "Cerca su FITAST"}
                 </Button>
               ) : null}
+              {/* la gara su WhatsApp: prima chi va e da quale piazzola, dopo i risultati dei nostri e della squadra.
+                  Dentro la Compagnia la prossima gara ha già il suo pulsante nella scheda in alto */}
+              {embedded && !past && pickNextGara(comps as Parameters<typeof pickNextGara>[0], today)?.id === comp.id ? null : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const team = comp.teamResults?.length ? [...comp.teamResults].sort((a, b) => (a.place ?? 999) - (b.place ?? 999))[0] : null;
+                    const text = garaShareText(
+                      {
+                        name: comp.name,
+                        startsOn: comp.startsOn,
+                        place: comp.place,
+                        step: f?.step ?? null,
+                        champ: f?.champ ?? "",
+                        company: team?.team || undefined,
+                        team: past && team ? { place: team.place, score: team.score } : null,
+                        results: past ? scored.map((entry) => ({ name: memberLabel(entry, comp.entries), score: entry.score, place: entry.rank, category: categoryText(entry.category) })) : [],
+                        lanes: (comp.ourPz ?? []).map((r) => ({ name: r.name, piazzola: r.piazzola })),
+                        going: (comp.roster ?? []).filter((r) => r.attended).map((r) => memberLabel(r, comp.roster ?? [])),
+                      },
+                      today,
+                    );
+                    void openExternal(whatsappLink(text));
+                  }}
+                  className="aa-press flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[#25d366] px-4 text-sm font-bold text-[#0b1f12]"
+                >
+                  <Glyph name="share" size={16} /> {past && scored.length ? "Condividi i risultati su WhatsApp" : "Condividi su WhatsApp"}
+                </button>
+              )}
               {/* la scelta resta segnata (pieno = scelto) e si può cambiare quando si vuole */}
               {(scope === "rest" || noMode || !past) && !comp.virtual ? (
                 <div className="grid grid-cols-2 gap-2">
