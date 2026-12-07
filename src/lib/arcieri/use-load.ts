@@ -194,6 +194,9 @@ export function useLoad<T>(key: string, fn: () => Promise<T>) {
     setError("");
     // già qui, arrivati da poco e nessun salvataggio nel frattempo: non si richiedono
     if (known && fresh(id)) return;
+    // quali richieste sono ancora in attesa (e da quando): le legge l'avviso «L'app non è partita»
+    const waitingOn = ((window as unknown as { __aaPending?: Record<string, number> }).__aaPending ??= {});
+    waitingOn[key] = Date.now();
     fn()
       .then((got) => {
         // dati uguali a quelli già mostrati: si tiene lo stesso oggetto, così la pagina non si ridisegna
@@ -216,6 +219,7 @@ export function useLoad<T>(key: string, fn: () => Promise<T>) {
         if (!cancel && !known) setError(messageOf(err));
       })
       .finally(() => {
+        delete waitingOn[key];
         if (!cancel) setLoading(false);
       });
     return () => {
