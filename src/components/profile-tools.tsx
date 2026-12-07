@@ -12,8 +12,8 @@ export function InviteCard() {
   const [copied, setCopied] = useState(false);
   return (
     <Card className="grid gap-2">
-      <IconTitle icon="share" color="#2c8a57">Invita e scarica l'app</IconTitle>
-      <p className="text-xs text-muted">Manda l'invito su WhatsApp con il link del sito e dell'app Android.</p>
+      <IconTitle icon="share" color="#2c8a57">Invita un arciere</IconTitle>
+      <p className="text-xs text-muted">Conosci qualcuno, anche di un'altra compagnia? Mandagli l'invito su WhatsApp: dentro c'è l'app per Samsung e gli altri Android e il link del sito per iPhone. Poi sceglie lui la sua compagnia.</p>
       <Button onClick={() => void openExternal(whatsappLink(inviteText()))} className="!bg-[#25d366] !text-[#0b1f12]">
         <WaIcon /> Invita su WhatsApp
       </Button>

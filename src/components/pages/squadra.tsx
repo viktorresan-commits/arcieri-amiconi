@@ -1,3 +1,4 @@
+import { InviteCard } from "@/components/profile-tools";
 import { useEntryState } from "@/lib/arcieri/back-restore";
 import { haloOfXp } from "@/components/level-crest";
 import { GareBody } from "@/components/gare-body";
@@ -560,6 +561,8 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
               <Button onClick={() => setEditing("new")}>Fonda una compagnia</Button>
             </Card>
           ) : null}
+          {/* invitare qualcuno nell'app (anche di un'altra compagnia) è per tutti */}
+          {editing === "none" ? <InviteCard /> : null}
         </>
       ) : null}
 
