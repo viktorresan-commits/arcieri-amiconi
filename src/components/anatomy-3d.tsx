@@ -585,7 +585,16 @@ export function Anatomy3D({
   build,
   track,
   clock,
+  phase = null,
+  marks = null,
+  onSkeleton,
 }: {
+  /** fase del tiro adesso (es. «Ancoraggio · tiro 1»), mostrata a schermo intero sopra la figura */
+  phase?: string | null;
+  /** inizio delle fasi in frazioni della durata: tacche sulla barra del video */
+  marks?: number[] | null;
+  /** a schermo intero: torna al video con lo scheletro */
+  onSkeleton?: () => void;
   /**
    * Tutti i fotogrammi dell'analisi: la sagoma si prepara una volta (immagine per immagine, come il video)
    * e durante il play si mostrano quelle, sincronizzate con il video: fluida anche sui telefoni più lenti
@@ -1505,7 +1514,11 @@ export function Anatomy3D({
   const pill = style ? "bg-[#22303a]/85" : "bg-black/45";
   const chipOn = style ? "bg-[#22303a] text-white ring-1 ring-[#22303a]" : "bg-white/20 text-white ring-1 ring-white/55";
   const chipOff = style ? "bg-black/10 text-[#22303a]/70" : "bg-black/40 text-white/60";
-  const iconBtn = "grid h-9 w-9 shrink-0 place-items-center rounded-full backdrop-blur";
+  const railBtn = "flex w-11 flex-col items-center gap-0.5 rounded-[0.85rem] pb-1 pt-1.5 text-[0.6rem] font-semibold leading-none";
+  const railOn = "bg-[#e6b325]/25 text-[#f3cf6a]";
+  const layerBtn = "min-h-9 min-w-0 flex-1 rounded-[0.7rem] px-1 text-[0.72rem] font-semibold";
+  const layerOn = "bg-[#f1ece0] text-[#14181c]";
+  const layerOff = "bg-white/10 text-white/60";
   const chip = "min-h-7 shrink-0 rounded-full px-2.5 text-[0.68rem] font-semibold backdrop-blur";
   return (
     <div ref={boxRef} className={cx("overflow-hidden", full ? "fixed inset-0 z-[90] h-[100dvh] w-screen" : cx("relative w-full", inBox ? "" : "rounded-2xl", className))} style={{ background: bgCss(style) }}>
@@ -1514,118 +1527,123 @@ export function Anatomy3D({
       <canvas ref={hudCanvas} className="pointer-events-none absolute inset-0 h-full w-full" />
       <canvas ref={cacheCanvas} className="pointer-events-none absolute inset-0 h-full w-full" style={{ visibility: "hidden" }} aria-hidden />
       {prep != null && !aim ? (
-        <p className={cx("pointer-events-none absolute inset-x-0 mx-auto w-fit rounded-full px-3 py-1 text-[0.7rem] font-semibold text-white backdrop-blur", full ? "bottom-28" : "bottom-14", style ? "bg-[#22303a]/80" : "bg-black/50")}>
+        <p className={cx("pointer-events-none absolute inset-x-0 mx-auto w-fit rounded-full px-3 py-1 text-[0.7rem] font-semibold text-white backdrop-blur", full ? "bottom-[calc(max(0.6rem,env(safe-area-inset-bottom))+8.4rem)]" : "bottom-16", style ? "bg-[#22303a]/80" : "bg-black/50")}>
           Preparo il play fluido… {Math.round(prep * 100)}%
         </p>
       ) : null}
-      <p className={cx("pointer-events-none absolute inset-x-0 bottom-0 truncate px-2 text-center text-[0.45rem] leading-[0.7rem]", style ? "text-black/45" : "text-white/50")}>{BODY_CREDIT}</p>
+      {full ? null : <p className={cx("pointer-events-none absolute inset-x-0 bottom-0 truncate px-2 text-center text-[0.45rem] leading-[0.7rem]", style ? "text-black/45" : "text-white/50")}>{BODY_CREDIT}</p>}
       {!bodyReady && !empty ? <p className={cx("pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 text-center text-sm", style ? "text-black/60" : "text-white/75")}>Preparo il corpo anatomico…</p> : null}
       {empty ? <p className={cx("absolute inset-x-0 top-1/2 -translate-y-1/2 text-center text-sm", style ? "text-black/70" : "text-white/80")}>In attesa della posa: avvia il video o scegli un fotogramma.</p> : null}
-      {/* a sinistra, in colonna, i comandi della vista (solo icone: il corpo resta libero); in basso cosa si vede.
-          Un tocco sul corpo li nasconde tutti, un altro li rimette */}
-      <div className={cx("absolute left-2 flex flex-col gap-1.5 transition-opacity duration-200", full ? "top-[max(0.5rem,env(safe-area-inset-top))]" : "top-2", chrome ? "" : "pointer-events-none opacity-0")}>
-        {!aim ? (
-          <button
-            type="button"
-            aria-pressed={auto}
-            onClick={() => {
-              // ferma: torna piano alla vista del video
-              cam.current.auto = !cam.current.auto;
-              cam.current.home = !cam.current.auto;
-              setAuto(cam.current.auto);
-            }}
-            aria-label={auto ? "Ferma il giro" : "Fai girare il corpo"}
-            title={auto ? "Ferma" : "Gira"}
-            className={cx(iconBtn, auto ? chipOn : cx(pill, "text-white"))}
-          >
-            {auto ? (
-              <svg viewBox="0 0 24 24" width={16} height={16} aria-hidden><path d="M8 6v12M16 6v12" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></svg>
-            ) : (
-              <svg viewBox="0 0 24 24" width={18} height={18} aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9" /><path d="M20 4v4.5h-4.5" /></svg>
-            )}
+      {/* Comandi: a destra in basso (dove arriva il pollice, fuori dalla testa della figura), ognuno con la sua
+          scritta; in basso un solo pannello con il video e gli strati. Un tocco sul corpo li nasconde tutti */}
+      {full ? (
+        // a schermo intero: in alto si esce (sempre visibile) e si torna al video con lo scheletro; sotto, la fase del tiro
+        <div className="absolute inset-x-2 top-[max(0.5rem,env(safe-area-inset-top))] z-[2] flex items-center gap-2">
+          <button type="button" onClick={toggleFull} aria-label="Esci dallo schermo intero" className={cx("flex h-10 shrink-0 items-center gap-1 rounded-full pl-2.5 pr-3.5 text-sm font-semibold text-white backdrop-blur", pill)}>
+            <svg viewBox="0 0 24 24" width={16} height={16} aria-hidden fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 5l-7 7 7 7" /></svg>
+            Esci
           </button>
-        ) : null}
-        <button
-          type="button"
-          aria-pressed={aim}
-          disabled={empty}
-          onClick={() => {
-            // visuale dell'arciere: si parte guardando l'oro, senza ingrandimento
-            aimCam.current = { zoom: 1, yaw: 0, pitch: 0 };
-            cam.current.auto = false;
-            setAuto(false);
-            setAim(!aim);
-          }}
-          aria-label={aim ? "Torna alla sagoma" : "Visuale dell'arciere: il paglione visto dall'occhio di mira"}
-          title={aim ? "Sagoma" : "Mira"}
-          className={cx(iconBtn, "disabled:opacity-50", aim ? chipOn : cx(pill, "text-white"))}
-        >
-          <Glyph name={aim ? "archer" : "crosshair"} size={17} />
-        </button>
-        <button type="button" disabled={shooting || empty} onClick={() => void photoHD()} aria-label="Foto della sagoma in alta definizione" title="Foto HD" className={cx(iconBtn, "text-white disabled:opacity-50", pill)}>
-          <Glyph name="camera" size={17} className={shooting ? "animate-pulse" : ""} />
-        </button>
-        <button
-          type="button"
-          onClick={() => setStyle(style ? 0 : 1)}
-          aria-label={style ? "Sfondo scuro, da studio" : "Sfondo chiaro, da tavola anatomica"}
-          title={style ? "Sfondo scuro" : "Sfondo chiaro"}
-          className={cx(iconBtn, "text-white", pill)}
-        >
-          {/* cerchio mezzo pieno: chiaro / scuro */}
-          <svg viewBox="0 0 24 24" width={17} height={17} aria-hidden>
-            <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeWidth="1.7" />
-            <path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" />
-          </svg>
-        </button>
-        {turned && !auto && !aim ? (
-          // girata o avvicinata con le dita: si torna all'inquadratura del video, punto su punto
-          <button
-            type="button"
-            onClick={() => {
-              cam.current.auto = false;
-              cam.current.home = true;
-            }}
-            aria-label={inBox ? "Torna all'inquadratura del video" : "Torna di fronte"}
-            title={inBox ? "Come il video" : "Di fronte"}
-            className={cx(iconBtn, "text-white", pill)}
-          >
-            <svg viewBox="0 0 24 24" width={18} height={18} aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12a8 8 0 1 0 2.6-5.9" /><path d="M4 4v4.5h4.5" /><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" /></svg>
-          </button>
-        ) : null}
-      </div>
-      {/* schermo intero: in alto a destra fuori dal riquadro del video (lì c'è la scelta Scheletro / Sagoma), in
-          basso a destra nel riquadro; a schermo intero in alto a destra, sempre visibile per uscire */}
-      <button
-        type="button"
-        onClick={toggleFull}
-        aria-label={full ? "Esci dallo schermo intero" : "Guarda a schermo intero"}
-        title={full ? "Esci" : "Schermo intero"}
-        className={cx(
-          "absolute flex h-9 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold backdrop-blur transition-opacity duration-200",
-          full ? cx("right-2 top-[max(0.5rem,env(safe-area-inset-top))]", chipOn) : cx(inBox ? "bottom-12 right-2" : "right-2 top-2", pill, "text-white", chrome ? "" : "pointer-events-none opacity-0"),
-        )}
-      >
-        {full ? <Glyph name="close" size={15} /> : <Glyph name="expand" size={16} />}
-        <span>{full ? "Esci" : "Schermo intero"}</span>
-      </button>
+          {onSkeleton ? (
+            <div className={cx("flex h-10 min-w-0 flex-1 rounded-full p-[3px] text-[0.8rem] font-semibold backdrop-blur transition-opacity duration-200", pill, chrome ? "" : "pointer-events-none opacity-0")} role="group" aria-label="Cosa guardare">
+              <button type="button" onClick={() => { toggleFull(); onSkeleton(); }} className="flex-1 rounded-full text-white/75">Scheletro</button>
+              <button type="button" aria-pressed className="flex-1 rounded-full bg-[#e6b325] text-[#14181c]">Sagoma</button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {full && phase && !aim ? (
+        <p className={cx("pointer-events-none absolute inset-x-0 top-[calc(max(0.5rem,env(safe-area-inset-top))+3rem)] z-[2] mx-auto w-fit rounded-full px-3 py-1 text-[0.72rem] font-semibold text-white backdrop-blur", pill)}>{phase}</p>
+      ) : null}
       {!chrome ? (
         <p className={cx("pointer-events-none absolute inset-x-0 mx-auto w-fit rounded-full px-2.5 py-0.5 text-[0.62rem] font-semibold text-white/85", full ? "bottom-[max(0.6rem,env(safe-area-inset-bottom))]" : "bottom-3", style ? "bg-[#22303a]/60" : "bg-black/40")}>
           Tocca il corpo per i comandi
         </p>
       ) : null}
-      {full && transport ? (
-        // a schermo intero anche il video: play, pausa, fotogramma per fotogramma e la linea del tempo
-        <div className={cx("absolute inset-x-2 bottom-[calc(max(0.6rem,env(safe-area-inset-bottom))+2.6rem)] flex items-center gap-1.5 rounded-full px-2 py-1 text-white backdrop-blur transition-opacity duration-200", pill, chrome ? "" : "pointer-events-none opacity-0", more ? "mb-9" : "")}>
-          <button type="button" onClick={() => transport.onSeek(transport.time - (transport.step ?? 1 / 30))} aria-label="Fotogramma indietro" className="grid h-9 w-9 shrink-0 place-items-center rounded-full"><TrIcon k="prev" /></button>
-          <button type="button" onClick={transport.onToggle} aria-label={transport.playing ? "Pausa" : "Play"} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/20 text-base ring-1 ring-white/55"><TrIcon k={transport.playing ? "pause" : "play"} /></button>
-          <button type="button" onClick={() => transport.onSeek(transport.time + (transport.step ?? 1 / 30))} aria-label="Fotogramma avanti" className="grid h-9 w-9 shrink-0 place-items-center rounded-full"><TrIcon k="next" /></button>
-          <input type="range" min={0} max={Math.max(0.01, transport.duration)} step={0.01} value={Math.min(transport.time, transport.duration)} onChange={(e) => transport.onSeek(Number(e.currentTarget.value))} aria-label="Tempo del video" className="min-w-0 flex-1 accent-white" />
-          <span className="shrink-0 text-[0.7rem] tabular-nums text-white/80">{transport.time.toFixed(1)} s</span>
-        </div>
-      ) : null}
       {aim ? <AimPanel info={aimInfo} mode={aimMode} onMode={setAimMode} known={aimSetup.known} summary={aimSetup.known ? `${archer.summary}, frecce da ${aimSetup.grains} gr` : ""} full={full} /> : null}
-      <div className={cx("absolute inset-x-2 flex flex-col items-center gap-1 transition-opacity duration-200", full ? "bottom-[max(0.6rem,env(safe-area-inset-bottom))]" : "bottom-3", chrome ? "" : "pointer-events-none opacity-0")}>
+      {/* in fondo, impilati: la colonna dei comandi e sotto il pannello; se il pannello cresce (Altro) la colonna sale */}
+      <div className={cx("pointer-events-none absolute inset-x-2 z-[2] flex flex-col gap-2 transition-opacity duration-200", full ? "bottom-[max(0.6rem,env(safe-area-inset-bottom))]" : "bottom-3.5", chrome ? "" : "opacity-0")}>
+        <div className={cx("flex flex-col gap-0.5 self-end rounded-[1.1rem] p-1 backdrop-blur", pill, chrome ? "pointer-events-auto" : "")}>
+          {!aim ? (
+            <button
+              type="button"
+              aria-pressed={auto}
+              onClick={() => {
+                // ferma: torna piano alla vista del video
+                cam.current.auto = !cam.current.auto;
+                cam.current.home = !cam.current.auto;
+                setAuto(cam.current.auto);
+              }}
+              aria-label={auto ? "Ferma il giro" : "Fai girare il corpo"}
+              className={cx(railBtn, auto ? railOn : "text-white")}
+            >
+              {auto ? (
+                <svg viewBox="0 0 24 24" width={18} height={18} aria-hidden><path d="M8 6v12M16 6v12" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></svg>
+              ) : (
+                <svg viewBox="0 0 24 24" width={19} height={19} aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9" /><path d="M20 4v4.5h-4.5" /></svg>
+              )}
+              <span>{auto ? "Ferma" : "Gira"}</span>
+            </button>
+          ) : null}
+          {!aim ? (
+            // girata o avvicinata con le dita: si torna all'inquadratura del video, punto su punto
+            <button
+              type="button"
+              disabled={!turned || auto}
+              onClick={() => {
+                cam.current.auto = false;
+                cam.current.home = true;
+              }}
+              aria-label={inBox ? "Torna all'inquadratura del video" : "Torna di fronte"}
+              className={cx(railBtn, "text-white disabled:opacity-40")}
+            >
+              <svg viewBox="0 0 24 24" width={19} height={19} aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="7" r="3" /><path d="M6 21v-5a6 6 0 0 1 12 0v5" /></svg>
+              <span>Fronte</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            aria-pressed={aim}
+            disabled={empty}
+            onClick={() => {
+              // visuale dell'arciere: si parte guardando l'oro, senza ingrandimento
+              aimCam.current = { zoom: 1, yaw: 0, pitch: 0 };
+              cam.current.auto = false;
+              setAuto(false);
+              setAim(!aim);
+            }}
+            aria-label={aim ? "Torna alla sagoma" : "Visuale dell'arciere: il paglione visto dall'occhio di mira"}
+            className={cx(railBtn, "disabled:opacity-40", aim ? railOn : "text-white")}
+          >
+            <Glyph name={aim ? "archer" : "crosshair"} size={18} />
+            <span>{aim ? "Sagoma" : "Mira"}</span>
+          </button>
+          <button type="button" disabled={shooting || empty} onClick={() => void photoHD()} aria-label="Foto della sagoma in alta definizione" className={cx(railBtn, "text-white disabled:opacity-40")}>
+            <Glyph name="camera" size={18} className={shooting ? "animate-pulse" : ""} />
+            <span>Foto</span>
+          </button>
+          {!full ? (
+            <button type="button" onClick={toggleFull} aria-label="Guarda a schermo intero" className={cx(railBtn, "text-white")}>
+              <Glyph name="expand" size={18} />
+              <span>Intero</span>
+            </button>
+          ) : null}
+        </div>
+        <div className={cx("flex flex-col gap-1.5 rounded-[1.1rem] p-1.5 backdrop-blur", pill, chrome ? "pointer-events-auto" : "")}>
+        {full && transport ? (
+          // a schermo intero anche il video: play, pausa, fotogramma per fotogramma e la linea del tempo con le fasi
+          <div className="flex items-center gap-1.5 px-0.5 text-white">
+            <button type="button" onClick={() => transport.onSeek(transport.time - (transport.step ?? 1 / 30))} aria-label="Fotogramma indietro" className="grid h-9 w-9 shrink-0 place-items-center rounded-full"><TrIcon k="prev" /></button>
+            <button type="button" onClick={transport.onToggle} aria-label={transport.playing ? "Pausa" : "Play"} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#e6b325] text-base text-[#14181c]"><TrIcon k={transport.playing ? "pause" : "play"} /></button>
+            <button type="button" onClick={() => transport.onSeek(transport.time + (transport.step ?? 1 / 30))} aria-label="Fotogramma avanti" className="grid h-9 w-9 shrink-0 place-items-center rounded-full"><TrIcon k="next" /></button>
+            <div className="relative min-w-0 flex-1">
+              <input type="range" min={0} max={Math.max(0.01, transport.duration)} step={0.01} value={Math.min(transport.time, transport.duration)} onChange={(e) => transport.onSeek(Number(e.currentTarget.value))} aria-label="Tempo del video" className="block w-full accent-[#e6b325]" />
+              {(marks ?? []).map((m, i) => (
+                <span key={i} aria-hidden className="pointer-events-none absolute -bottom-1 h-1.5 w-0.5 rounded bg-[#9fd08a]" style={{ left: `calc(8px + (100% - 16px) * ${m})` }} />
+              ))}
+            </div>
+            <span className="w-10 shrink-0 text-right text-[0.7rem] tabular-nums text-white/80">{transport.time.toFixed(1)} s</span>
+          </div>
+        ) : null}
         {aim ? (
           <div className="flex flex-wrap justify-center gap-1">
             {[18, 25, 30, 50, 70, 90].map((d) => (
@@ -1638,7 +1656,7 @@ export function Anatomy3D({
                   aimCam.current = { zoom: aimCam.current.zoom, yaw: 0, pitch: 0 };
                   setAimD(d);
                 }}
-                className={cx("min-h-8 min-w-11 rounded-full px-2.5 text-[0.7rem] font-semibold tabular-nums backdrop-blur", aimD === d ? "bg-[#22303a] text-white ring-1 ring-[#22303a]" : "bg-black/35 text-white/85")}
+                className={cx("min-h-8 min-w-11 rounded-full px-2.5 text-[0.7rem] font-semibold tabular-nums backdrop-blur", aimD === d ? "bg-[#e6b325] text-[#14181c]" : "bg-white/10 text-white/85")}
               >
                 {d} m
               </button>
@@ -1647,17 +1665,17 @@ export function Anatomy3D({
         ) : (
           <>
             {more ? (
-              <div className="flex flex-wrap justify-center gap-1">
+              <div className="flex flex-wrap justify-center gap-1 px-0.5 pt-0.5">
                 {/* la sagoma come nelle tavole di postura: le parti fuori misura si correggono e restano segnate in oro */}
-                <button type="button" aria-pressed={fixPose} onClick={() => setPosture(fixPose ? "tu" : "corretta")} className={cx(chip, fixPose ? chipOn : chipOff)}>
+                <button type="button" aria-pressed={fixPose} onClick={() => setPosture(fixPose ? "tu" : "corretta")} className={cx(chip, fixPose ? layerOn : layerOff)}>
                   Postura corretta
                 </button>
                 {/* le due insieme: il corpo è il tuo, il contorno verde è lo stesso corpo nella postura corretta */}
-                <button type="button" aria-pressed={ghost && !fixPose} onClick={() => setPosture(ghost && !fixPose ? "tu" : "insieme")} className={cx(chip, ghost && !fixPose ? chipOn : chipOff)}>
+                <button type="button" aria-pressed={ghost && !fixPose} onClick={() => setPosture(ghost && !fixPose ? "tu" : "insieme")} className={cx(chip, ghost && !fixPose ? layerOn : layerOff)}>
                   Corretta in trasparenza
                 </button>
                 {/* lunghezza dell'arco: dal video (le punte trovate nei fotogrammi) o scelta a mano */}
-                <label className={cx(chip, "relative inline-flex cursor-pointer items-center", bowIn ? chipOn : chipOff)}>
+                <label className={cx(chip, "relative inline-flex cursor-pointer items-center", bowIn ? layerOn : layerOff)}>
                   {bowIn ? `Arco ${bowIn}″` : "Arco: dal video"}
                   <select aria-label="Lunghezza dell'arco nel 3D" value={bowIn ?? ""} onChange={(e) => chooseBow(e.target.value ? Number(e.target.value) : null)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
                     <option value="">Lunghezza dal video</option>
@@ -1667,25 +1685,30 @@ export function Anatomy3D({
                     ))}
                   </select>
                 </label>
+                <button type="button" onClick={() => setStyle(style ? 0 : 1)} className={cx(chip, layerOff)}>
+                  {style ? "Sfondo scuro" : "Sfondo chiaro"}
+                </button>
+                {full ? <p className={cx("w-full truncate px-1 text-center text-[0.5rem] leading-3", style ? "text-white/60" : "text-white/55")}>{BODY_CREDIT}</p> : null}
               </div>
             ) : null}
-            <div className="flex max-w-full items-center gap-1 overflow-x-auto">
+            <div className="flex gap-1">
               {/* pelle vera: il corpo chiuso, con la pelle scelta per l'avatar; spenta, niente pelle (solo muscoli e ossa) */}
-              <button type="button" aria-pressed={real} onClick={() => setReal(!real)} className={cx(chip, real ? chipOn : chipOff)}>
+              <button type="button" aria-pressed={real} onClick={() => setReal(!real)} className={cx(layerBtn, real ? layerOn : layerOff)}>
                 Pelle
               </button>
               {/* una voce per coppia: muscoli con i loro nervi, punti delle articolazioni con le misure */}
-              {([[["muscolo", "nervo"], "Muscoli e nervi"], [["osso"], "Scheletro"], [["punti", "quote"], "Punti e misure"]] as const).map(([ks, label]) => (
-                <button key={label} type="button" aria-pressed={layers[ks[0]]} onClick={() => togglePair(ks)} className={cx(chip, layers[ks[0]] ? chipOn : chipOff)}>
+              {([[["muscolo", "nervo"], "Muscoli", "Muscoli e nervi"], [["osso"], "Ossa", "Scheletro"], [["punti", "quote"], "Punti", "Punti e misure"]] as const).map(([ks, label, long]) => (
+                <button key={label} type="button" aria-pressed={layers[ks[0]]} aria-label={long} onClick={() => togglePair(ks)} className={cx(layerBtn, layers[ks[0]] ? layerOn : layerOff)}>
                   {label}
                 </button>
               ))}
-              <button type="button" aria-expanded={more} aria-label={more ? "Meno strati" : "Altri strati: postura corretta, lunghezza dell'arco"} onClick={() => setMore(!more)} className={cx(chip, "px-2", more ? chipOn : chipOff)}>
-                <svg viewBox="0 0 24 24" width={16} height={16} aria-hidden fill="currentColor"><circle cx="5" cy="12" r="1.9" /><circle cx="12" cy="12" r="1.9" /><circle cx="19" cy="12" r="1.9" /></svg>
+              <button type="button" aria-expanded={more} aria-label={more ? "Chiudi le altre scelte" : "Altro: postura corretta, lunghezza dell'arco, sfondo"} onClick={() => setMore(!more)} className={cx(layerBtn, more ? layerOn : layerOff)}>
+                Altro
               </button>
             </div>
           </>
         )}
+      </div>
       </div>
       {shotMsg ? <p className="pointer-events-none absolute inset-x-0 top-14 mx-auto w-fit rounded-full bg-black/60 px-3 py-1 text-xs font-semibold text-white">{shotMsg}</p> : null}
     </div>

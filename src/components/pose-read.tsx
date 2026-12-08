@@ -2,6 +2,7 @@ import { frameAdvice } from "@/lib/arcieri/frame-advice";
 import { Glyph, IconLabel, StatusMark } from "./icons";
 import { Link } from "@tanstack/react-router";
 import { Anatomy3D, auraFit, sagomaPainter } from "@/components/anatomy-3d";
+import { phaseAt, phaseMarks } from "@/lib/arcieri/phase-at";
 import { boneCal, type Build } from "@/lib/arcieri/anatomy-model";
 import { auraFromMask, type Aura } from "@/lib/arcieri/aura";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
@@ -450,6 +451,9 @@ export function PoseRead() {
   const analysis = useMemo(() => analyzeShots(samples, effHand, cues), [samples, effHand, cues]);
   const shotsRef = useRef(analysis.shots);
   shotsRef.current = analysis.shots;
+  /** la fase del tiro al tempo del video, per l'etichetta sopra la figura */
+  const phaseNow = phaseAt(analysis.shots, time);
+  const phaseText = phaseNow ? `${PHASE_LABEL[phaseNow.name as keyof typeof PHASE_LABEL] ?? phaseNow.name} · tiro ${phaseNow.shot}` : null;
   // fotogrammi dell'analisi: la sagoma ne ricava le lunghezze vere delle ossa dell'arciere
   const calFrames = useMemo(() => samples.map((s) => s.lm), [samples]);
   // play fluido: la sagoma di ogni fotogramma dell'analisi (con la freccia partita dopo il rilascio)
@@ -1583,24 +1587,40 @@ export function PoseRead() {
             {/* una volta aperta la vista 3D resta pronta (nascosta): cambiare vista non la ricrea, niente scatti */}
             {used3d ? (
               <div className={`absolute inset-0 z-[1] ${look === "sagoma" ? "" : "hidden"}`}>
-                <Anatomy3D lmRef={lastLm} gearRef={gearRef} calFrames={calFrames} aspect={size.w / Math.max(1, size.h)} hand={effHand} mirror={mirror3d} transport={{ playing, time, duration, onToggle: toggle, onSeek: seek, step: frameStep }} view2d={zoomV} build={auraRes?.build ?? null} track={track} clock={clockFn} inBox className="h-full" />
+                <Anatomy3D lmRef={lastLm} gearRef={gearRef} calFrames={calFrames} aspect={size.w / Math.max(1, size.h)} hand={effHand} mirror={mirror3d} transport={{ playing, time, duration, onToggle: toggle, onSeek: seek, step: frameStep }} view2d={zoomV} build={auraRes?.build ?? null} track={track} clock={clockFn} inBox className="h-full" phase={phaseText} marks={phaseMarks(analysis.shots, duration)} onSkeleton={() => { setLook("scheletro"); setShowPose(true); }} />
               </div>
             ) : null}
-            {zoomOn ? (
-              <div className="absolute bottom-2 left-2 z-[2] flex items-center gap-1 rounded-full bg-[#14181c]/75 p-1 text-xs font-semibold text-[#f4f1ea]">
-                <button type="button" aria-label="Rimpicciolisci" onClick={() => { const el = box.current; if (el) zoomAt(1 / 1.5, el.clientWidth / 2, el.clientHeight / 2); }} className="grid h-8 w-8 place-items-center rounded-full text-base">−</button>
-                <button type="button" aria-label="Zoom normale" onClick={() => setZoom(1, 0, 0)} className="min-h-8 rounded-full px-1.5 tabular-nums">{zoomV.z.toFixed(1).replace(".", ",")}×</button>
-                <button type="button" aria-label="Ingrandisci" onClick={() => { const el = box.current; if (el) zoomAt(1.5, el.clientWidth / 2, el.clientHeight / 2); }} className="grid h-8 w-8 place-items-center rounded-full text-base">+</button>
-              </div>
-            ) : null}
-            <div className="absolute right-2 top-2 z-[2] flex gap-1 rounded-full bg-[#14181c]/75 p-1 text-xs font-semibold text-[#f4f1ea]">
+            {/* in alto a destra cosa si guarda; a destra in basso i comandi con la scritta, negli stessi posti della Sagoma */}
+            <div className="absolute right-2 top-2 z-[2] flex gap-0.5 rounded-full bg-[#14181c]/80 p-[3px] text-xs font-semibold text-[#f4f1ea] backdrop-blur" role="group" aria-label="Cosa guardare">
               {([["scheletro", "Scheletro"], ["sagoma", "Sagoma"]] as const).map(([k, label]) => (
-                <button key={k} type="button" onClick={() => { setLook(k); if (k === "scheletro") setShowPose(true); }} className={`min-h-8 rounded-full px-2.5 ${look === k ? "bg-[#3ee08f] text-[#04140c]" : ""}`}>{label}</button>
+                <button key={k} type="button" aria-pressed={look === k} onClick={() => { setLook(k); if (k === "scheletro") setShowPose(true); }} className={`min-h-8 rounded-full px-3 ${look === k ? "bg-[#e6b325] text-[#14181c]" : "text-[#f4f1ea]/75"}`}>{label}</button>
               ))}
-              {look === "scheletro" ? (
-                <button type="button" onClick={() => setShowPose((v) => !v)} className="min-h-8 rounded-full px-2" aria-label="Mostra o nascondi lo scheletro"><Glyph name="eye" size={15} className={showPose ? "" : "opacity-40"} /></button>
-              ) : null}
             </div>
+            {phaseText && look === "scheletro" && !cropMode && progress == null ? (
+              <p className={`pointer-events-none absolute left-2 z-[2] rounded-full bg-[#14181c]/80 px-2.5 py-1 text-[0.7rem] font-semibold text-[#f4f1ea] backdrop-blur ${!playing && lastLm.current ? "top-11" : "top-2"}`}>{phaseText}</p>
+            ) : null}
+            {zoomOn && progress == null ? (
+              <div className="absolute bottom-2 right-2 z-[2] flex flex-col gap-0.5 rounded-[1.1rem] bg-[#14181c]/80 p-1 text-[0.6rem] font-semibold leading-none text-[#f4f1ea] backdrop-blur">
+                <button type="button" aria-label="Ingrandisci" onClick={() => { const el = box.current; if (el) zoomAt(1.5, el.clientWidth / 2, el.clientHeight / 2); }} className="flex w-11 flex-col items-center gap-0.5 rounded-[0.85rem] pb-1 pt-1.5">
+                  <svg viewBox="0 0 24 24" width={19} height={19} aria-hidden fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M21 21l-5-5M8 11h6M11 8v6" /></svg>
+                  <span>Zoom +</span>
+                </button>
+                <button type="button" aria-label="Rimpicciolisci" onClick={() => { const el = box.current; if (el) zoomAt(1 / 1.5, el.clientWidth / 2, el.clientHeight / 2); }} className="flex w-11 flex-col items-center gap-0.5 rounded-[0.85rem] pb-1 pt-1.5">
+                  <svg viewBox="0 0 24 24" width={19} height={19} aria-hidden fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M21 21l-5-5M8 11h6" /></svg>
+                  <span>Zoom −</span>
+                </button>
+                {zoomV.z > 1.01 ? (
+                  <button type="button" aria-label="Zoom normale" onClick={() => setZoom(1, 0, 0)} className="flex w-11 flex-col items-center gap-0.5 rounded-[0.85rem] pb-1 pt-1.5">
+                    <span className="grid h-[19px] place-items-center text-[0.72rem] tabular-nums">{zoomV.z.toFixed(1).replace(".", ",")}×</span>
+                    <span>Azzera</span>
+                  </button>
+                ) : null}
+                <button type="button" aria-pressed={showPose} onClick={() => setShowPose((v) => !v)} aria-label="Mostra o nascondi lo scheletro" className={`flex w-11 flex-col items-center gap-0.5 rounded-[0.85rem] pb-1 pt-1.5 ${showPose ? "bg-[#e6b325]/25 text-[#f3cf6a]" : ""}`}>
+                  <Glyph name="eye" size={18} />
+                  <span>Linee</span>
+                </button>
+              </div>
+            ) : null}
             {progress != null ? (
               <div className="absolute inset-x-0 bottom-0 z-[3] flex min-h-[4.25rem] flex-col justify-center bg-[#14181c] px-3 py-2 text-sm font-semibold text-[#f4f1ea]">
                 {/* fondo pieno e alto quanto i comandi della sagoma: prima era trasparente e le scritte si leggevano una sull'altra */}
