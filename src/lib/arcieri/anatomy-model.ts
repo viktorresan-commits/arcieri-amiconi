@@ -316,6 +316,19 @@ export function torsoSpan(out: Record<number, V3>, cal: BoneCal | null): ((p: V3
 }
 
 /**
+ * Raggio della testa (più r, lo spessore di chi la tocca) all'altezza dy dal centro del cranio, visto dall'alto:
+ * cranio rotondo di 8,8 cm fino a 2 cm sotto il centro, poi la faccia che si stringe fino a 5,5 cm a 8,5 cm sotto
+ * (la mandibola), e niente sotto i 13 cm (il collo lo tiene fuori il busto).
+ */
+export function headSection(dy: number, r = 0): number {
+  const RH = 0.088;
+  if (dy >= -0.02) return Math.sqrt(Math.max(0, (RH + r) * (RH + r) - dy * dy));
+  if (dy < -0.13) return 0;
+  const top = Math.sqrt((RH + r) * (RH + r) - 0.0004);
+  return top + (0.055 + r - top) * Math.min(1, (-0.02 - dy) / 0.065);
+}
+
+/**
  * Braccia fuori dal corpo: un braccio non può passare dentro il busto. Larghezza e altezza vengono dal
  * video (esatte), quindi se il braccio nel video copre il busto sta davanti o dietro: si sposta solo in
  * profondità, dalla parte più vicina (o da quella decisa sull'intero video, «side»), quanto basta a stare
@@ -372,24 +385,25 @@ export function keepArmsOut(out: Record<number, V3>, cal: BoneCal | null, /** la
       for (const f of fingers) if (out[f]) out[f] = [out[f][0], out[f][1], out[f][2] + wShift];
       for (let k = 0; k < 21; k++) if (out[hb + k]) out[hb + k] = [out[hb + k][0], out[hb + k][1], out[hb + k][2] + wShift];
     }
-    // né dentro la testa: gomito, polso e mano stanno davanti o dietro al cranio (sfera tra le orecchie)
+    // né dentro la testa: gomito, polso e mano stanno davanti o dietro. La testa non è una sfera: sopra le
+    // orecchie è il cranio (8,8 cm), sotto si stringe fino alla mandibola (5,5 cm a metà guancia). Con la sfera
+    // intera la mano all'ancoraggio, che sta proprio sulla guancia sotto l'orecchio, veniva spinta a 9 cm dal
+    // centro del viso e non arrivava mai alla bocca
     if (out[7] && out[8]) {
       const hc = add(lerp(out[7], out[8], 0.5), [0, 0.025, 0]);
-      const RH = 0.088;
       const pushHead = (p: V3, r: number) => {
         const dx = p[0] - hc[0];
-        const dy = p[1] - hc[1];
         const dz = p[2] - hc[2];
-        const R = RH + r;
-        if (dx * dx + dy * dy + dz * dz >= R * R) return 0;
-        const h = Math.sqrt(Math.max(0, R * R - dx * dx - dy * dy));
+        const R = headSection(p[1] - hc[1], r);
+        if (R <= 0 || dx * dx + dz * dz >= R * R) return 0;
+        const h = Math.sqrt(Math.max(0, R * R - dx * dx));
         return (dz >= 0 ? h : -h) - dz + (dz >= 0 ? 0.004 : -0.004);
       };
       const pe = pushHead(out[el], 0.04);
       if (pe) out[el] = [out[el][0], out[el][1], out[el][2] + pe];
-      let dh = pushHead(out[wr], 0.03);
+      let dh = pushHead(out[wr], 0.025);
       for (const q of out[hb + 9] ? [out[hb + 9]] : []) {
-        const v = pushHead(q, 0.02);
+        const v = pushHead(q, 0.014);
         if (Math.abs(v) > Math.abs(dh)) dh = v;
       }
       if (dh) {

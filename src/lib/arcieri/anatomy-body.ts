@@ -766,8 +766,10 @@ export function bodyMatrices(meta: BodyMeta, J0: Record<number, V3>, look?: V3, 
     const c = c0 ?? { k: 0, a1: 0, a2: 0, spread: 0 };
     for (const f of [d, pl]) {
       if (f < 0) continue;
-      // il pollice della mano dell'arco resta com'è nella mano (lungo il riser, verso il bersaglio)
-      const kk = f === pl ? c.k * (s === grips?.wrap?.side ? 1 : 0.6) : c.k;
+      // il pollice della mano dell'arco resta com'è nella mano (lungo il riser, verso il bersaglio); quello della
+      // mano della corda non tiene la corda e nel video si vede: segue i suoi punti per tre quarti (prima per il
+      // 40%: sembrava fermo)
+      const kk = f === pl ? c.k * (s === grips?.wrap?.side ? 1 : 0.25) : c.k;
       for (let i = 0; i < 16; i++) out[f * 16 + i] = out[f * 16 + i] * (1 - kk) + out[m * 16 + i] * kk;
     }
     // Pollice della mano dell'arco rilassato: in avanti lungo il riser, sotto la freccia e fuori dalla

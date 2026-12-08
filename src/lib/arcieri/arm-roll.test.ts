@@ -67,3 +67,28 @@ test("un errore di sola profondità non piega il braccio dell'arco e non lo fa g
   console.log("omero, gradi massimi con errore di profondità:", worst.toFixed(0));
   assert.ok(worst < 25, `omero ${worst.toFixed(0)}°`);
 });
+test("il pollice della mano della corda segue il video anche con la mano in presa", () => {
+  // prima in presa il pollice restava incollato alla mano per il 60%: nel video si muoveva di 35°, nel 3D di 14°
+  const mk = (ang: number) => {
+    const J = pose(0);
+    const w = J[16];
+    const to = (k: number, f: number): V3 => [w[0] + (J[k][0] - w[0]) * f, w[1] + (J[k][1] - w[1]) * f, w[2] + (J[k][2] - w[2]) * f];
+    for (let k = 0; k < 21; k++) J[54 + k] = to(20, 0.6 + (k % 4) * 0.13);
+    J[54] = [...w] as V3;
+    J[54 + 5] = to(20, 0.6);
+    J[54 + 17] = to(18, 0.6);
+    J[54 + 9] = [(J[59][0] + J[71][0]) / 2, (J[59][1] + J[71][1]) / 2, (J[59][2] + J[71][2]) / 2];
+    J[54 + 2] = to(22, 0.35);
+    const t = to(22, 1), b = J[56];
+    const v: V3 = [t[0] - b[0], t[1] - b[1], t[2] - b[2]];
+    const c = Math.cos(ang), s = Math.sin(ang);
+    J[54 + 4] = [b[0] + v[0] * c - v[1] * s, b[1] + v[0] * s + v[1] * c, b[2] + v[2]];
+    return J;
+  };
+  const hook = { hook: { side: "R" as const, k: 1, toward: [R["16"][0], R["16"][1] - 0.09, R["16"][2]] as V3 } };
+  const a = bodyMatrices(meta, mk(0), undefined, hook);
+  const b = bodyMatrices(meta, mk((35 * Math.PI) / 180), undefined, hook);
+  const moved = rollOf(b, "pollice_R", a);
+  console.log("pollice, gradi seguiti su 35:", moved.toFixed(0));
+  assert.ok(moved > 20, `pollice ${moved.toFixed(0)}°`);
+});
