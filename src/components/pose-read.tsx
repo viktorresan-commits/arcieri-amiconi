@@ -1602,9 +1602,10 @@ export function PoseRead() {
               ) : null}
             </div>
             {progress != null ? (
-              <div className="absolute inset-x-0 bottom-0 z-[3] bg-[#14181c]/80 p-2 text-xs text-[#f4f1ea]">
+              <div className="absolute inset-x-0 bottom-0 z-[3] flex min-h-[4.25rem] flex-col justify-center bg-[#14181c] px-3 py-2 text-sm font-semibold text-[#f4f1ea]">
+                {/* fondo pieno e alto quanto i comandi della sagoma: prima era trasparente e le scritte si leggevano una sull'altra */}
                 {recording ? "Registro il video…" : "Analizzo il video…"} {Math.round(progress * 100)}%
-                <div className="mt-1 h-1.5 rounded-full bg-white/20"><div className="h-1.5 rounded-full bg-[#e6b325]" style={{ width: `${progress * 100}%` }} /></div>
+                <div className="mt-1.5 h-1.5 rounded-full bg-white/20"><div className="h-1.5 rounded-full bg-[#e6b325]" style={{ width: `${progress * 100}%` }} /></div>
               </div>
             ) : null}
           </div>

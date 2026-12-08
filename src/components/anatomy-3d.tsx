@@ -618,7 +618,8 @@ export function Anatomy3D({
   const hudCanvas = useRef<HTMLCanvasElement>(null);
   /** sotto il corpo: fondo da studio, luce e ombre a terra */
   const stageCanvas = useRef<HTMLCanvasElement>(null);
-  const [layers, setLayers] = useState<Record<Layer, boolean>>({ pelle: false, muscolo: true, osso: true, nervo: true, punti: true, quote: true });
+  const [layers, setLayers] = useState<Record<Layer, boolean>>({ pelle: false, muscolo: true, osso: true, nervo: true, punti: false, quote: false });
+  // punti e misure partono spenti: la sagoma si apre pulita, le scritte si accendono dal tasto «Punti e misure»
   const layersRef = useRef(layers);
   layersRef.current = layers;
   // stile della tavola (studio scuro o tavola chiara), ricordato sul telefono
@@ -1820,12 +1821,14 @@ function paintHud(ctx: CanvasRenderingContext2D, model: Model, VP: Float32Array,
   const items = [...hudD.labels, ...hudD.dims.map((d) => ({ at: v3.lerp(d.a, d.b, 0.55), text: d.text, tone: "gold" as const }))]
     .map((l) => {
       const p = proj(l.at);
-      const tw = ctx.measureText(l.text).width + 8 * dpr;
+      // sulla figura va solo il valore: l'intervallo di riferimento («rif. …») resta nell'elenco dell'analisi
+      const text = l.text.replace(/\s*\(rif\.[\s\S]*$/, "");
+      const tw = ctx.measureText(text).width + 8 * dpr;
       let side = p[0] < mid ? -1 : 1;
       // dal lato scelto non c'è posto: l'etichetta va dall'altra parte
       if (side < 0 && p[0] - LEAD * dpr - tw < 4 * dpr) side = 1;
       else if (side > 0 && p[0] + LEAD * dpr + tw > W - 4 * dpr) side = -1;
-      return { ...l, p, tw, side };
+      return { ...l, text, p, tw, side };
     })
     .filter((it) => it.p[2] > 0 && it.p[0] >= 0 && it.p[0] <= W && it.p[1] >= 0 && it.p[1] <= H2)
     .sort((a, b) => a.p[1] - b.p[1]);
