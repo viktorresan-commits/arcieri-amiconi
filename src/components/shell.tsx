@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { AppIcon, Glyph, type IconName } from "./icons";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
@@ -14,14 +14,13 @@ import { getMenuLayout } from "@/lib/arcieri/menu.api";
 import { NextCard, PathMap, ShortcutEditor, TipCard, rememberPage } from "./shortcuts";
 import { LevelCrest } from "./level-crest";
 import { SectionBar } from "./section-bar";
-import { CompanyWelcome } from "./compagnia";
 import { PercorsoWelcome } from "./percorso-welcome";
 import { percorsoOf } from "@/lib/arcieri/percorso";
 import { Scene } from "./scene";
 import { adoptXp, levelOf, onActivityRefresh, setActivity, useXp, useXpToasts } from "@/lib/arcieri/xp";
 import { syncXp } from "@/lib/arcieri/xp.api";
-import { AvatarFace } from "./archer-avatar";
-import { useAvatar, useAvatarSync } from "./avatar-hero";
+import { AvatarFaceLazy } from "./avatar-face-lazy";
+import { useAvatar, useAvatarSync } from "./avatar-store";
 import { PersonalizeSheet } from "./personalize";
 import { HelpSheet } from "./help-sheet";
 import { rememberMenu, takeMenu, useBackRestore } from "@/lib/arcieri/back-restore";
@@ -33,6 +32,9 @@ import { stopActing } from "@/lib/arcieri/acting.api";
 import { clearLoadCache, forgetLoadCache, setLoadOwner } from "@/lib/arcieri/use-load";
 import { refreshCrests, useCrest } from "@/lib/arcieri/crest";
 import { applyPrefs, readPrefs, usePrefs } from "@/lib/arcieri/prefs";
+
+// il benvenuto della compagnia si vede una volta sola: si carica a richiesta (si porta dietro podio e stemmi)
+const CompanyWelcome = lazy(() => import("./compagnia").then((m) => ({ default: m.CompanyWelcome })));
 
 type Ctx = { me: PublicMember; reload: () => void };
 
@@ -469,7 +471,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <LevelHalo xp={xp.xp} size="md">
               <Link to="/profilo" aria-label="Il tuo profilo" className={cx("relative grid h-11 w-11 shrink-0 place-items-center rounded-full p-[2.5px]", me.role === "admin" ? "aa-facering aa-facering-admin" : "aa-ring")}>
                 <span className="relative z-[1] grid h-full w-full place-items-center overflow-hidden rounded-full bg-bg">
-                  <AvatarFace look={avatar.shown} className="h-full w-full" />
+                  <AvatarFaceLazy look={avatar.shown} className="h-full w-full" />
                 </span>
               </Link>
               </LevelHalo>
@@ -534,7 +536,7 @@ export function Shell({ children }: { children: ReactNode }) {
             {children}
             <NextCard path={path} />
             {prefs.home.tips ? <TipCard key={path} /> : null}
-            <CompanyWelcome />
+            <Suspense fallback={null}><CompanyWelcome /></Suspense>
             {me.percorso === "" ? <PercorsoWelcome onDone={() => setNonce((n) => n + 1)} /> : null}
           </main>
           {/* barra in basso: solo voci che in Home non ci sono già (Tiro rapido, Da foto, Segnapunti e Statistiche stanno sul gioco) */}

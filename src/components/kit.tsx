@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode, type PointerEvent as ReactPointerEvent, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { clsx } from "clsx";
 import type { AvatarLook } from "@/lib/arcieri/avatar";
-import { AvatarFace } from "./archer-avatar";
+import { AvatarFaceLazy } from "./avatar-face-lazy";
 import { haloOfXp } from "./level-crest";
 import { useLevels } from "@/lib/arcieri/levels";
 import { useRouterState } from "@tanstack/react-router";
@@ -249,7 +249,7 @@ export function Avatar({ label, color, photo, className, size = "md", look, admi
   const box = size === "xl" ? "h-24 w-24 text-2xl" : size === "lg" ? "h-14 w-14 text-base" : size === "sm" ? "h-8 w-8 text-[10px]" : "h-10 w-10 text-sm";
   if (photo) return <img src={photo} alt="" className={cx(box, "rounded-full object-cover", className)} />;
   // senza foto: il volto del suo arciere, se l'ha creato
-  if (look) return <AvatarFace look={look} className={cx(box, "rounded-full", className)} />;
+  if (look) return <AvatarFaceLazy look={look} className={cx(box, "rounded-full", className)} />;
   return (
     <span
       className={cx(box, "grid place-items-center rounded-full font-semibold text-primary-fg", className)}
