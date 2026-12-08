@@ -6,6 +6,7 @@ import { removeTeamMember } from "@/lib/arcieri/account.api";
 import { TargetGL } from "@/components/target-gl";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { listCompanies } from "@/lib/arcieri/compagnie.api";
+import { PayCard } from "@/components/bonifico";
 import { CompanyForm, CompanyHero, CompanyLeague, joinAndReload } from "@/components/compagnia";
 import { CompanyTrophies } from "@/components/palmares";
 import { NextGaraCard } from "@/components/next-gara";
@@ -538,6 +539,8 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
       {section === "gare" && gareSub === "gare" ? (
         <>
           <NextGaraCard meId={me.userId ?? ""} looks={looks} companyName={company?.name} />
+          {/* quote, iscrizioni ed eventi da versare alla compagnia, con il bonifico già compilato */}
+          <PayCard />
           <GareTab companies={companies.data?.companies ?? NO_COMPANIES} />
         </>
       ) : null}

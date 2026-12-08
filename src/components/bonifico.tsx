@@ -1,0 +1,281 @@
+// Bonifico alla compagnia già compilato. Ogni iscritto vede gli importi della sua compagnia (quota, iscrizione a
+// una gara, evento) con beneficiario, IBAN, importo e causale pronti da copiare, e il codice QR dei bonifici.
+// Chi guida la compagnia scrive il conto e gli importi e conferma quando il bonifico arriva. L'app non muove denaro.
+import { useMemo, useState } from "react";
+import { Button, Card, ErrorNote, TextInput, cx } from "@/components/kit";
+import { causale, cleanIban, epcPayload, euro, ibanOk, ibanPretty, parseEuro, type FeeState } from "@/lib/arcieri/bonifico";
+import { closeFee, confirmPaid, declarePaid, payBoard, saveBank, saveFee } from "@/lib/arcieri/bonifico.api";
+import { qrMatrix } from "@/lib/arcieri/qr";
+import { messageOf, useLoad } from "@/lib/arcieri/use-load";
+
+type Board = Awaited<ReturnType<typeof payBoard>>;
+type Fee = Board["fees"][number];
+
+const itDate = (d: string) => (d ? d.split("-").reverse().join("/") : "");
+const STATE: Record<FeeState, { text: string; tone: string }> = {
+  "da-pagare": { text: "Da pagare", tone: "bg-[#e07a2f]/25 text-[#f3a46a]" },
+  "in-attesa": { text: "In attesa di conferma", tone: "bg-sky-500/20 text-sky-300" },
+  pagata: { text: "Pagata", tone: "bg-[#3f8a76]/25 text-[#7cf0a8]" },
+};
+
+function Tag({ state }: { state: FeeState }) {
+  return <span className={cx("shrink-0 rounded-full px-2.5 py-0.5 text-[0.7rem] font-bold", STATE[state].tone)}>{STATE[state].text}</span>;
+}
+
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // browser vecchi o senza permesso: il vecchio modo con una casella nascosta
+    const el = document.createElement("textarea");
+    el.value = text;
+    el.style.position = "fixed";
+    el.style.opacity = "0";
+    document.body.appendChild(el);
+    el.select();
+    const ok = document.execCommand("copy");
+    el.remove();
+    return ok;
+  }
+}
+
+/** una riga con il dato e il pulsante «Copia» (che per un attimo dice «Copiato») */
+function CopyRow({ label, shown, value, mono }: { label: string; shown: string; value: string; mono?: boolean }) {
+  const [done, setDone] = useState(false);
+  return (
+    <div className="rounded-xl border border-hair bg-black/20 px-3 py-2">
+      <p className="text-[0.65rem] font-semibold uppercase tracking-wide text-muted">{label}</p>
+      <div className="flex items-center justify-between gap-2">
+        <span className={cx("min-w-0 break-words text-sm font-semibold", mono ? "font-mono tracking-wide" : "")}>{shown}</span>
+        <button
+          type="button"
+          onClick={() => {
+            void copyText(value).then((ok) => {
+              setDone(ok);
+              if (ok) window.setTimeout(() => setDone(false), 1600);
+            });
+          }}
+          aria-label={`Copia ${label.toLowerCase()}`}
+          className={cx("min-h-9 shrink-0 rounded-full px-3 text-xs font-bold", done ? "bg-[#3f8a76]/30 text-[#7cf0a8]" : "bg-accent text-accent-fg")}
+        >
+          {done ? "Copiato" : "Copia"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** il codice QR dei bonifici: nero su bianco con il suo bordo, come lo vogliono i lettori */
+function PayQr({ text }: { text: string }) {
+  const m = useMemo(() => qrMatrix(text), [text]);
+  if (!m) return null;
+  const n = m.length;
+  let d = "";
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (m[y][x]) d += `M${x + 4} ${y + 4}h1v1h-1z`;
+  return (
+    <svg viewBox={`0 0 ${n + 8} ${n + 8}`} role="img" aria-label="Codice QR del bonifico" shapeRendering="crispEdges" className="mx-auto h-44 w-44 rounded-lg bg-white">
+      <path d={d} fill="#000" />
+    </svg>
+  );
+}
+
+/** la scheda del bonifico di un importo, per l'arciere */
+function Transfer({ fee, board, busy, onDeclare }: { fee: Fee; board: Board; busy: boolean; onDeclare: (on: boolean) => void }) {
+  const bank = board.bank;
+  if (!bank) return <p className="text-sm text-muted">La compagnia non ha ancora scritto il suo conto: chiedi al presidente.</p>;
+  const text = causale(fee.title, board.myName);
+  return (
+    <div className="grid gap-2 pt-2">
+      <CopyRow label="Beneficiario" shown={bank.holder} value={bank.holder} />
+      <CopyRow label="IBAN" shown={ibanPretty(bank.iban)} value={cleanIban(bank.iban)} mono />
+      <CopyRow label="Importo" shown={`€ ${euro(fee.cents)}`} value={euro(fee.cents)} />
+      <CopyRow label="Causale" shown={text} value={text} />
+      <div className="rounded-xl border border-hair bg-black/20 px-3 py-2 text-center">
+        <p className="pb-2 text-[0.65rem] font-semibold uppercase tracking-wide text-muted">Oppure inquadralo con la app della banca</p>
+        <PayQr text={epcPayload({ holder: bank.holder, iban: bank.iban, cents: fee.cents, text })} />
+        <p className="pt-1.5 text-xs text-muted">Codice standard europeo dei bonifici: non tutte le banche lo leggono.</p>
+      </div>
+      {fee.state === "pagata" ? (
+        <p className="text-center text-sm font-semibold text-[#7cf0a8]">La compagnia ha confermato il pagamento.</p>
+      ) : fee.state === "in-attesa" ? (
+        <Button variant="ghost" disabled={busy} onClick={() => onDeclare(false)}>
+          Non l'ho ancora fatto
+        </Button>
+      ) : (
+        <Button disabled={busy} onClick={() => onDeclare(true)}>
+          Ho fatto il bonifico
+        </Button>
+      )}
+      <p className="text-center text-xs text-muted">L'app prepara solo i dati: il bonifico lo fai tu dalla tua banca, e la compagnia lo conferma quando arriva.</p>
+    </div>
+  );
+}
+
+/** conto della compagnia, importi e conferme: per il presidente e l'admin della compagnia */
+function Manage({ board, busy, run }: { board: Board; busy: boolean; run: (work: () => Promise<unknown>) => Promise<boolean> }) {
+  const [holder, setHolder] = useState(board.bank?.holder ?? "");
+  const [iban, setIban] = useState(board.bank ? ibanPretty(board.bank.iban) : "");
+  const [title, setTitle] = useState("");
+  const [amount, setAmount] = useState("");
+  const [dueOn, setDueOn] = useState("");
+  const [open, setOpen] = useState<number | null>(null);
+  const ibanBad = iban.trim() !== "" && !ibanOk(iban);
+  const cents = parseEuro(amount);
+  return (
+    <div className="grid gap-3 border-t border-white/[0.08] pt-3">
+      <div className="grid gap-1.5">
+        <p className="text-[0.65rem] font-semibold uppercase tracking-wide text-muted">Conto della compagnia</p>
+        <TextInput value={holder} onChange={(e) => setHolder(e.target.value)} placeholder="Intestatario (es. A.S.D. Compagnia Arcieri…)" aria-label="Intestatario del conto" maxLength={70} />
+        <TextInput value={iban} onChange={(e) => setIban(e.target.value)} placeholder="IBAN" aria-label="IBAN della compagnia" autoCapitalize="characters" autoComplete="off" spellCheck={false} className="font-mono" maxLength={42} />
+        {ibanBad ? <p className="text-xs text-danger">Questo IBAN non è scritto giusto: controlla lettere e cifre.</p> : null}
+        <p className="text-xs text-muted">Lo vedono solo gli iscritti alla compagnia.</p>
+        <Button variant="primary" disabled={busy || ibanBad || !holder.trim() || !iban.trim()} onClick={() => void run(() => saveBank({ data: { holder, iban } }))}>
+          Salva il conto
+        </Button>
+      </div>
+      {board.fees.length ? (
+        <div className="grid gap-1.5">
+          <p className="text-[0.65rem] font-semibold uppercase tracking-wide text-muted">Chi ha pagato</p>
+          {board.fees.map((f) => {
+            const paid = f.people.filter((p) => p.state === "pagata").length;
+            const waiting = f.people.filter((p) => p.state === "in-attesa").length;
+            const isOpen = open === f.id;
+            return (
+              <div key={f.id} className="rounded-xl border border-hair bg-black/20">
+                <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : f.id)} className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left">
+                  <span className="min-w-0">
+                    <b className="block truncate text-sm">{f.title}</b>
+                    <span className="text-xs text-muted">
+                      € {euro(f.cents)} · {paid} di {f.people.length} pagate{waiting ? ` · ${waiting} da confermare` : ""}
+                    </span>
+                  </span>
+                  <span aria-hidden className="text-muted">{isOpen ? "▴" : "▾"}</span>
+                </button>
+                {isOpen ? (
+                  <div className="grid gap-0 border-t border-white/[0.06] px-3 pb-2">
+                    {f.people.map((p, i) => (
+                      <div key={p.userId} className={cx("flex items-center justify-between gap-2 py-2", i ? "border-t border-white/[0.06]" : "")}>
+                        <span className="min-w-0">
+                          <b className="block truncate text-sm">{p.name}</b>
+                          <span className="text-xs text-muted">{p.state === "pagata" ? `confermata il ${itDate(p.confirmedOn)}` : p.state === "in-attesa" ? `dice di aver pagato il ${itDate(p.declaredOn)}` : "non ancora"}</span>
+                        </span>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          aria-pressed={p.state === "pagata"}
+                          onClick={() => void run(() => confirmPaid({ data: { feeId: f.id, userId: p.userId, on: p.state !== "pagata" } }))}
+                          className={cx("min-h-9 shrink-0 rounded-full px-3 text-xs font-bold disabled:opacity-60", p.state === "pagata" ? "bg-[#3f8a76]/30 text-[#7cf0a8]" : p.state === "in-attesa" ? "bg-accent text-accent-fg" : "border border-hair bg-white/5 text-muted")}
+                        >
+                          {p.state === "pagata" ? "Pagata" : p.state === "in-attesa" ? "Conferma" : "Segna pagata"}
+                        </button>
+                      </div>
+                    ))}
+                    <Button variant="ghost" disabled={busy} onClick={() => void run(() => closeFee({ data: { id: f.id } }))}>
+                      Chiudi questo importo
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+      <div className="grid gap-1.5">
+        <p className="text-[0.65rem] font-semibold uppercase tracking-wide text-muted">Nuovo importo</p>
+        <TextInput value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Per cosa (es. Iscrizione Torneo di primavera)" aria-label="Per cosa è l'importo" maxLength={80} />
+        <div className="flex gap-2">
+          <TextInput value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="€" aria-label="Importo in euro" className="!w-24" />
+          <TextInput type="date" value={dueOn} onChange={(e) => setDueOn(e.target.value)} aria-label="Da pagare entro (facoltativo)" className="min-w-0 flex-1" />
+        </div>
+        <Button
+          disabled={busy || title.trim().length < 3 || cents == null}
+          onClick={() =>
+            void run(() => saveFee({ data: { title, cents, dueOn } })).then((ok) => {
+              if (!ok) return;
+              setTitle("");
+              setAmount("");
+              setDueOn("");
+            })
+          }
+        >
+          Aggiungi
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Nella pagina della compagnia: gli importi da versare con il bonifico già compilato. */
+export function PayCard() {
+  const [nonce, setNonce] = useState(0);
+  const { data, error } = useLoad(`bonifici-${nonce}`, () => payBoard());
+  const [last, setLast] = useState<Board | null>(null);
+  const [openFee, setOpenFee] = useState<number | null>(null);
+  const [manage, setManage] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  // mentre si ricarica dopo un salvataggio resta in vista l'ultima risposta
+  if (data && data !== last) setLast(data);
+  const b = data ?? last;
+
+  async function run(work: () => Promise<unknown>) {
+    setNote("");
+    setBusy(true);
+    try {
+      await work();
+      setNonce((n) => n + 1);
+      return true;
+    } catch (e) {
+      setNote(messageOf(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!b) return error ? <ErrorNote text={error} /> : null;
+  // chi non guida la compagnia non vede niente finché non c'è qualcosa da pagare
+  if (!b.canManage && (!b.bank || !b.fees.length)) return null;
+  return (
+    <Card className="grid gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-display text-lg leading-tight">Quote e iscrizioni</h3>
+        {b.canManage ? (
+          <button type="button" aria-expanded={manage} onClick={() => setManage(!manage)} className="min-h-9 rounded-full border border-hair px-3 text-xs font-bold">
+            {manage ? "Chiudi" : "Gestisci"}
+          </button>
+        ) : null}
+      </div>
+      {b.canManage && !b.bank ? <p className="text-sm text-muted">Scrivi il conto della compagnia e gli importi: ogni iscritto troverà il bonifico già compilato.</p> : null}
+      {!b.fees.length && b.bank ? <p className="text-sm text-muted">Nessun importo aperto.</p> : null}
+      {b.bank
+        ? b.fees.map((f) => {
+            const isOpen = openFee === f.id;
+            return (
+              <div key={f.id} className="rounded-xl border border-hair bg-black/15 px-3 py-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="min-w-0">
+                    <b className="block truncate text-sm">{f.title}</b>
+                    <span className="text-xs text-muted">
+                      € {euro(f.cents)}
+                      {f.dueOn ? ` · entro il ${itDate(f.dueOn)}` : ""}
+                    </span>
+                  </span>
+                  <Tag state={f.state} />
+                </div>
+                {isOpen ? (
+                  <Transfer fee={f} board={b} busy={busy} onDeclare={(on) => void run(() => declarePaid({ data: { feeId: f.id, on } }))} />
+                ) : null}
+                <button type="button" aria-expanded={isOpen} onClick={() => setOpenFee(isOpen ? null : f.id)} className={cx("mt-2 min-h-10 w-full rounded-xl text-sm font-bold", isOpen || f.state !== "da-pagare" ? "border border-hair text-muted" : "bg-accent text-accent-fg")}>
+                  {isOpen ? "Chiudi" : f.state === "da-pagare" ? "Paga con bonifico" : "Rivedi i dati"}
+                </button>
+              </div>
+            );
+          })
+        : null}
+      {note ? <ErrorNote text={note} /> : null}
+      {b.canManage && manage ? <Manage key={b.bank?.iban ?? "nuovo"} board={b} busy={busy} run={run} /> : null}
+    </Card>
+  );
+}

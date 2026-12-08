@@ -29,7 +29,7 @@ async function access(sql: Sql, me: MemberRow, userId: string, wanted: number) {
   return { companyId: staff && wanted ? wanted : mine.companyId, staff: staff != null };
 }
 
-async function peopleOf(sql: Sql, companyId: number) {
+export async function peopleOf(sql: Sql, companyId: number) {
   const home = await homeId(sql);
   const rows = await sql<{ id: number; user_id: string; given_name: string; family_name: string; nickname: string; photo_url: string | null; avatar_color: string; company_id: number | null }>`
     select m.id, m.user_id, m.given_name, m.family_name, m.nickname, m.photo_url, m.avatar_color, cm.company_id

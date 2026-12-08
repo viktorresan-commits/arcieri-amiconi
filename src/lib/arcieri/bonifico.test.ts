@@ -1,0 +1,45 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { causale, cleanIban, epcPayload, euro, ibanOk, ibanPretty, parseEuro } from "./bonifico.ts";
+
+test("IBAN: spazi e minuscole tolti, cifre di controllo verificate", () => {
+  assert.equal(cleanIban(" it60 x054 2811 1010 0000 0123 456 "), "IT60X0542811101000000123456");
+  assert.equal(ibanOk("IT60X0542811101000000123456"), true);
+  assert.equal(ibanOk("IT60X0542811101000000123457"), false, "una cifra sbagliata");
+  assert.equal(ibanOk("IT60X05428111010000001234"), false, "troppo corto per l'Italia");
+  assert.equal(ibanOk("DE89370400440532013000"), true);
+  assert.equal(ibanOk(""), false);
+  assert.equal(ibanOk("IT60X05428111010000001234!6"), false);
+});
+test("IBAN a gruppi di quattro per leggerlo", () => {
+  assert.equal(ibanPretty("IT60X0542811101000000123456"), "IT60 X054 2811 1010 0000 0123 456");
+});
+test("causale: titolo e nome, senza caratteri che le banche rifiutano, al più 140", () => {
+  assert.equal(causale("Iscrizione Torneo di primavera 15/03", "Mario Rossi"), "Iscrizione Torneo di primavera 15/03 - Mario Rossi");
+  assert.equal(causale("Cena «sociale» è qui!\n", "Nicolò D'Amico"), "Cena sociale e qui - Nicolo D'Amico");
+  const long = causale("x".repeat(200), "Mario Rossi");
+  assert.ok(long.length <= 140 && long.endsWith(" - Mario Rossi"), long);
+});
+test("euro: centesimi in cifre italiane e ritorno", () => {
+  assert.equal(euro(1500), "15,00");
+  assert.equal(euro(2550), "25,50");
+  assert.equal(parseEuro("15"), 1500);
+  assert.equal(parseEuro("€ 25,50"), 2550);
+  assert.equal(parseEuro("12.5"), 1250);
+  assert.equal(parseEuro("abc"), null);
+  assert.equal(parseEuro("0"), null);
+  assert.equal(parseEuro("100000"), null, "oltre il tetto");
+});
+test("codice QR dei bonifici (EPC): le righe dello standard", () => {
+  const p = epcPayload({ holder: "A.S.D. COMPAGNIA DI PROVA", iban: "IT60X0542811101000000123456", cents: 1500, text: "Iscrizione - Mario Rossi" });
+  assert.deepEqual(p.split("\n"), ["BCD", "002", "1", "SCT", "", "A.S.D. COMPAGNIA DI PROVA", "IT60X0542811101000000123456", "EUR15.00", "", "", "Iscrizione - Mario Rossi"]);
+});
+
+import { feeState } from "./bonifico.ts";
+test("stato di un importo: pagata solo se confermata, in attesa se l'arciere dice di aver pagato", () => {
+  assert.equal(feeState(null), "da-pagare");
+  assert.equal(feeState({ declaredAt: null, confirmedAt: null }), "da-pagare");
+  assert.equal(feeState({ declaredAt: "2027-03-02T10:00:00Z", confirmedAt: null }), "in-attesa");
+  assert.equal(feeState({ declaredAt: null, confirmedAt: "2027-03-03T10:00:00Z" }), "pagata");
+  assert.equal(feeState({ declaredAt: "2027-03-02T10:00:00Z", confirmedAt: "2027-03-03T10:00:00Z" }), "pagata");
+});
