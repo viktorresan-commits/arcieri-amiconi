@@ -275,7 +275,25 @@ function frames(P: Pts, hands: { L: [number, number, number] | null; R: [number,
     const IX = h ? get(h[1]) : get(ix);
     const PK = h ? get(h[2]) : get(pk);
     // verso del palmo: quello filtrato sull'intero video (continuo, senza ribaltoni) se c'è
-    const palm = palms?.[s] ?? cross(sub(IX, W), sub(PK, W));
+    let palm = palms?.[s] ?? cross(sub(IX, W), sub(PK, W));
+    // Dita piegate che si vedono (mano libera con i suoi 21 punti: dopo il rilascio, sul collo): il palmo guarda
+    // dove vanno le dita. Quello ricavato dalla fila delle nocche dipende dalla loro profondità, che sbaglia di
+    // un paio di centimetri: il palmo usciva girato di 50° e le dita della mano vera finivano dentro il collo
+    if (h) {
+      const b0 = h[0];
+      const mcp = [5, 9, 13, 17].map((k) => P(b0 + k));
+      const tip = [8, 12, 16, 20].map((k) => P(b0 + k));
+      if (mcp.every(Boolean) && tip.every(Boolean)) {
+        const avg = (l: (V3 | undefined)[]) => mul(l.reduce<V3>((acc, q) => add(acc, q as V3), [0, 0, 0]), 0.25);
+        const ax = norm(sub(lerp(IX, PK, 0.5), W));
+        const v = sub(avg(tip), avg(mcp));
+        const vp = sub(v, mul(ax, dot(v, ax)));
+        const t = Math.max(0, Math.min(1, (len(vp) - 0.03) / 0.03));
+        const k = t * t * (3 - 2 * t);
+        // per la mano destra il prodotto qui sopra guarda il palmo, per la sinistra il dorso
+        if (k > 0 && len(palm) > 1e-9) palm = add(mul(norm(palm), 1 - k), mul(norm(vp), s === "R" ? k : -k));
+      }
+    }
     F[`clav_${s}`] = frame(notch, get(sh), up, fwd);
     // braccio: la torsione viene dal piano del gomito quando è piegato, altrimenti dal davanti del busto
     const ua = norm(sub(get(el), get(sh)));

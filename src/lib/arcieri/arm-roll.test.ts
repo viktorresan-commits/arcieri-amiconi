@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { bodyMatrices, type BodyMeta } from "./anatomy-body";
+import { bodyMatrices, curlFrame, type BodyMeta } from "./anatomy-body";
 type V3 = [number, number, number];
 const meta = JSON.parse(fs.readFileSync("public/anatomia/corpo.json", "utf8")) as BodyMeta;
 const R = meta.rest as Record<string, V3>;
@@ -91,4 +91,36 @@ test("il pollice della mano della corda segue il video anche con la mano in pres
   const moved = rollOf(b, "pollice_R", a);
   console.log("pollice, gradi seguiti su 35:", moved.toFixed(0));
   assert.ok(moved > 20, `pollice ${moved.toFixed(0)}°`);
+});
+test("mano libera con le dita piegate in giù: il palmo guarda dove vanno le dita, non dove dice la profondità delle nocche", () => {
+  // dopo il rilascio la mano sta sul collo: polso e nocche in orizzontale, dita che scendono dritte. La fila delle
+  // nocche in profondità sbaglia di un paio di centimetri e il palmo usciva girato verso il collo: le dita della
+  // mano vera finivano dentro il collo, 8 cm più in là di quelle del video
+  const J = pose(0);
+  const w: V3 = [R["12"][0] - 0.06, R["12"][1] + 0.1, R["12"][2] + 0.06];
+  J[14] = [w[0] - 0.24, w[1] - 0.06, w[2] + 0.1];
+  J[16] = w;
+  const at = (x: number, y: number, z: number): V3 => [w[0] + x, w[1] + y, w[2] + z];
+  for (let k = 0; k < 21; k++) J[54 + k] = at(0.078, -0.025, 0.008);
+  J[54] = w;
+  // nocche: indice e mignolo, con il mignolo 1,8 cm «più vicino» per errore di profondità
+  J[54 + 5] = at(0.081, -0.023, 0.002); J[54 + 9] = at(0.077, -0.025, 0.008); J[54 + 13] = at(0.068, -0.032, 0.014); J[54 + 17] = at(0.059, -0.039, 0.02);
+  for (const [m, dx] of [[5, 0.081], [9, 0.077], [13, 0.068], [17, 0.059]] as const) {
+    const b = J[54 + m];
+    J[54 + m + 1] = [b[0], b[1] - 0.035, b[2] + 0.006];
+    J[54 + m + 2] = [b[0], b[1] - 0.06, b[2] + 0.012];
+    J[54 + m + 3] = [b[0] + dx * 0, b[1] - 0.09, b[2] + 0.018];
+  }
+  J[54 + 1] = at(0.02, -0.02, 0.01); J[54 + 2] = at(0.045, -0.035, 0.012); J[54 + 3] = at(0.06, -0.05, 0.014); J[54 + 4] = at(0.07, -0.065, 0.016);
+  J[18] = J[54 + 17]; J[20] = J[54 + 5]; J[22] = J[54 + 4];
+  const m = bodyMatrices(meta, J);
+  const cf = curlFrame(meta, "R")!;
+  const i = meta.segments.indexOf("mano_R") * 16;
+  // verso delle dita della mano vera (a riposo cf.F), portato nella posa: giù, senza entrare nel collo (-z)
+  const F = cf.F;
+  const n: V3 = [m[i] * F[0] + m[i + 4] * F[1] + m[i + 8] * F[2], m[i + 1] * F[0] + m[i + 5] * F[1] + m[i + 9] * F[2], m[i + 2] * F[0] + m[i + 6] * F[1] + m[i + 10] * F[2]];
+  const l = Math.hypot(...n);
+  const d = n.map((x) => x / l);
+  console.log("dita della mano libera:", d.map((x) => x.toFixed(2)).join(" "));
+  assert.ok(d[1] < -0.3 && d[2] > -0.15, `le dita vanno verso ${d.map((x) => x.toFixed(2)).join(" ")}`);
 });
