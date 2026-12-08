@@ -45,3 +45,25 @@ test("il braccio dell'arco teso non gira su se stesso per il rumore dei punti", 
   assert.ok(worst.omero_L < 20, `omero ${worst.omero_L.toFixed(0)}°`);
   assert.ok(worst.avambr_L < 25, `avambraccio ${worst.avambr_L.toFixed(0)}°`);
 });
+test("un errore di sola profondità non piega il braccio dell'arco e non lo fa girare", () => {
+  // nel video spalla, gomito e polso sono in fila; la profondità del polso (sull'arco) e del gomito sbaglia di
+  // qualche centimetro a ogni fotogramma: prima il gomito si piegava di 20-33° e l'omero girava fino a 150°
+  const mk = (ez: number, wz: number) => {
+    const J = pose(0);
+    const sh = J[11];
+    J[13] = [sh[0] + 0.27, sh[1] - 0.008, sh[2] + ez];
+    const w: V3 = [sh[0] + 0.53, sh[1] + 0.02, sh[2] + wz];
+    const d: V3 = [w[0] - J[15][0], w[1] - J[15][1], w[2] - J[15][2]];
+    for (const k of [15, 17, 19, 21]) J[k] = [J[k][0] + d[0], J[k][1] + d[1], J[k][2] + d[2]];
+    return J;
+  };
+  const g = (wz: number) => ({ wrap: { ...grips.wrap, toward: [R["11"][0] + 0.6, R["11"][1] + 0.02, R["11"][2] + wz] as V3 } });
+  const ref = bodyMatrices(meta, mk(0, 0), undefined, g(0));
+  let worst = 0;
+  for (let f = 0; f < 40; f++) {
+    const ez = 0.01 + rnd() * 0.05, wz = -0.1 + rnd() * 0.04;
+    worst = Math.max(worst, rollOf(bodyMatrices(meta, mk(ez, wz), undefined, g(wz)), "omero_L", ref));
+  }
+  console.log("omero, gradi massimi con errore di profondità:", worst.toFixed(0));
+  assert.ok(worst < 25, `omero ${worst.toFixed(0)}°`);
+});

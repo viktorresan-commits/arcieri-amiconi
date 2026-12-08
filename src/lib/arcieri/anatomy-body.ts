@@ -372,6 +372,17 @@ function elbowStrain(J: Record<number, V3>, T: ReturnType<typeof torsoOf>, S: V3
 }
 
 /**
+ * Raggio del cerchio del gomito (quanto sta fuori dalla linea spalla-polso). reach: distanza spalla-polso sulla
+ * somma delle due ossa; off: scarto del gomito letto dal video rispetto alla linea. Sotto il 90% (gomito piegato
+ * davvero) resta quello delle lunghezze; dal 95% in su non supera lo scarto visto nel piano del video.
+ */
+export function nearStraightRadius(r: number, reach: number, off: V3) {
+  const t = Math.max(0, Math.min(1, (reach - 0.9) / 0.05));
+  const k = t * t * (3 - 2 * t);
+  return r + (Math.min(r, Math.hypot(off[0], off[1])) - r) * k;
+}
+
+/**
  * Il braccio può arrivare con il polso in W senza una posa impossibile? Lunghezze del corpo (al più l'8% in
  * più), gomito sul cerchio delle due ossa nel punto meno impossibile e più vicino a quello del gesto.
  */
@@ -428,8 +439,13 @@ function armLengths(meta: BodyMeta, J: Record<number, V3>, drawLine?: { side: 11
       E = add(S, mul(un, (d * a) / (a + b)));
     } else {
       const x = (d * d + a * a - b * b) / (2 * d);
-      const r = Math.sqrt(Math.max(0, a * a - x * x));
       const C = add(S, mul(un, x));
+      // Braccio quasi teso (quello dell'arco): qui la piega che esce dalle lunghezze è mal condizionata, il 3% di
+      // errore sulle ossa (cioè sulla profondità di gomito e polso) dà 30° di gomito che nel video non c'è, e
+      // cambiando a ogni fotogramma faceva girare l'omero su se stesso. La piega la decide quello che si vede:
+      // di quanto il gomito sta fuori dalla linea spalla-polso nel piano del video; le ossa si accorciano di
+      // quel poco che serve
+      const r = nearStraightRadius(Math.sqrt(Math.max(0, a * a - x * x)), d / (a + b), sub(sub(E0, S), mul(un, dot(sub(E0, S), un))));
       const p1 = perpTo(un, sub(E0, C), [0, 1, 0]);
       const p2 = cross(un, p1);
       const at = (th: number): V3 => add(C, add(mul(p1, r * Math.cos(th)), mul(p2, r * Math.sin(th))));
