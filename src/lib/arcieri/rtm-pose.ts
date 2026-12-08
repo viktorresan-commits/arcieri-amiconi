@@ -210,6 +210,28 @@ export async function rtmCached(): Promise<boolean> {
   }
 }
 
+let prefetchJob: Promise<void> | null = null;
+/**
+ * Mette le parti del modello nella memoria del telefono senza aprirlo (niente 60 MB in memoria viva): quando poi
+ * serve, l'analisi parte senza scaricare. Una volta sola; se il motore è già partito non fa niente.
+ */
+export function rtmPrefetch(): Promise<void> {
+  if (engineJob) return Promise.resolve();
+  prefetchJob ??= (async () => {
+    if (typeof caches === "undefined") return;
+    const cache = await caches.open(CACHE);
+    for (const url of [...DET_PARTS, ...POSE_PARTS]) {
+      if (await cache.match(url)) continue;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`modello non trovato: ${url}`);
+      await cache.put(url, res);
+    }
+  })().catch(() => {
+    prefetchJob = null;
+  });
+  return prefetchJob;
+}
+
 let progressFn: ((done: number, total: number) => void) | null = null;
 
 /** il motore RTMW (una volta sola per pagina); onProgress segue il download la prima volta */
@@ -217,6 +239,8 @@ export function rtmEngine(onProgress?: (done: number, total: number) => void): P
   progressFn = onProgress ?? progressFn;
   if (!engineJob) {
     engineJob = (async () => {
+      // se lo scaricamento in sottofondo è a metà lo si lascia finire: ripartire da capo vorrebbe dire scaricare due volte
+      if (prefetchJob) await prefetchJob;
       // 59 MB di RTMW + 1 MB del rilevatore
       const total = 60_163_504;
       let done = 0;

@@ -15,8 +15,8 @@ import { archeryKit } from "@/lib/arcieri/pose-kit";
 import { buildRecord } from "@/lib/arcieri/gesture-record";
 import { placeLabel, resetLabels } from "@/lib/arcieri/overlay-labels";
 import { audioOnsets, videoAudio } from "@/lib/arcieri/audio-onsets";
-import { rtmCached, rtmEngine, type Box as RtmBox, type RtmEngine } from "@/lib/arcieri/rtm-pose";
-import { askBeforeDownload, netInfo } from "@/lib/arcieri/model-download";
+import { rtmCached, rtmEngine, rtmPrefetch, type Box as RtmBox, type RtmEngine } from "@/lib/arcieri/rtm-pose";
+import { askBeforeDownload, netInfo, prefetchInBackground } from "@/lib/arcieri/model-download";
 import { moveHandle, pointHandles } from "@/lib/arcieri/point-fix";
 import { PointFix } from "@/components/point-fix";
 import { fillRtm, fuseRtm, type RtmRead } from "@/lib/arcieri/rtm-fuse";
@@ -388,6 +388,18 @@ export function PoseRead() {
       /* niente */
     }
   }
+
+  // In Wi-Fi il modello della lettura precisa (60 MB, una volta sola) si scarica da solo qualche secondo dopo
+  // l'apertura della pagina: quando si sceglie il video è già sul telefono e l'analisi non aspetta
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      if (!preciseRef.current) return;
+      void rtmCached().then((cached) => {
+        if (prefetchInBackground(netInfo(), cached)) void rtmPrefetch();
+      });
+    }, 4000);
+    return () => window.clearTimeout(id);
+  }, []);
 
   /** il motore RTMW, con l'avanzamento del download la prima volta; null se il telefono non ce la fa */
   async function preciseEngine(): Promise<RtmEngine | null> {
