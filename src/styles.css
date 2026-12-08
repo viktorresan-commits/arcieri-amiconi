@@ -1013,12 +1013,13 @@ html[data-icons="sobrie"] .aa-appicon .aa-line { display: block !important; }
   inset: 0;
   background-size: cover;
   background-position: center 42%;
-  opacity: 0.6;
+  /* i dipinti nuovi sono già scuri di loro: si mostrano pieni, il velo sopra è leggero */
+  opacity: 1;
 }
 .aa-scene-veil {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 70%, transparent) 0%, color-mix(in srgb, var(--bg) 40%, transparent) 38%, color-mix(in srgb, var(--bg) 52%, transparent) 70%, color-mix(in srgb, var(--bg) 82%, transparent) 100%);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 45%, transparent) 0%, color-mix(in srgb, var(--bg) 12%, transparent) 34%, color-mix(in srgb, var(--bg) 26%, transparent) 70%, color-mix(in srgb, var(--bg) 62%, transparent) 100%);
 }
 html[data-motion="ridotta"] .aa-scene-layer { animation: none; }
 @media (prefers-reduced-motion: reduce) { .aa-scene-layer { animation: none; } }

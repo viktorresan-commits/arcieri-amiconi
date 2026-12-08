@@ -4,7 +4,8 @@ import { sectionOf, type StationId } from "@/lib/arcieri/shortcuts";
 /**
  * Sfondo della sezione: un dipinto dello stesso mondo del campo di tiro in Casa, uno per sezione e nel suo colore
  * (bottega dell'arco, radura di allenamento, banco degli strumenti, studio sul lago, torneo, biblioteca, cortile della compagnia).
- * Le immagini sono già piccole e ammorbidite: il telefono non deve sfocarle mentre apre la pagina.
+ * I dipinti delle sezioni sono sobri e già scuri (crepuscolo, notte, interni): poche forme, grandi zone vuote dove sta il testo.
+ * Le immagini sono già piccole: il telefono non deve sfocarle mentre apre la pagina.
  * Cambiando sezione il nuovo dipinto compare sopra il vecchio. Il dipinto è fermo e in Casa non c'è:
  * lì il campo lo disegna già il gioco, e un secondo strato a tutto schermo pesava sulla grafica del telefono.
  */
@@ -12,11 +13,11 @@ export type SceneId = "home" | StationId;
 
 const FILE: Record<SceneId, string> = {
   home: "casa",
-  prepara: "prepara",
-  allena: "allena",
-  gareggia: "gareggia",
-  impara: "impara",
-  squadra: "squadra",
+  prepara: "prepara-2",
+  allena: "allena-2",
+  gareggia: "gareggia-2",
+  impara: "impara-2",
+  squadra: "squadra-2",
 };
 const url = (id: SceneId) => `/sfondi/${FILE[id]}.webp`;
 
