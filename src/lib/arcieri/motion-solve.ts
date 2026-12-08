@@ -13,6 +13,7 @@
 //    che il video non mostra si decide con le regole del tiro; quello che il video mostra resta com'è);
 //  - braccia e mani fuori da busto e testa;
 //  - arco come corpo rigido: asse, direzione e lunghezza filtrati, freccia incoccata senza sfarfallio.
+import { armBonesOf } from "./arm-bones";
 import { boneLen, bodyPoints, buildModel, imageFrame, keepArmsOut, planarScale, torsoSpan, v3, type BoneCal, type BowPose, type PlanarFix, type PrePose, type V3 } from "./anatomy-model";
 import type { Gear, Hand, Landmark } from "./pose-analysis";
 
@@ -1433,6 +1434,8 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
   // una freccia sola per tutto il video: lunga quanto la trazione più lunga (tolti i salti) più la punta oltre il rest.
   // Senza un tetto basso: se la trazione del modello è più lunga della freccia, la freccia si allungherebbe in tenuta
   const draws = okB.filter((b) => b.nocked && b.draw != null).map((b) => b.draw as number).sort((a, b) => a - b);
+  // omero e avambraccio dell'arciere: la mediana sull'intero video (vedi arm-bones)
+  const bones = armBonesOf(J);
   const arrowLen = draws.length >= 5 ? Math.max(0.66, Math.min(1.1, draws[Math.floor(draws.length * 0.95)] + 0.05)) : undefined;
   // freccia sulla corda: dentro un tiro sempre; fuori solo se lo stato dura (niente sfarfallio)
   const nockRaw = bows.map((b, i) => Boolean(frames[i].armed) || Boolean(b?.nocked));
@@ -1463,6 +1466,6 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
     const fr = lm ? imageFrame(lm, aspect, fixes[i]) : null;
     // il fotogramma segue lo spostamento dei piedi a terra: "come il video" resta allineato
     const frame = fr ? { ...fr, yTop: fr.yTop + shiftOf[i], yBot: fr.yBot + shiftOf[i] } : undefined;
-    return { J: J[i], bow, palms: palms[i], frame, anchor: lowAnchor ? "mento" : "bocca", arrowLen, headF: headFs[i], aimLock: aimLock[i] };
+    return { J: J[i], bow, palms: palms[i], frame, anchor: lowAnchor ? "mento" : "bocca", arrowLen, bones, headF: headFs[i], aimLock: aimLock[i] };
   });
 }

@@ -2274,7 +2274,7 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
   const look: V3 | undefined = model.headF ? [model.headF[0] * Math.cos(pitch), -Math.sin(pitch), model.headF[2] * Math.cos(pitch)] : undefined;
   let J = model.J;
   if (grips) {
-    const first = bodyMatrices(meta, J, look, grips, curl, fing, undefined, model.palms);
+    const first = bodyMatrices(meta, J, look, grips, curl, fing, undefined, model.palms, undefined, model.bones);
     J = seatHands(meta, J, first, [
       grips.wrap.k > 0.3 ? { side: grips.wrap.side, base: grips.wrap.side === "L" ? 33 : 54, at: pts.grip, hole: "wrap" as const } : null,
       grips.hook.k > 0.3 ? { side: grips.hook.side, base: grips.hook.side === "L" ? 33 : 54, at: pts.nock, hole: "hook" as const } : null,
@@ -2284,7 +2284,7 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
   // che si staccava dai muscoli: collo e spalle grossi, testa piccola)
   // verso dei palmi: quello del video, poi quello delle mani vere dove ci sono
   let palms = model.palms;
-  let mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms);
+  let mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms, undefined, model.bones);
   let skinMats = mats;
   // mani vere: il polso della sagoma va al polso della mano che tiene arco o corda
   let hands: RigPose[] = [];
@@ -2316,7 +2316,7 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
       moved = true;
     }
     if (moved) {
-      mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms);
+      mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms, undefined, model.bones);
       skinMats = mats;
     }
   }
@@ -2375,7 +2375,7 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
       shift = v3.add(shift, v3.mul(away, push));
       moved += push;
       J = leanBy(shift);
-      mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms, neck0);
+      mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms, neck0, model.bones);
       skinMats = mats;
     }
     // entrando e uscendo dalla trazione lo spostamento cresce e cala piano (niente corpo che salta)
@@ -2398,7 +2398,7 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
   }
   if (v3.len(shift) > 1e-4) {
     J = leanBy(shift);
-    mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms, neck0);
+    mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms, neck0, model.bones);
     skinMats = mats;
   } else if (J !== J0) {
     J = J0;

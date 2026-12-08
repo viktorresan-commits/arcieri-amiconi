@@ -124,3 +124,31 @@ test("mano libera con le dita piegate in giù: il palmo guarda dove vanno le dit
   console.log("dita della mano libera:", d.map((x) => x.toFixed(2)).join(" "));
   assert.ok(d[1] < -0.3 && d[2] > -0.15, `le dita vanno verso ${d.map((x) => x.toFixed(2)).join(" ")}`);
 });
+test("con le lunghezze dell'arciere le ossa del braccio non si allungano né si accorciano da un fotogramma all'altro", () => {
+  // nei punti risolti l'omero della corda andava da 12 a 31 cm nello stesso video e il disegno lo seguiva (±15%):
+  // braccio e avambraccio cambiavano lunghezza del 20-29% durante il tiro
+  const pt = (m: Float32Array, seg: string, p: V3): V3 => {
+    const i = meta.segments.indexOf(seg) * 16;
+    return [m[i] * p[0] + m[i + 4] * p[1] + m[i + 8] * p[2] + m[i + 12], m[i + 1] * p[0] + m[i + 5] * p[1] + m[i + 9] * p[2] + m[i + 13], m[i + 2] * p[0] + m[i + 6] * p[1] + m[i + 10] * p[2] + m[i + 14]];
+  };
+  const dist = (a: V3, b: V3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const ua: number[] = [];
+  const fa: number[] = [];
+  for (const l of [0.2, 0.24, 0.28, 0.31, 0.34]) {
+    const J = pose(0);
+    const sh = J[12];
+    // gomito piegato: omero «misurato» lungo l, polso davanti al petto
+    J[14] = [sh[0] - l * 0.8, sh[1] - l * 0.5, sh[2] + l * 0.33];
+    const w: V3 = [sh[0] - 0.12, sh[1] - 0.02, sh[2] + 0.3];
+    const d: V3 = [w[0] - J[16][0], w[1] - J[16][1], w[2] - J[16][2]];
+    for (const k of [16, 18, 20, 22]) J[k] = [J[k][0] + d[0], J[k][1] + d[1], J[k][2] + d[2]];
+    const m = bodyMatrices(meta, J, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { ua: 0.29, fa: 0.255 });
+    const S = pt(m, "omero_R", R["12"]), E = pt(m, "avambr_R", R["14"]), W = pt(m, "mano_R", R["16"]);
+    ua.push(dist(S, E));
+    fa.push(dist(E, W));
+  }
+  const spread = (v: number[]) => Math.max(...v) - Math.min(...v);
+  console.log("omero cm:", ua.map((x) => (x * 100).toFixed(1)).join(" "), "| avambraccio cm:", fa.map((x) => (x * 100).toFixed(1)).join(" "));
+  assert.ok(spread(ua) < 0.012, `omero da ${(Math.min(...ua) * 100).toFixed(1)} a ${(Math.max(...ua) * 100).toFixed(1)} cm`);
+  assert.ok(spread(fa) < 0.012, `avambraccio da ${(Math.min(...fa) * 100).toFixed(1)} a ${(Math.max(...fa) * 100).toFixed(1)} cm`);
+});

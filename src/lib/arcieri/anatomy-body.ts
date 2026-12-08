@@ -341,6 +341,8 @@ export type Grips = {
  * vicino a quello del modello, soprattutto nel piano del video (la profondità è la misura meno sicura).
  */
 const ARM_TOL = 0.15;
+/** omero e avambraccio dell'arciere, in metri */
+export type ArmBones = { ua: number; fa: number };
 const DEG = Math.PI / 180;
 
 /** busto per i controlli delle pose: centro delle spalle e del bacino, su, davanti */
@@ -429,7 +431,7 @@ export function armPlausible(meta: BodyMeta, J: Record<number, V3>, side: "L" | 
  * del video non tornano con le lunghezze vere (in ancoraggio il punto del polso cade sulla mano) è lì che va,
  * invece di salire sopra la testa con l'avambraccio davanti al viso.
  */
-function armLengths(meta: BodyMeta, J: Record<number, V3>, drawLine?: { side: 11 | 12; nock: V3; dir: V3; w: number } | null): Record<number, V3> {
+function armLengths(meta: BodyMeta, J: Record<number, V3>, drawLine?: { side: 11 | 12; nock: V3; dir: V3; w: number } | null, /** lunghezze vere di omero e avambraccio dell'arciere (m), uguali per tutto il video */ bones?: ArmBones | null): Record<number, V3> {
   const rest = (i: number) => meta.rest[String(i)];
   const r11 = rest(11), r12 = rest(12), r23 = rest(23), r24 = rest(24);
   if (!r11 || !r12 || !r23 || !r24 || !J[11] || !J[12] || !J[23] || !J[24]) return J;
@@ -445,8 +447,12 @@ function armLengths(meta: BodyMeta, J: Record<number, V3>, drawLine?: { side: 11
     if (!S || !E0 || !W || !rs || !re || !rw) continue;
     const a0 = len(sub(re, rs)) * kT;
     const b0 = len(sub(rw, re)) * kT;
-    const a = clamp(len(sub(E0, S)), a0 * (1 - ARM_TOL), a0 * (1 + ARM_TOL));
-    const b = clamp(len(sub(W, E0)), b0 * (1 - ARM_TOL), b0 * (1 + ARM_TOL));
+    // Con le lunghezze dell'arciere (misurate sull'intero video) le ossa non cambiano da un fotogramma all'altro:
+    // prima seguivano quelle lette nel fotogramma, entro il 15%, e nello stesso tiro omero e avambraccio si
+    // allungavano e si accorciavano del 20-29%. Restano entro il 20% di quelle dell'atlante (oltre il segmento si
+    // deforma, vedi segMatrix)
+    const a = bones ? clamp(bones.ua, a0 * 0.8, a0 * 1.2) : clamp(len(sub(E0, S)), a0 * (1 - ARM_TOL), a0 * (1 + ARM_TOL));
+    const b = bones ? clamp(bones.fa, b0 * 0.8, b0 * 1.2) : clamp(len(sub(W, E0)), b0 * (1 - ARM_TOL), b0 * (1 + ARM_TOL));
     const u = sub(W, S);
     const d = len(u);
     if (d < 1e-4 || d <= Math.abs(a - b)) continue;
@@ -518,12 +524,12 @@ function armLengths(meta: BodyMeta, J: Record<number, V3>, drawLine?: { side: 11
   return out;
 }
 
-export function bodyMatrices(meta: BodyMeta, J0: Record<number, V3>, look?: V3, grips?: Grips, /** 32 numeri: la piega delle dita in presa per la scheda grafica (mano S, poi D) */ curl?: Float32Array, /** 16 numeri: piega di ogni dito dai punti della mano (nocca e falangi; mano S, poi D) */ fing?: Float32Array, /** corporatura dall'aura dell'arciere: spessore di busto, braccia, gambe e testa */ build?: Build, /** verso del palmo per mano, filtrato sull'intero video */ palms?: { L?: V3; R?: V3 } | null, /** base del collo della testa quando il busto è stato spostato senza la testa */ neck?: V3 | null): Float32Array {
+export function bodyMatrices(meta: BodyMeta, J0: Record<number, V3>, look?: V3, grips?: Grips, /** 32 numeri: la piega delle dita in presa per la scheda grafica (mano S, poi D) */ curl?: Float32Array, /** 16 numeri: piega di ogni dito dai punti della mano (nocca e falangi; mano S, poi D) */ fing?: Float32Array, /** corporatura dall'aura dell'arciere: spessore di busto, braccia, gambe e testa */ build?: Build, /** verso del palmo per mano, filtrato sull'intero video */ palms?: { L?: V3; R?: V3 } | null, /** base del collo della testa quando il busto è stato spostato senza la testa */ neck?: V3 | null, /** lunghezze vere di omero e avambraccio dell'arciere: le ossa del braccio restano di quella misura */ bones?: ArmBones | null): Float32Array {
   // in trazione: il prolungamento della freccia (dall'impugnatura alla cocca, oltre la cocca) per il gomito della corda
   const hk = grips?.hook;
   const wr = grips?.wrap;
   const drawLine = hk && wr && hk.k > 0.3 && len(sub(hk.toward, wr.toward)) > 0.2 ? { side: (hk.side === "L" ? 11 : 12) as 11 | 12, nock: hk.toward, dir: norm(sub(hk.toward, wr.toward)), w: Math.min(1, (hk.k - 0.3) / 0.4) } : null;
-  const J = armLengths(meta, J0, drawLine);
+  const J = armLengths(meta, J0, drawLine, bones);
   const rest = (i: number | string) => meta.rest[String(i)];
   const hasHand = (base: number) => Boolean(J[base] && J[base + 5] && J[base + 17]);
   // le mani da 21 punti hanno nocche vere: con quelle si usano le teste dei metacarpi del modello
