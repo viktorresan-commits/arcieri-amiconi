@@ -247,7 +247,22 @@ export function PayCard() {
           </button>
         ) : null}
       </div>
-      {b.canManage && !b.bank ? <p className="text-sm text-muted">Scrivi il conto della compagnia e gli importi: ogni iscritto troverà il bonifico già compilato.</p> : null}
+      {b.canManage && !b.bank ? (
+        b.fees.length ? (
+          // importi già scritti ma senza conto: nessuno vede «Paga con bonifico», e chi gestisce deve saperlo
+          <div role="alert" className="grid gap-2 rounded-xl border border-[#e07a2f]/50 bg-[#e07a2f]/15 px-3 py-2">
+            <p className="text-sm font-semibold text-[#f3a46a]">Manca il conto della compagnia: gli iscritti non possono ancora pagare.</p>
+            <p className="text-xs text-muted">Finché non salvi intestatario e IBAN, «Paga con bonifico» resta nascosto a tutti.</p>
+            {manage ? null : (
+              <Button variant="primary" onClick={() => setManage(true)}>
+                Scrivi il conto
+              </Button>
+            )}
+          </div>
+        ) : (
+          <p className="text-sm text-muted">Scrivi il conto della compagnia e gli importi: ogni iscritto troverà il bonifico già compilato.</p>
+        )
+      ) : null}
       {!b.fees.length && b.bank ? <p className="text-sm text-muted">Nessun importo aperto.</p> : null}
       {b.bank
         ? b.fees.map((f) => {
