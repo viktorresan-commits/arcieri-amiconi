@@ -105,6 +105,9 @@ export const saveBank = createServerFn({ method: "POST" })
     await sql`
       insert into company_bank (company_id, holder, iban, updated_by, updated_at) values (${companyId}, ${data.holder}, ${data.iban}, ${context.userId}, now())
       on conflict (company_id) do update set holder = excluded.holder, iban = excluded.iban, updated_by = excluded.updated_by, updated_at = now()`;
+    // si rilegge: «salvato» si dice solo se il conto è davvero nel database
+    const saved = await sql<{ iban: string }>`select iban from company_bank where company_id = ${companyId} limit 1`;
+    if (saved[0]?.iban !== data.iban) throw new Error("Il conto non è stato salvato: riprova tra poco.");
     return { ok: true };
   });
 

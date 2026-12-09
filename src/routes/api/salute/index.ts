@@ -29,6 +29,9 @@ export const Route = createFileRoute("/api/salute/")({
           const r = await sql<{ n: number }>`select count(*)::int as n from fitast_history_rows`.catch(() => []);
           out.historyRows = r[0]?.n ?? null;
           out.countMs = Date.now() - t1;
+          // quante compagnie hanno scritto il conto per i bonifici (solo il numero)
+          const bk = await sql<{ n: number }>`select count(*)::int as n from company_bank where iban <> ''`.catch(() => []);
+          out.bankAccounts = bk[0]?.n ?? null;
           const t2 = Date.now();
           await sql`select id from members limit 1`;
           out.membersMs = Date.now() - t2;

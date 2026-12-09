@@ -8,6 +8,9 @@ import { closeFee, confirmPaid, declarePaid, payBoard, saveBank, saveFee } from 
 import { qrMatrix } from "@/lib/arcieri/qr";
 import { messageOf, useLoad } from "@/lib/arcieri/use-load";
 
+/** quanto si aspetta la risposta a un salvataggio prima di dirlo e lasciar riprovare */
+const SAVE_WAIT_MS = 25_000;
+
 type Board = Awaited<ReturnType<typeof payBoard>>;
 type Fee = Board["fees"][number];
 
@@ -113,7 +116,7 @@ function Transfer({ fee, board, busy, onDeclare }: { fee: Fee; board: Board; bus
 }
 
 /** conto della compagnia, importi e conferme: per il presidente e l'admin della compagnia */
-function Manage({ board, busy, run }: { board: Board; busy: boolean; run: (work: () => Promise<unknown>) => Promise<boolean> }) {
+function Manage({ board, busy, run }: { board: Board; busy: boolean; run: (work: () => Promise<unknown>, done?: string) => Promise<boolean> }) {
   const [holder, setHolder] = useState(board.bank?.holder ?? "");
   const [iban, setIban] = useState(board.bank ? ibanPretty(board.bank.iban) : "");
   const [title, setTitle] = useState("");
@@ -130,8 +133,8 @@ function Manage({ board, busy, run }: { board: Board; busy: boolean; run: (work:
         <TextInput value={iban} onChange={(e) => setIban(e.target.value)} placeholder="IBAN" aria-label="IBAN della compagnia" autoCapitalize="characters" autoComplete="off" spellCheck={false} className="font-mono" maxLength={42} />
         {ibanBad ? <p className="text-xs text-danger">Questo IBAN non è scritto giusto: controlla lettere e cifre.</p> : null}
         <p className="text-xs text-muted">Lo vedono solo gli iscritti alla compagnia.</p>
-        <Button variant="primary" disabled={busy || ibanBad || !holder.trim() || !iban.trim()} onClick={() => void run(() => saveBank({ data: { holder, iban } }))}>
-          Salva il conto
+        <Button variant="primary" disabled={busy || ibanBad || !holder.trim() || !iban.trim()} onClick={() => void run(() => saveBank({ data: { holder, iban } }), "Conto salvato: ora gli iscritti trovano «Paga con bonifico».")}>
+          {busy ? "Salvo…" : "Salva il conto"}
         </Button>
       </div>
       {board.fees.length ? (
@@ -215,21 +218,32 @@ export function PayCard() {
   const [manage, setManage] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const [ok, setOk] = useState("");
   // mentre si ricarica dopo un salvataggio resta in vista l'ultima risposta
   if (data && data !== last) setLast(data);
   const b = data ?? last;
 
-  async function run(work: () => Promise<unknown>) {
+  async function run(work: () => Promise<unknown>, done = "") {
     setNote("");
+    setOk("");
     setBusy(true);
+    let timer = 0;
     try {
-      await work();
+      // un server che non risponde non deve lasciare i pulsanti spenti per sempre: dopo un po' si dice e si può riprovare
+      await Promise.race([
+        work(),
+        new Promise<never>((_, reject) => {
+          timer = window.setTimeout(() => reject(new Error("Il server non ha risposto in tempo: controlla la rete e riprova.")), SAVE_WAIT_MS);
+        }),
+      ]);
       setNonce((n) => n + 1);
+      setOk(done);
       return true;
     } catch (e) {
       setNote(messageOf(e));
       return false;
     } finally {
+      window.clearTimeout(timer);
       setBusy(false);
     }
   }
@@ -290,6 +304,11 @@ export function PayCard() {
           })
         : null}
       {note ? <ErrorNote text={note} /> : null}
+      {ok && !note ? (
+        <p role="status" className="rounded-xl border border-[#3f8a76]/50 bg-[#3f8a76]/15 px-3 py-2 text-sm font-semibold text-[#7cf0a8]">
+          {ok}
+        </p>
+      ) : null}
       {b.canManage && manage ? <Manage key={b.bank?.iban ?? "nuovo"} board={b} busy={busy} run={run} /> : null}
     </Card>
   );
