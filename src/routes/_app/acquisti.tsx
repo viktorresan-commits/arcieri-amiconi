@@ -44,7 +44,7 @@ function Page() {
   const gear = useLoad(`shop-gear-${nonce}`, () => listEquipment());
   const setup = useArcherSetup();
   // le gare, per le spese d'iscrizione: quelle a cui hai partecipato (segnate o con un tuo punteggio)
-  const me = useMember();
+  const { me } = useMember();
   const gare = useLoad("shop-gare", () => listCompetitions());
   const garaRows = (gare.data?.competitions ?? []).map((c) => ({
     id: c.id,
