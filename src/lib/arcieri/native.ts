@@ -223,27 +223,39 @@ export async function openExternal(url: string) {
 
 /**
  * Apre un'altra app del telefono dal suo nome di pacchetto Android (per esempio l'app della banca).
- * «aperta»: l'app è partita. Altrimenti si apre la sua pagina su Google Play, dove c'è «Apri»: «apk-vecchio» se
- * l'APK installato non sa ancora avviare le altre app, «pagina» negli altri casi (browser, app non installata).
+ * «aperta»: l'app è partita (APK con il pezzo che avvia le altre app). Altrimenti si chiede a Google Play di
+ * avviarla (indirizzo market://launch, che funziona anche con l'APK già installato e dal browser): se l'app
+ * c'è parte, altrimenti Play mostra la sua pagina. «tentata»: il telefono è passato a un'altra app, non si può
+ * sapere quale delle due. «pagina»: non è successo niente e si è aperta la pagina della app nel browser.
  */
-export async function openApp(pkg: string, storeUrl: string): Promise<"aperta" | "pagina" | "apk-vecchio"> {
-  let how: "pagina" | "apk-vecchio" = "pagina";
+export async function openApp(pkg: string, storeUrl: string): Promise<"aperta" | "tentata" | "pagina"> {
   if (isNativeApp()) {
     const c = cap() as (Capacitor & { isPluginAvailable?: (name: string) => boolean }) | undefined;
-    // l'APK installato prima di questa funzione non ha il pezzo che avvia le altre app: va aggiornato
-    if (c?.isPluginAvailable ? !c.isPluginAvailable("AppLauncher") : !c?.Plugins?.AppLauncher) how = "apk-vecchio";
-    else {
+    if (c?.isPluginAvailable ? c.isPluginAvailable("AppLauncher") : Boolean(c?.Plugins?.AppLauncher)) {
       const launcher = plugin("AppLauncher") as unknown as { openUrl: (o: { url: string }) => Promise<{ completed: boolean }> } | undefined;
       try {
         const r = await launcher?.openUrl({ url: pkg });
         if (r?.completed) return "aperta";
       } catch {
-        /* app non installata o non avviabile: si passa dalla sua pagina */
+        /* app non installata o non avviabile: si prova da Google Play */
       }
     }
   }
+  let left = false;
+  const gone = () => {
+    if (document.visibilityState === "hidden") left = true;
+  };
+  document.addEventListener("visibilitychange", gone);
+  try {
+    window.location.href = `market://launch?id=${encodeURIComponent(pkg)}`;
+  } catch {
+    /* indirizzo non gestito: si passa dalla pagina */
+  }
+  await new Promise((r) => window.setTimeout(r, 1600));
+  document.removeEventListener("visibilitychange", gone);
+  if (left) return "tentata";
   await openExternal(storeUrl);
-  return how;
+  return "pagina";
 }
 
 export { APK_URL, SITE_URL, inviteText } from "./invite-text";
