@@ -2,9 +2,11 @@
 // una gara, evento) con beneficiario, IBAN, importo e causale pronti da copiare, e il codice QR dei bonifici.
 // Chi guida la compagnia scrive il conto e gli importi e conferma quando il bonifico arriva. L'app non muove denaro.
 import { useMemo, useState, useSyncExternalStore } from "react";
-import { Button, Card, ErrorNote, TextInput, cx } from "@/components/kit";
+import { Button, Card, ErrorNote, Select, TextInput, cx } from "@/components/kit";
 import { causale, cleanIban, epcPayload, euro, GARA_BASE_CENTS, feeOfGara, garaFeeTitle, garaSpend, ibanOk, ibanPretty, parseEuro, type FeeState, type GaraPayRow, type GaraSpendRow } from "@/lib/arcieri/bonifico";
 import { closeFee, confirmPaid, declarePaid, garaPays, payBoard, saveBank, saveFee, setGaraPaid } from "@/lib/arcieri/bonifico.api";
+import { BANKS, bankById, copyOrder, playLink } from "@/lib/arcieri/banks";
+import { openApp } from "@/lib/arcieri/native";
 import { qrMatrix } from "@/lib/arcieri/qr";
 import { messageOf, useLoad } from "@/lib/arcieri/use-load";
 
@@ -102,6 +104,71 @@ function PayQr({ text }: { text: string }) {
   );
 }
 
+const BANK_KEY = "aa-banca";
+function savedBank() {
+  try {
+    return localStorage.getItem(BANK_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * «Paga subito»: copia i dati del bonifico (l'IBAN per ultimo, pronto da incollare) e apre l'app della banca
+ * scelta, che il telefono ricorda. L'app della banca si apre soltanto: i dati si incollano a mano.
+ */
+function PayNow({ holder, iban, amount, text }: { holder: string; iban: string; amount: string; text: string }) {
+  const [bankId, setBankId] = useState(savedBank);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const bank = bankById(bankId);
+  const go = async () => {
+    setBusy(true);
+    setNote("");
+    let copied = false;
+    // uno dopo l'altro: dove la tastiera tiene la cronologia degli appunti ci restano tutti e quattro
+    for (const piece of copyOrder({ holder, iban, amount, text })) {
+      copied = await copyText(piece);
+      await new Promise((r) => window.setTimeout(r, 140));
+    }
+    const how = bank ? await openApp(bank.pkg, playLink(bank.pkg)).catch(() => null) : null;
+    setNote(
+      (copied ? "IBAN copiato: incollalo nel nuovo bonifico. Importo, causale e beneficiario li trovi negli appunti della tastiera, se il telefono li conserva; altrimenti copiali uno alla volta da qui." : "Non sono riuscito a copiare: usa i pulsanti «Copia» qui sopra.") +
+        (how === "pagina" ? " Si è aperta la pagina della app della banca: tocca «Apri»." : ""),
+    );
+    setBusy(false);
+  };
+  return (
+    <div className="grid gap-2 rounded-xl border border-hair bg-black/20 px-3 py-2">
+      <p className="text-[0.65rem] font-semibold uppercase tracking-wide text-muted">Paga subito dalla tua banca</p>
+      <Select
+        value={bankId}
+        aria-label="La tua banca"
+        onChange={(e) => {
+          setBankId(e.target.value);
+          try {
+            localStorage.setItem(BANK_KEY, e.target.value);
+          } catch {
+            /* telefono senza archivio: la scelta vale per questa volta */
+          }
+        }}
+      >
+        <option value="">Scegli la tua banca…</option>
+        {BANKS.map((b) => (
+          <option key={b.id} value={b.id}>
+            {b.name}
+          </option>
+        ))}
+        <option value="altra">Un'altra banca</option>
+      </Select>
+      <Button disabled={busy || !bankId} onClick={() => void go()}>
+        {bank ? `Copia i dati e apri ${(bank.name.split(" · ")[1] ?? bank.name.split(" (")[0])}` : "Copia i dati"}
+      </Button>
+      {note ? <p role="status" className="text-xs text-muted">{note}</p> : <p className="text-xs text-muted">Si apre l'app della banca; i dati non si compilano da soli: li incolli tu.</p>}
+    </div>
+  );
+}
+
 /** la scheda del bonifico di un importo, per l'arciere */
 function Transfer({ fee, board, busy, onDeclare }: { fee: Fee; board: Board; busy: boolean; onDeclare: (on: boolean) => void }) {
   const bank = board.bank;
@@ -113,6 +180,7 @@ function Transfer({ fee, board, busy, onDeclare }: { fee: Fee; board: Board; bus
       <CopyRow label="IBAN" shown={ibanPretty(bank.iban)} value={cleanIban(bank.iban)} mono />
       <CopyRow label="Importo" shown={`€ ${euro(fee.cents)}`} value={euro(fee.cents)} />
       <CopyRow label="Causale" shown={text} value={text} />
+      <PayNow holder={bank.holder} iban={cleanIban(bank.iban)} amount={euro(fee.cents)} text={text} />
       <div className="rounded-xl border border-hair bg-black/20 px-3 py-2 text-center">
         <p className="pb-2 text-[0.65rem] font-semibold uppercase tracking-wide text-muted">Oppure inquadralo con la app della banca</p>
         <PayQr text={epcPayload({ holder: bank.holder, iban: bank.iban, cents: fee.cents, text })} />

@@ -221,6 +221,25 @@ export async function openExternal(url: string) {
   if (!win) window.location.href = url;
 }
 
+/**
+ * Apre un'altra app del telefono dal suo nome di pacchetto Android (per esempio l'app della banca).
+ * «aperta»: l'app è partita. «pagina»: non si è potuta avviare da qui (app non installata, APK vecchio o
+ * browser) e si è aperta la sua pagina su Google Play, dove c'è «Apri».
+ */
+export async function openApp(pkg: string, storeUrl: string): Promise<"aperta" | "pagina"> {
+  if (isNativeApp()) {
+    const launcher = plugin("AppLauncher") as unknown as { openUrl: (o: { url: string }) => Promise<{ completed: boolean }> } | undefined;
+    try {
+      const r = await launcher?.openUrl({ url: pkg });
+      if (r?.completed) return "aperta";
+    } catch {
+      /* APK senza questo plugin, o app non installata: si passa dalla pagina della app */
+    }
+  }
+  await openExternal(storeUrl);
+  return "pagina";
+}
+
 export { APK_URL, SITE_URL, inviteText } from "./invite-text";
 
 export function whatsappLink(text: string) {
