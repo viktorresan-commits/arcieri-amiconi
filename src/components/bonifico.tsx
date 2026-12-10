@@ -1,11 +1,11 @@
 // Bonifico alla compagnia già compilato. Ogni iscritto vede gli importi della sua compagnia (quota, iscrizione a
 // una gara, evento) con beneficiario, IBAN, importo e causale pronti da copiare, e il codice QR dei bonifici.
 // Chi guida la compagnia scrive il conto e gli importi e conferma quando il bonifico arriva. L'app non muove denaro.
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Button, Card, ErrorNote, Select, TextInput, cx } from "@/components/kit";
 import { causale, cleanIban, epcPayload, euro, GARA_BASE_CENTS, feeOfGara, garaFeeTitle, garaSpend, ibanOk, ibanPretty, parseEuro, type FeeState, type GaraPayRow, type GaraSpendRow } from "@/lib/arcieri/bonifico";
 import { closeFee, confirmPaid, declarePaid, garaPays, payBoard, saveBank, saveFee, setGaraPaid } from "@/lib/arcieri/bonifico.api";
-import { BANKS, bankById, copyOrder, playLink } from "@/lib/arcieri/banks";
+import { BANKS, bankById, copyOrder, playLink, type Bank } from "@/lib/arcieri/banks";
 import { nativeFacts, openApp, openAppWhy } from "@/lib/arcieri/native";
 import { qrMatrix } from "@/lib/arcieri/qr";
 import { messageOf, useLoad } from "@/lib/arcieri/use-load";
@@ -113,6 +113,44 @@ function savedBank() {
   }
 }
 
+type TransferData = { holder: string; iban: string; amount: string; text: string };
+
+/**
+ * Copia i dati del bonifico (l'IBAN per ultimo, pronto da incollare) e apre l'app della banca. Torna il testo da
+ * mostrare sotto il pulsante: cosa è stato copiato e, se la banca non è partita da sola, perché.
+ */
+async function copyAndOpen({ holder, iban, amount, text }: TransferData, bank: Bank | null): Promise<string> {
+  let copied = false;
+  // uno dopo l'altro: dove la tastiera tiene la cronologia degli appunti ci restano tutti e quattro
+  for (const piece of copyOrder({ holder, iban, amount, text })) {
+    copied = await copyText(piece);
+    await new Promise((r) => window.setTimeout(r, 140));
+  }
+  const how = bank ? await openApp(bank.pkg, playLink(bank.pkg)).catch(() => null) : null;
+  // con un'app installata vecchia lo si dice chiaro, con il numero di versione che c'è sul telefono
+  let oldApp = "";
+  if (bank && how !== "aperta" && openAppWhy.includes("APK installato")) {
+    const facts = await nativeFacts().catch(() => "");
+    oldApp = ` Sul telefono c'è la versione ${facts.match(/versione=([^/ ]+)/)?.[1] ?? "vecchia"} dell'app Arcieri Amiconi, che non sa aprire la banca: serve l'ultima (Profilo › Scarica APK, poi installa il file appena scaricato, non uno vecchio rimasto nei Download).`;
+  }
+  if (bank && how !== "aperta") {
+    // perché non è partita: nei registri del server, per capirlo senza chiedere schermate
+    void nativeFacts().then((facts) => {
+      try {
+        const body = JSON.stringify({ kind: "banca", url: location.pathname, ua: navigator.userAgent, errs: [], extra: `${bank.pkg} esito=${how} motivo=${openAppWhy} ${facts}`.slice(0, 900) });
+        if (navigator.sendBeacon) navigator.sendBeacon("/api/errore", body);
+        else void fetch("/api/errore", { method: "POST", body, keepalive: true });
+      } catch {
+        /* la segnalazione non deve rompere niente */
+      }
+    });
+  }
+  return (
+      (copied ? "IBAN copiato: incollalo nel nuovo bonifico. Importo, causale e beneficiario li trovi negli appunti della tastiera, se il telefono li conserva; altrimenti copiali uno alla volta da qui." : "Non sono riuscito a copiare: usa i pulsanti «Copia» qui sopra.") +
+        (how === "pagina" || how === "tentata" ? ` Se invece della banca compare Play Store, tocca «Apri».${oldApp || (openAppWhy ? ` (Avvio diretto non riuscito: ${openAppWhy}.)` : "")}` : "")
+  );
+}
+
 /**
  * «Paga subito»: copia i dati del bonifico (l'IBAN per ultimo, pronto da incollare) e apre l'app della banca
  * scelta, che il telefono ricorda. L'app della banca si apre soltanto: i dati si incollano a mano.
@@ -125,35 +163,7 @@ function PayNow({ holder, iban, amount, text }: { holder: string; iban: string; 
   const go = async () => {
     setBusy(true);
     setNote("");
-    let copied = false;
-    // uno dopo l'altro: dove la tastiera tiene la cronologia degli appunti ci restano tutti e quattro
-    for (const piece of copyOrder({ holder, iban, amount, text })) {
-      copied = await copyText(piece);
-      await new Promise((r) => window.setTimeout(r, 140));
-    }
-    const how = bank ? await openApp(bank.pkg, playLink(bank.pkg)).catch(() => null) : null;
-    // con un'app installata vecchia lo si dice chiaro, con il numero di versione che c'è sul telefono
-    let oldApp = "";
-    if (bank && how !== "aperta" && openAppWhy.includes("APK installato")) {
-      const facts = await nativeFacts().catch(() => "");
-      oldApp = ` Sul telefono c'è la versione ${facts.match(/versione=([^/ ]+)/)?.[1] ?? "vecchia"} dell'app Arcieri Amiconi, che non sa aprire la banca: serve l'ultima (Profilo › Scarica APK, poi installa il file appena scaricato, non uno vecchio rimasto nei Download).`;
-    }
-    if (bank && how !== "aperta") {
-      // perché non è partita: nei registri del server, per capirlo senza chiedere schermate
-      void nativeFacts().then((facts) => {
-        try {
-          const body = JSON.stringify({ kind: "banca", url: location.pathname, ua: navigator.userAgent, errs: [], extra: `${bank.pkg} esito=${how} motivo=${openAppWhy} ${facts}`.slice(0, 900) });
-          if (navigator.sendBeacon) navigator.sendBeacon("/api/errore", body);
-          else void fetch("/api/errore", { method: "POST", body, keepalive: true });
-        } catch {
-          /* la segnalazione non deve rompere niente */
-        }
-      });
-    }
-    setNote(
-      (copied ? "IBAN copiato: incollalo nel nuovo bonifico. Importo, causale e beneficiario li trovi negli appunti della tastiera, se il telefono li conserva; altrimenti copiali uno alla volta da qui." : "Non sono riuscito a copiare: usa i pulsanti «Copia» qui sopra.") +
-        (how === "pagina" || how === "tentata" ? ` Se invece della banca compare Play Store, tocca «Apri».${oldApp || (openAppWhy ? ` (Avvio diretto non riuscito: ${openAppWhy}.)` : "")}` : ""),
-    );
+    setNote(await copyAndOpen({ holder, iban, amount, text }, bank));
     setBusy(false);
   };
   return (
@@ -366,6 +376,20 @@ export function GaraPay({ compId, name, startsOn }: { compId: number; name: stri
   const [lastPays, setLastPays] = useState<GaraPayRow[] | null>(null);
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState<string | null>(null);
+  // «Paga ora» in un tocco con la banca già scelta: si copia, si apre la banca, e al ritorno si chiede com'è andata
+  const [away, setAway] = useState(false);
+  const [ask, setAsk] = useState(false);
+  const [quickNote, setQuickNote] = useState("");
+  useEffect(() => {
+    if (!away) return;
+    const back = () => {
+      if (document.visibilityState !== "visible") return;
+      setAway(false);
+      setAsk(true);
+    };
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, [away]);
   if (loaded.data && loaded.data.pays !== lastPays) setLastPays(loaded.data.pays);
   const pays = loaded.data?.pays ?? lastPays;
   // finché non si sa se è già pagata non si mostra niente: una gara pagata non deve ricomparire nemmeno per un attimo
@@ -374,8 +398,29 @@ export function GaraPay({ compId, name, startsOn }: { compId: number; name: stri
   const base = linked?.cents ?? GARA_BASE_CENTS;
   const cents = amount == null ? base : parseEuro(amount);
   const paid = () => void run(() => setGaraPaid({ data: { competitionId: compId, cents: cents ?? base, on: true, title: name, day: startsOn } }));
+  const quick = b?.bank ? bankById(savedBank()) : null;
+  const payQuick = async () => {
+    if (!quick || !b?.bank) return;
+    setOpen(true);
+    setAsk(false);
+    setAway(true);
+    setQuickNote(await copyAndOpen({ holder: b.bank.holder, iban: cleanIban(b.bank.iban), amount: euro(cents ?? base), text: causale(garaFeeTitle(name, startsOn), b.myName) }, quick));
+  };
   return (
     <div className="grid gap-2 rounded-2xl border border-hair bg-black/15 p-3">
+      {ask ? (
+        <div role="status" className="grid gap-2 rounded-xl border border-accent/50 bg-accent/10 p-3">
+          <p className="text-sm font-semibold">Hai fatto il bonifico?</p>
+          <div className="grid grid-cols-2 gap-2">
+            <Button disabled={busy} onClick={paid}>
+              Sì, è pagata
+            </Button>
+            <Button variant="ghost" onClick={() => setAsk(false)}>
+              Non ancora
+            </Button>
+          </div>
+        </div>
+      ) : null}
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0">
           <b className="block text-sm">Iscrizione</b>
@@ -401,10 +446,11 @@ export function GaraPay({ compId, name, startsOn }: { compId: number; name: stri
         <button type="button" disabled={busy || cents == null} onClick={paid} className="min-h-12 rounded-2xl border border-hair text-sm font-bold disabled:opacity-60">
           Già pagata
         </button>
-        <button type="button" aria-expanded={open} disabled={cents == null} onClick={() => setOpen(!open)} className={cx("min-h-12 rounded-2xl text-sm font-bold disabled:opacity-60", open ? "border border-hair text-muted" : "bg-accent text-accent-fg")}>
-          {open ? "Chiudi" : "Paga ora"}
+        <button type="button" aria-expanded={open} disabled={cents == null} onClick={() => (open ? setOpen(false) : quick ? void payQuick() : setOpen(true))} className={cx("min-h-12 rounded-2xl text-sm font-bold disabled:opacity-60", open ? "border border-hair text-muted" : "bg-accent text-accent-fg")}>
+          {open ? "Chiudi" : quick ? `Paga ora con ${quick.name.split(" · ")[1] ?? quick.name.split(" (")[0]}` : "Paga ora"}
         </button>
       </div>
+      {quickNote ? <p className="text-xs text-muted">{quickNote}</p> : null}
       {note ? <ErrorNote text={note} /> : null}
     </div>
   );
