@@ -7,7 +7,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import type { Sql } from "@/lib/db";
 import { asBool, asIso, asNum, clip, db, ensureMember, staffLevel, type MemberRow } from "./access";
-import { cleanIban, feeState, ibanOk } from "./bonifico";
+import { cleanIban, feeState, ibanOk, payPalUser, revolutUser } from "./bonifico";
 import { leadsCompany, myMembership } from "./compagnie.api";
 import { peopleOf } from "./segreteria.api";
 
@@ -44,7 +44,7 @@ export const payBoard = createServerFn({ method: "POST" })
     const { companyId, canManage } = await who(sql, me, context.userId);
     const [company, bank, fees, pays] = await Promise.all([
       sql<{ name: string }>`select name from companies where id = ${companyId} limit 1`,
-      sql<{ holder: string; iban: string }>`select holder, iban from company_bank where company_id = ${companyId} limit 1`,
+      sql<{ holder: string; iban: string; paypal: string; revolut: string }>`select holder, iban, paypal, revolut from company_bank where company_id = ${companyId} limit 1`,
       sql<{ id: number; title: string; amount_cents: number; due_on: unknown; competition_id: number | null }>`
         select id, title, amount_cents, due_on, competition_id from company_fees where company_id = ${companyId} and not closed order by due_on nulls last, id desc limit 60`,
       sql<{ fee_id: number; user_id: string; declared_at: unknown; confirmed_at: unknown }>`
@@ -65,6 +65,8 @@ export const payBoard = createServerFn({ method: "POST" })
       canManage,
       // il conto lo vedono solo gli iscritti alla compagnia (questa funzione risponde solo per la propria)
       bank: hasBank ? { holder: bank[0].holder, iban: bank[0].iban } : null,
+      // i link PayPal.Me e Revolut.me della compagnia (solo il nome: il link lo costruisce l'app)
+      links: { paypal: payPalUser(bank[0]?.paypal), revolut: revolutUser(bank[0]?.revolut) },
       myName: [me.given_name, me.family_name].filter(Boolean).join(" ") || me.nickname || "",
       fees: fees.map((f) => {
         const id = asNum(f.id);
@@ -98,7 +100,8 @@ export const saveBank = createServerFn({ method: "POST" })
     const me = await ensureMember(sql, context.userId);
     const companyId = await mustManage(sql, me, context.userId);
     if (!data.iban && !data.holder) {
-      await sql`delete from company_bank where company_id = ${companyId}`;
+      // si toglie solo il conto: i link PayPal e Revolut della stessa riga restano
+      await sql`update company_bank set holder = '', iban = '', updated_by = ${context.userId}, updated_at = now() where company_id = ${companyId}`;
       return { ok: true };
     }
     if (!data.holder) throw new Error("Scrivi a chi è intestato il conto.");
@@ -109,6 +112,27 @@ export const saveBank = createServerFn({ method: "POST" })
     // si rilegge: «salvato» si dice solo se il conto è davvero nel database
     const saved = await sql<{ iban: string }>`select iban from company_bank where company_id = ${companyId} limit 1`;
     if (saved[0]?.iban !== data.iban) throw new Error("Il conto non è stato salvato: riprova tra poco.");
+    return { ok: true };
+  });
+
+/** i link PayPal.Me e Revolut.me della compagnia (vuoti per toglierli) */
+export const savePayLinks = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const raw = (input ?? {}) as { paypal?: unknown; revolut?: unknown };
+    return { paypal: clip(raw.paypal, 120).trim(), revolut: clip(raw.revolut, 120).trim() };
+  })
+  .handler(async ({ data, context }) => {
+    const sql = await db();
+    const me = await ensureMember(sql, context.userId);
+    const companyId = await mustManage(sql, me, context.userId);
+    const paypal = payPalUser(data.paypal);
+    const revolut = revolutUser(data.revolut);
+    if (data.paypal && !paypal) throw new Error("Il link PayPal non va: deve essere come paypal.me/NomeDellaCompagnia.");
+    if (data.revolut && !revolut) throw new Error("Il link Revolut non va: deve essere come revolut.me/nomedellacompagnia.");
+    await sql`
+      insert into company_bank (company_id, paypal, revolut, updated_by, updated_at) values (${companyId}, ${paypal}, ${revolut}, ${context.userId}, now())
+      on conflict (company_id) do update set paypal = excluded.paypal, revolut = excluded.revolut, updated_by = excluded.updated_by, updated_at = now()`;
     return { ok: true };
   });
 

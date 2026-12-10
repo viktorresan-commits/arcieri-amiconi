@@ -3,10 +3,10 @@
 // Chi guida la compagnia scrive il conto e gli importi e conferma quando il bonifico arriva. L'app non muove denaro.
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Button, Card, ErrorNote, Select, TextInput, cx } from "@/components/kit";
-import { causale, cleanIban, epcPayload, euro, GARA_BASE_CENTS, feeOfGara, garaFeeTitle, garaSpend, ibanOk, ibanPretty, parseEuro, type FeeState, type GaraPayRow, type GaraSpendRow } from "@/lib/arcieri/bonifico";
-import { closeFee, confirmPaid, declarePaid, garaPays, payBoard, saveBank, saveFee, setGaraPaid } from "@/lib/arcieri/bonifico.api";
+import { causale, cleanIban, epcPayload, euro, GARA_BASE_CENTS, feeOfGara, garaFeeTitle, garaSpend, ibanOk, ibanPretty, parseEuro, payPalLink, payPalUser, revolutLink, revolutUser, type FeeState, type GaraPayRow, type GaraSpendRow } from "@/lib/arcieri/bonifico";
+import { closeFee, confirmPaid, declarePaid, garaPays, payBoard, saveBank, saveFee, savePayLinks, setGaraPaid } from "@/lib/arcieri/bonifico.api";
 import { BANKS, bankById, copyOrder, playLink, type Bank } from "@/lib/arcieri/banks";
-import { nativeFacts, openApp, openAppWhy } from "@/lib/arcieri/native";
+import { nativeFacts, openApp, openAppWhy, openExternal } from "@/lib/arcieri/native";
 import { qrMatrix } from "@/lib/arcieri/qr";
 import { messageOf, useLoad } from "@/lib/arcieri/use-load";
 
@@ -209,6 +209,7 @@ function Transfer({ fee, board, busy, onDeclare }: { fee: Fee; board: Board; bus
       <CopyRow label="Importo" shown={`€ ${euro(fee.cents)}`} value={euro(fee.cents)} />
       <CopyRow label="Causale" shown={text} value={text} />
       <PayNow holder={bank.holder} iban={cleanIban(bank.iban)} amount={euro(fee.cents)} text={text} />
+      <PayLinks board={board} cents={fee.cents} />
       <div className="rounded-xl border border-hair bg-black/20 px-3 py-2 text-center">
         <p className="pb-2 text-[0.65rem] font-semibold uppercase tracking-wide text-muted">Oppure inquadralo con la app della banca</p>
         <PayQr text={epcPayload({ holder: bank.holder, iban: bank.iban, cents: fee.cents, text })} />
@@ -238,6 +239,8 @@ function Manage({ board, busy, run }: { board: Board; busy: boolean; run: (work:
   const [amount, setAmount] = useState("");
   const [dueOn, setDueOn] = useState("");
   const [open, setOpen] = useState<number | null>(null);
+  const [paypal, setPaypal] = useState(board.links.paypal ? `paypal.me/${board.links.paypal}` : "");
+  const [revolut, setRevolut] = useState(board.links.revolut ? `revolut.me/${board.links.revolut}` : "");
   const ibanBad = iban.trim() !== "" && !ibanOk(iban);
   const cents = parseEuro(amount);
   return (
@@ -250,6 +253,17 @@ function Manage({ board, busy, run }: { board: Board; busy: boolean; run: (work:
         <p className="text-xs text-muted">Lo vedono solo gli iscritti alla compagnia.</p>
         <Button variant="primary" disabled={busy || ibanBad || !holder.trim() || !iban.trim()} onClick={() => void run(() => saveBank({ data: { holder, iban } }), "Conto salvato: ora gli iscritti trovano «Paga con bonifico».")}>
           {busy ? "Salvo…" : "Salva il conto"}
+        </Button>
+      </div>
+      <div className="grid gap-1.5">
+        <p className="text-[0.65rem] font-semibold uppercase tracking-wide text-muted">PayPal e Revolut (facoltativi)</p>
+        <TextInput value={paypal} onChange={(e) => setPaypal(e.target.value)} placeholder="paypal.me/NomeDellaCompagnia" aria-label="Link PayPal.Me della compagnia" autoCapitalize="none" autoComplete="off" spellCheck={false} maxLength={120} />
+        {paypal.trim() && !payPalUser(paypal) ? <p className="text-xs text-danger">Deve essere come paypal.me/NomeDellaCompagnia.</p> : null}
+        <TextInput value={revolut} onChange={(e) => setRevolut(e.target.value)} placeholder="revolut.me/nomedellacompagnia" aria-label="Link Revolut.me della compagnia" autoCapitalize="none" autoComplete="off" spellCheck={false} maxLength={120} />
+        {revolut.trim() && !revolutUser(revolut) ? <p className="text-xs text-danger">Deve essere come revolut.me/nomedellacompagnia.</p> : null}
+        <p className="text-xs text-muted">Se li scrivi, sulle gare compare «Paga con PayPal» o «Paga con Revolut». Il conto lo apre la compagnia: l'app porta solo al link.</p>
+        <Button variant="ghost" disabled={busy || Boolean(paypal.trim() && !payPalUser(paypal)) || Boolean(revolut.trim() && !revolutUser(revolut))} onClick={() => void run(() => savePayLinks({ data: { paypal, revolut } }), "Link salvati")}>
+          Salva i link
         </Button>
       </div>
       {board.fees.length ? (
@@ -365,6 +379,48 @@ function usePayBoard() {
 }
 
 /**
+ * «Paga con PayPal» e «Paga con Revolut», se la compagnia ha scritto i suoi link: si apre l'app con il
+ * destinatario già scelto (con PayPal anche la cifra; con Revolut la cifra si copia e si scrive lì).
+ */
+function PayLinks({ board, cents, onLeave }: { board: Board; cents: number; onLeave?: () => void }) {
+  const [note, setNote] = useState("");
+  const { paypal, revolut } = board.links;
+  if (!paypal && !revolut) return null;
+  return (
+    <div className="grid gap-2">
+      <div className={cx("grid gap-2", paypal && revolut ? "grid-cols-2" : "")}>
+        {paypal ? (
+          <button
+            type="button"
+            onClick={() => {
+              onLeave?.();
+              void openExternal(payPalLink(paypal, cents));
+            }}
+            className="min-h-12 rounded-2xl bg-[#ffc439] px-3 text-sm font-bold text-[#142c8e]"
+          >
+            Paga con PayPal
+          </button>
+        ) : null}
+        {revolut ? (
+          <button
+            type="button"
+            onClick={() => {
+              void copyText(euro(cents)).then((ok) => setNote(ok ? `Cifra copiata (€ ${euro(cents)}): scrivila o incollala in Revolut.` : `In Revolut scrivi € ${euro(cents)}.`));
+              onLeave?.();
+              void openExternal(revolutLink(revolut));
+            }}
+            className="min-h-12 rounded-2xl bg-white px-3 text-sm font-bold text-black"
+          >
+            Paga con Revolut
+          </button>
+        ) : null}
+      </div>
+      {note ? <p role="status" className="text-xs text-muted">{note}</p> : null}
+    </div>
+  );
+}
+
+/**
  * Sulla scheda di una gara: l'iscrizione, nel modo più semplice. L'arciere dice «Già pagata» e non se ne parla
  * più (finisce fra le spese in Acquisti), oppure «Paga ora» e trova il bonifico alla compagnia già compilato.
  * La cifra è la quota base, o quella che la compagnia ha scritto per la gara; si può cambiare.
@@ -410,7 +466,7 @@ export function GaraPay({ compId, name, startsOn }: { compId: number; name: stri
     <div className="grid gap-2 rounded-2xl border border-hair bg-black/15 p-3">
       {ask ? (
         <div role="status" className="grid gap-2 rounded-xl border border-accent/50 bg-accent/10 p-3">
-          <p className="text-sm font-semibold">Hai fatto il bonifico?</p>
+          <p className="text-sm font-semibold">Hai pagato?</p>
           <div className="grid grid-cols-2 gap-2">
             <Button disabled={busy} onClick={paid}>
               Sì, è pagata
@@ -451,6 +507,16 @@ export function GaraPay({ compId, name, startsOn }: { compId: number; name: stri
         </button>
       </div>
       {quickNote ? <p className="text-xs text-muted">{quickNote}</p> : null}
+      {b && cents != null ? (
+        <PayLinks
+          board={b}
+          cents={cents}
+          onLeave={() => {
+            setAsk(false);
+            setAway(true);
+          }}
+        />
+      ) : null}
       {note ? <ErrorNote text={note} /> : null}
     </div>
   );

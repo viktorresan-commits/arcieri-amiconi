@@ -76,3 +76,24 @@ test("spese delle gare: quelle pagate col loro importo, quelle fatte senza segno
   assert.equal(rows.find((r) => r.competitionId === 99)?.name, "Gara poi tolta dal calendario");
   assert.equal(GARA_BASE_CENTS, 1000);
 });
+
+import { payPalLink, payPalUser, revolutLink, revolutUser } from "./bonifico.ts";
+test("PayPal.Me: dal link o dal nome si tiene solo il nome, e il link porta la cifra", () => {
+  assert.equal(payPalUser("https://www.paypal.me/ArcieriFabriano"), "ArcieriFabriano");
+  assert.equal(payPalUser("paypal.me/ArcieriFabriano/10EUR"), "ArcieriFabriano");
+  assert.equal(payPalUser(" @ArcieriFabriano "), "ArcieriFabriano");
+  assert.equal(payPalUser("https://paypal.com/paypalme/ArcieriFabriano"), "ArcieriFabriano");
+  assert.equal(payPalUser("https://sito-finto.it/ArcieriFabriano"), "", "solo indirizzi di PayPal");
+  assert.equal(payPalUser("nome con spazi"), "");
+  assert.equal(payPalUser(""), "");
+  assert.equal(payPalLink("ArcieriFabriano", 1000), "https://paypal.me/ArcieriFabriano/10EUR");
+  assert.equal(payPalLink("ArcieriFabriano", 1250), "https://paypal.me/ArcieriFabriano/12.50EUR");
+});
+test("Revolut.me: dal link o dal nome si tiene solo il nome", () => {
+  assert.equal(revolutUser("https://revolut.me/arcierifab"), "arcierifab");
+  assert.equal(revolutUser("revolut.me/arcierifab?x=1"), "arcierifab");
+  assert.equal(revolutUser("@arcierifab"), "arcierifab");
+  assert.equal(revolutUser("https://altro.me/arcierifab"), "");
+  assert.equal(revolutUser("a b"), "");
+  assert.equal(revolutLink("arcierifab"), "https://revolut.me/arcierifab");
+});

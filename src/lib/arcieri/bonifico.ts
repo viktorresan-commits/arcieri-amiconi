@@ -106,3 +106,32 @@ export function garaSpend(comps: readonly { id: number; name: string; startsOn: 
   for (const c of comps) if (!paid.has(c.id) && c.took && c.startsOn < today) rows.push({ competitionId: c.id, name: c.name, day: c.startsOn, cents: GARA_BASE_CENTS, marked: false });
   return rows.sort((a, b) => b.day.localeCompare(a.day) || b.competitionId - a.competitionId);
 }
+
+/** da un indirizzo o da un nome scritto a mano tiene solo il nome, se l'indirizzo è di uno dei siti ammessi */
+function linkUser(raw: unknown, hosts: RegExp, ok: RegExp): string {
+  let s = String(raw ?? "").trim().replace(/^@/, "");
+  if (/[/.]/.test(s)) {
+    const m = s.replace(/^https?:\/\//i, "").replace(/^www\./i, "").match(hosts);
+    if (!m) return "";
+    s = m[1];
+  }
+  return ok.test(s) ? s : "";
+}
+
+/** il nome PayPal.Me della compagnia (lettere e cifre, al più 20), da un link o scritto a mano; vuoto se non va */
+export function payPalUser(raw: unknown): string {
+  return linkUser(raw, /^(?:paypal\.me|paypal\.com\/paypalme)\/([^/?#]+)/i, /^[A-Za-z0-9]{1,20}$/);
+}
+/** il link PayPal.Me con la cifra già scritta */
+export function payPalLink(user: string, cents: number): string {
+  const amount = cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2);
+  return `https://paypal.me/${user}/${amount}EUR`;
+}
+/** il nome Revolut.me della compagnia, da un link o scritto a mano; vuoto se non va */
+export function revolutUser(raw: unknown): string {
+  return linkUser(raw, /^revolut\.me\/([^/?#]+)/i, /^[A-Za-z0-9_.-]{3,30}$/);
+}
+/** il link Revolut.me (la cifra si scrive nell'app di Revolut) */
+export function revolutLink(user: string): string {
+  return `https://revolut.me/${user}`;
+}
