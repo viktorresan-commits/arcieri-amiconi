@@ -263,6 +263,21 @@ export async function openApp(pkg: string, storeUrl: string): Promise<"aperta" |
   return "pagina";
 }
 
+/** cosa c'è nell'app installata (versione e pezzi presenti): finisce nei registri del server quando un avvio non riesce */
+export async function nativeFacts(): Promise<string> {
+  const c = cap() as (Capacitor & { isPluginAvailable?: (name: string) => boolean; getPlatform?: () => string; PluginHeaders?: { name: string }[] }) | undefined;
+  if (!c) return "senza Capacitor (browser)";
+  let ver = "?";
+  try {
+    const info = (await (plugin("App") as unknown as { getInfo?: () => Promise<{ version?: string; build?: string }> } | undefined)?.getInfo?.()) ?? {};
+    ver = `${info.version ?? "?"}/${info.build ?? "?"}`;
+  } catch {
+    /* versione non leggibile */
+  }
+  const heads = (c.PluginHeaders ?? []).map((h) => h.name).join(",");
+  return `nativa=${isNativeApp()} piattaforma=${c.getPlatform?.() ?? "?"} versione=${ver} launcher=${c.isPluginAvailable ? c.isPluginAvailable("AppLauncher") : "?"} pezzi=[${heads}] plugins=[${Object.keys(c.Plugins ?? {}).join(",")}]`;
+}
+
 export { APK_URL, SITE_URL, inviteText } from "./invite-text";
 
 export function whatsappLink(text: string) {
