@@ -192,7 +192,7 @@ export function NextGaraCard({ meId, looks, compact = false, onOpen, companyName
           </div>
         )}
         {/* l'iscrizione da versare alla compagnia, con il bonifico già compilato */}
-        <GaraPay compId={comp.virtual ? 0 : comp.id} name={comp.name} startsOn={comp.startsOn} />
+        <GaraPay compId={comp.id} name={comp.name} startsOn={comp.startsOn} />
         <button type="button" onClick={() => void openExternal(whatsappLink(shareText))} className="aa-press flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[#25d366] px-4 text-sm font-bold text-[#0b1f12]">
           <Glyph name="share" size={16} /> Condividi su WhatsApp
         </button>

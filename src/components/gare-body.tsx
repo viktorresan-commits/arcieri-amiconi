@@ -402,7 +402,7 @@ export function GareBody({ embedded = false, league }: { embedded?: boolean; /**
               )}
               {/* l'iscrizione da versare alla compagnia, con il bonifico già compilato */}
               {/* dentro la Compagnia la prossima gara ce l'ha già nella scheda in alto */}
-              {!past && !comp.virtual && !(embedded && pickNextGara(comps as Parameters<typeof pickNextGara>[0], today)?.id === comp.id) ? <GaraPay compId={comp.id} name={comp.name} startsOn={comp.startsOn} /> : null}
+              {!past && !(embedded && pickNextGara(comps as Parameters<typeof pickNextGara>[0], today)?.id === comp.id) ? <GaraPay compId={comp.id} name={comp.name} startsOn={comp.startsOn} /> : null}
               {/* la scelta resta segnata (pieno = scelto) e si può cambiare quando si vuole */}
               {(scope === "rest" || noMode || !past) && !comp.virtual ? (
                 <div className="grid grid-cols-2 gap-2">

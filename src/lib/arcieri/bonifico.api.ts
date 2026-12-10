@@ -197,3 +197,55 @@ export const confirmPaid = createServerFn({ method: "POST" })
     }
     return { ok: true };
   });
+
+/** le iscrizioni alle gare che l'arciere ha segnato pagate (solo le sue) */
+export const garaPays = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const sql = await db();
+    await ensureMember(sql, context.userId);
+    const rows = await sql<{ competition_id: number; amount_cents: number; title: string; day: unknown }>`
+      select competition_id, amount_cents, title, day from gara_pays where user_id = ${context.userId} order by day desc nulls last limit 400`;
+    return { pays: rows.map((r) => ({ competitionId: asNum(r.competition_id), cents: asNum(r.amount_cents), title: r.title, day: dayOf(r.day) })) };
+  });
+
+/**
+ * L'arciere segna pagata (o non più pagata) l'iscrizione a una gara: basta la sua parola. Se la compagnia ha un
+ * importo collegato a quella gara, chi la guida lo vede fra quelli da confermare.
+ */
+export const setGaraPaid = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => {
+    const raw = (input ?? {}) as { competitionId?: unknown; cents?: unknown; on?: unknown; title?: unknown; day?: unknown };
+    const day = String(raw.day ?? "").match(/^\d{4}-\d{2}-\d{2}$/)?.[0] ?? "";
+    return { competitionId: Math.round(asNum(raw.competitionId)), cents: Math.round(asNum(raw.cents)), on: asBool(raw.on), title: clip(raw.title, 120).trim(), day };
+  })
+  .handler(async ({ data, context }) => {
+    const sql = await db();
+    await ensureMember(sql, context.userId);
+    if (!data.competitionId) throw new Error("Questa gara non c'è più.");
+    if (data.on && !(data.cents >= 0 && data.cents <= 999_999)) throw new Error("Scrivi un importo tra 0 e 9.999,99 €.");
+    if (data.on) {
+      await sql`
+        insert into gara_pays (user_id, competition_id, amount_cents, title, day) values (${context.userId}, ${data.competitionId}, ${data.cents}, ${data.title}, ${data.day || null})
+        on conflict (user_id, competition_id) do update set amount_cents = excluded.amount_cents, title = excluded.title, day = excluded.day`;
+    } else {
+      await sql`delete from gara_pays where user_id = ${context.userId} and competition_id = ${data.competitionId}`;
+    }
+    // l'importo che la compagnia ha collegato a questa gara, se c'è: segue la parola dell'arciere (la conferma resta a chi guida)
+    if (data.competitionId > 0) {
+      const mine = await myMembership(sql, context.userId);
+      const fee = await sql<{ id: number }>`select id from company_fees where company_id = ${mine.companyId} and competition_id = ${data.competitionId} and not closed limit 1`;
+      if (fee[0]) {
+        const feeId = asNum(fee[0].id);
+        if (data.on) {
+          await sql`
+            insert into company_fee_payments (fee_id, user_id, declared_at) values (${feeId}, ${context.userId}, now())
+            on conflict (fee_id, user_id) do update set declared_at = coalesce(company_fee_payments.declared_at, now())`;
+        } else {
+          await sql`update company_fee_payments set declared_at = null where fee_id = ${feeId} and user_id = ${context.userId} and confirmed_at is null`;
+        }
+      }
+    }
+    return { ok: true };
+  });

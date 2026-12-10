@@ -56,3 +56,23 @@ test("l'importo di una gara: quello collegato a quella gara, non gli altri", () 
   assert.equal(feeOfGara(fees, 99), null);
   assert.equal(feeOfGara(fees, 0), null, "le gare senza numero non hanno importi");
 });
+
+import { GARA_BASE_CENTS, garaSpend } from "./bonifico.ts";
+test("spese delle gare: quelle pagate col loro importo, quelle fatte senza segno alla quota base, le altre no", () => {
+  const comps = [
+    { id: 1, name: "Fatta e pagata", startsOn: "2026-11-01", took: true },
+    { id: 2, name: "Fatta, mai segnata", startsOn: "2026-11-15", took: true },
+    { id: 3, name: "In arrivo, non pagata", startsOn: "2026-12-27", took: true },
+    { id: 4, name: "Passata, non ci sono andato", startsOn: "2026-10-01", took: false },
+    { id: -7, name: "Dal portale, in arrivo e pagata", startsOn: "2026-12-13", took: false },
+  ];
+  const pays = [
+    { competitionId: 1, cents: 1500, title: "Fatta e pagata", day: "2026-11-01" },
+    { competitionId: -7, cents: 1000, title: "Dal portale, in arrivo e pagata", day: "2026-12-13" },
+    { competitionId: 99, cents: 1200, title: "Gara poi tolta dal calendario", day: "2026-09-01" },
+  ];
+  const rows = garaSpend(comps, pays, "2026-12-10");
+  assert.deepEqual(rows.map((r) => [r.competitionId, r.cents, r.marked]), [[-7, 1000, true], [2, GARA_BASE_CENTS, false], [1, 1500, true], [99, 1200, true]]);
+  assert.equal(rows.find((r) => r.competitionId === 99)?.name, "Gara poi tolta dal calendario");
+  assert.equal(GARA_BASE_CENTS, 1000);
+});

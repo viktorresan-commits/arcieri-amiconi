@@ -3,8 +3,8 @@
 // Chi guida la compagnia scrive il conto e gli importi e conferma quando il bonifico arriva. L'app non muove denaro.
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Button, Card, ErrorNote, TextInput, cx } from "@/components/kit";
-import { causale, cleanIban, epcPayload, euro, feeOfGara, garaFeeTitle, ibanOk, ibanPretty, parseEuro, type FeeState } from "@/lib/arcieri/bonifico";
-import { closeFee, confirmPaid, declarePaid, payBoard, saveBank, saveFee } from "@/lib/arcieri/bonifico.api";
+import { causale, cleanIban, epcPayload, euro, GARA_BASE_CENTS, feeOfGara, garaFeeTitle, garaSpend, ibanOk, ibanPretty, parseEuro, type FeeState, type GaraPayRow, type GaraSpendRow } from "@/lib/arcieri/bonifico";
+import { closeFee, confirmPaid, declarePaid, garaPays, payBoard, saveBank, saveFee, setGaraPaid } from "@/lib/arcieri/bonifico.api";
 import { qrMatrix } from "@/lib/arcieri/qr";
 import { messageOf, useLoad } from "@/lib/arcieri/use-load";
 
@@ -269,72 +269,139 @@ function usePayBoard() {
 }
 
 /**
- * Sulla scheda di una gara in arrivo: «Paga ora» con il bonifico dell'iscrizione già compilato. Chi guida la
- * compagnia, se per quella gara non c'è ancora un importo, lo mette da qui scrivendo solo la cifra.
+ * Sulla scheda di una gara: l'iscrizione, nel modo più semplice. L'arciere dice «Già pagata» e non se ne parla
+ * più (finisce fra le spese in Acquisti), oppure «Paga ora» e trova il bonifico alla compagnia già compilato.
+ * La cifra è la quota base, o quella che la compagnia ha scritto per la gara; si può cambiare.
  */
 export function GaraPay({ compId, name, startsOn }: { compId: number; name: string; startsOn: string }) {
   const { b, busy, note, run } = usePayBoard();
+  const tick = useBoardTick();
+  const loaded = useLoad(`gare-pagate-${tick}`, () => garaPays());
+  const [lastPays, setLastPays] = useState<GaraPayRow[] | null>(null);
   const [open, setOpen] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const [amount, setAmount] = useState("");
-  if (!b || !(compId > 0)) return null;
-  const fee = feeOfGara<Fee>(b.fees, compId);
-  if (!fee) {
-    if (!b.canManage) return null;
-    const cents = parseEuro(amount);
-    return (
-      <div className="grid gap-2 rounded-2xl border border-hair bg-black/15 p-3">
-        {!b.bank ? (
-          <p className="text-sm text-muted">
-            <b className="text-fg">Iscrizione con bonifico.</b> Per far pagare da qui l'iscrizione a questa gara, scrivi prima il conto della compagnia in «Quote e iscrizioni», qui sopra.
-          </p>
-        ) : adding ? (
-          <>
-            <p className="text-sm font-semibold">Quota d'iscrizione a questa gara</p>
-            <div className="flex gap-2">
-              <TextInput value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="€" aria-label="Quota d'iscrizione in euro" className="!w-24" />
-              <Button
-                className="min-w-0 flex-1"
-                disabled={busy || cents == null}
-                onClick={() =>
-                  void run(() => saveFee({ data: { title: garaFeeTitle(name, startsOn), cents, dueOn: "", competitionId: compId } })).then((ok) => {
-                    if (!ok) return;
-                    setAdding(false);
-                    setAmount("");
-                  })
-                }
-              >
-                Aggiungi
-              </Button>
-            </div>
-            <p className="text-xs text-muted">Gli iscritti della compagnia troveranno «Paga ora» su questa scheda.</p>
-          </>
-        ) : (
-          <button type="button" onClick={() => setAdding(true)} className="min-h-10 w-full rounded-xl border border-hair text-sm font-bold">
-            Metti la quota d'iscrizione
-          </button>
-        )}
-        {note ? <ErrorNote text={note} /> : null}
-      </div>
-    );
-  }
+  const [amount, setAmount] = useState<string | null>(null);
+  if (loaded.data && loaded.data.pays !== lastPays) setLastPays(loaded.data.pays);
+  const pays = loaded.data?.pays ?? lastPays;
+  // finché non si sa se è già pagata non si mostra niente: una gara pagata non deve ricomparire nemmeno per un attimo
+  if (!compId || !pays || pays.some((p) => p.competitionId === compId)) return null;
+  const linked = b ? feeOfGara<Fee>(b.fees, compId) : null;
+  const base = linked?.cents ?? GARA_BASE_CENTS;
+  const cents = amount == null ? base : parseEuro(amount);
+  const paid = () => void run(() => setGaraPaid({ data: { competitionId: compId, cents: cents ?? base, on: true, title: name, day: startsOn } }));
   return (
     <div className="grid gap-2 rounded-2xl border border-hair bg-black/15 p-3">
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0">
           <b className="block text-sm">Iscrizione</b>
-          <span className="text-xs text-muted">
-            € {euro(fee.cents)} · bonifico alla compagnia{fee.dueOn ? ` · entro il ${itDate(fee.dueOn)}` : ""}
-          </span>
+          <span className="text-xs text-muted">Da pagare alla compagnia</span>
         </span>
-        <Tag state={fee.state} />
+        {amount == null ? (
+          <button type="button" onClick={() => setAmount(euro(base))} aria-label="Cambia la cifra dell'iscrizione" className="min-h-9 shrink-0 rounded-full border border-hair px-3 text-sm font-bold tabular-nums">
+            € {euro(base)}
+          </button>
+        ) : (
+          <TextInput value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" aria-label="Cifra dell'iscrizione in euro" className="!w-24 text-right" />
+        )}
       </div>
-      {open ? <Transfer fee={fee} board={b} busy={busy} onDeclare={(on) => void run(() => declarePaid({ data: { feeId: fee.id, on } }))} /> : null}
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cx("min-h-12 w-full rounded-2xl text-sm font-bold", open || fee.state !== "da-pagare" ? "border border-hair text-muted" : "bg-accent text-accent-fg")}>
-        {open ? "Chiudi" : fee.state === "da-pagare" ? `Paga ora · € ${euro(fee.cents)}` : "Rivedi i dati del bonifico"}
-      </button>
+      {amount != null && cents == null ? <p className="text-xs text-danger">Scrivi la cifra in euro, per esempio 10 oppure 12,50.</p> : null}
+      {open ? (
+        b?.bank ? (
+          <Transfer fee={{ ...(linked ?? {}), title: garaFeeTitle(name, startsOn), cents: cents ?? base, state: "da-pagare" } as Fee} board={b} busy={busy} onDeclare={paid} />
+        ) : (
+          <p className="text-sm text-muted">La tua compagnia non ha ancora scritto il conto per i bonifici: chiedi al presidente. Se paghi in un altro modo, tocca «Già pagata».</p>
+        )
+      ) : null}
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" disabled={busy || cents == null} onClick={paid} className="min-h-12 rounded-2xl border border-hair text-sm font-bold disabled:opacity-60">
+          Già pagata
+        </button>
+        <button type="button" aria-expanded={open} disabled={cents == null} onClick={() => setOpen(!open)} className={cx("min-h-12 rounded-2xl text-sm font-bold disabled:opacity-60", open ? "border border-hair text-muted" : "bg-accent text-accent-fg")}>
+          {open ? "Chiudi" : "Paga ora"}
+        </button>
+      </div>
       {note ? <ErrorNote text={note} /> : null}
     </div>
+  );
+}
+
+const itDay = (d: string) => (d ? d.split("-").reverse().join("/") : "");
+
+/**
+ * In Acquisti: le spese per le gare. Quelle segnate pagate col loro importo, e quelle già fatte a cui si è
+ * partecipato (alla quota base finché non si scrive la cifra vera). Toccando una riga si corregge o si toglie.
+ */
+export function GaraSpendCard({ comps, today }: { comps: readonly { id: number; name: string; startsOn: string; took: boolean }[]; today: string }) {
+  const tick = useBoardTick();
+  const loaded = useLoad(`gare-pagate-${tick}`, () => garaPays());
+  const [edit, setEdit] = useState<number | null>(null);
+  const [amount, setAmount] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  if (!loaded.data) return null;
+  const rows = garaSpend(comps, loaded.data.pays, today);
+  if (!rows.length) return null;
+  const year = today.slice(0, 4);
+  const total = rows.filter((r) => r.day.startsWith(year)).reduce((t, r) => t + r.cents, 0);
+  const save = (r: GaraSpendRow, on: boolean, cents: number) => {
+    setBusy(true);
+    setNote("");
+    void setGaraPaid({ data: { competitionId: r.competitionId, cents, on, title: r.name, day: r.day } })
+      .then(() => {
+        setEdit(null);
+        bumpBoard();
+      })
+      .catch((e: unknown) => setNote(messageOf(e)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <Card className="grid gap-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="font-display text-2xl">Gare</h2>
+        <span className="text-sm text-muted">
+          nel {year}: <b className="text-fg tabular-nums">€ {euro(total)}</b>
+        </span>
+      </div>
+      <p className="text-sm text-muted">Le iscrizioni che hai segnato pagate e le gare che hai fatto. Tocca una riga per correggere la cifra.</p>
+      {rows.map((r) => {
+        const isEdit = edit === r.competitionId;
+        const cents = parseEuro(amount);
+        return (
+          <div key={r.competitionId} className="rounded-xl border border-hair bg-black/15 px-3 py-2">
+            <button
+              type="button"
+              aria-expanded={isEdit}
+              onClick={() => {
+                setEdit(isEdit ? null : r.competitionId);
+                setAmount(euro(r.cents));
+              }}
+              className="flex w-full items-center justify-between gap-2 text-left"
+            >
+              <span className="min-w-0">
+                <b className="block truncate text-sm">{r.name}</b>
+                <span className="text-xs text-muted">
+                  {itDay(r.day)} · {r.marked ? "iscrizione pagata" : "gara fatta · quota base"}
+                </span>
+              </span>
+              <b className="shrink-0 text-sm tabular-nums">€ {euro(r.cents)}</b>
+            </button>
+            {isEdit ? (
+              <div className="mt-2 flex gap-2">
+                <TextInput value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" aria-label={`Cifra pagata per ${r.name}`} className="!w-24" />
+                <Button className="min-w-0 flex-1" disabled={busy || cents == null} onClick={() => save(r, true, cents ?? r.cents)}>
+                  Salva
+                </Button>
+                {r.marked ? (
+                  <Button variant="ghost" disabled={busy} onClick={() => save(r, false, 0)}>
+                    Togli
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+      {note ? <ErrorNote text={note} /> : null}
+    </Card>
   );
 }
 
@@ -345,7 +412,9 @@ export function PayCard() {
 
   if (!b) return error ? <ErrorNote text={error} /> : null;
   // chi non guida la compagnia non vede niente finché non c'è qualcosa da pagare
-  if (!b.canManage && (!b.bank || !b.fees.length)) return null;
+  // le iscrizioni alle gare si pagano dalla scheda della gara: qui restano gli altri importi (quota, eventi)
+  const fees = b.fees.filter((f) => f.competitionId == null);
+  if (!b.canManage && (!b.bank || !fees.length)) return null;
   return (
     <Card className="grid gap-2">
       <div className="flex items-center justify-between gap-2">
@@ -372,9 +441,9 @@ export function PayCard() {
           <p className="text-sm text-muted">Scrivi il conto della compagnia e gli importi: ogni iscritto troverà il bonifico già compilato.</p>
         )
       ) : null}
-      {!b.fees.length && b.bank ? <p className="text-sm text-muted">Nessun importo aperto.</p> : null}
+      {!fees.length && b.bank ? <p className="text-sm text-muted">Nessun importo aperto.</p> : null}
       {b.bank
-        ? b.fees.map((f) => {
+        ? fees.map((f) => {
             const isOpen = openFee === f.id;
             return (
               <div key={f.id} className="rounded-xl border border-hair bg-black/15 px-3 py-2">

@@ -9,6 +9,10 @@ import { CategoryIcon } from "@/components/gear-icons";
 import { Glyph } from "@/components/icons";
 import { ReceiptsCard } from "@/components/receipt-import";
 import { ClubSpend } from "@/components/club-spend";
+import { GaraSpendCard } from "@/components/bonifico";
+import { useMember } from "@/components/shell";
+import { listCompetitions } from "@/lib/arcieri/club.api";
+import { romeDayKey } from "@/lib/arcieri/time";
 import { GearSpecSheet, type GearItem } from "@/components/gear-spec-sheet";
 
 export const Route = createFileRoute("/_app/acquisti")({ component: Page });
@@ -39,6 +43,15 @@ function Page() {
   const { data, error, loading } = useLoad(`shop-${nonce}`, () => listShopping());
   const gear = useLoad(`shop-gear-${nonce}`, () => listEquipment());
   const setup = useArcherSetup();
+  // le gare, per le spese d'iscrizione: quelle a cui hai partecipato (segnate o con un tuo punteggio)
+  const me = useMember();
+  const gare = useLoad("shop-gare", () => listCompetitions());
+  const garaRows = (gare.data?.competitions ?? []).map((c) => ({
+    id: c.id,
+    name: c.name,
+    startsOn: c.startsOn,
+    took: c.attended === true || c.entries.some((e) => e.userId === me.userId && (e.score != null || e.spot != null || e.championshipPoints != null || e.laneCount != null || e.piazzole.length > 0)),
+  }));
   const [form, setForm] = useState(EMPTY);
   const [err, setErr] = useState("");
   // voci passate in attrezzatura: voce della lista → pezzo creato (per cercarne le specifiche)
@@ -80,6 +93,9 @@ function Page() {
 
       {/* scontrini e fatture: dalla foto alla spesa fatta, e i pezzi in attrezzatura */}
       <ReceiptsCard onSaved={reload} />
+
+      {/* le iscrizioni alle gare pagate e le gare fatte: anche queste sono spese */}
+      <GaraSpendCard comps={garaRows} today={romeDayKey(new Date().toISOString())} />
 
       <div className="grid grid-cols-4 gap-1 rounded-2xl bg-white/[0.05] p-1">
         {[...STATUS.map((s) => ({ id: s.id, label: s.label })), { id: "tutti" as const, label: "Tutti" }].map((s) => (

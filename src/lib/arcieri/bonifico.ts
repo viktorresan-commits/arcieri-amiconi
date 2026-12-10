@@ -86,3 +86,23 @@ export function feeOfGara<T extends { competitionId: number | null }>(fees: read
   if (!(competitionId > 0)) return null;
   return fees.find((f) => f.competitionId === competitionId) ?? null;
 }
+
+/** la quota d'iscrizione a una gara quando nessuno ne ha scritta un'altra */
+export const GARA_BASE_CENTS = 1000;
+
+export type GaraPayRow = { competitionId: number; cents: number; title: string; day: string };
+export type GaraSpendRow = { competitionId: number; name: string; day: string; cents: number; /** segnata pagata dall'arciere (altrimenti: gara fatta, quota base) */ marked: boolean };
+
+/**
+ * Le spese per le gare, dalla più recente: quelle che l'arciere ha segnato pagate (col loro importo, anche se la
+ * gara non è più in calendario) e quelle già fatte a cui ha partecipato senza segnare niente (quota base).
+ */
+export function garaSpend(comps: readonly { id: number; name: string; startsOn: string; took: boolean }[], pays: readonly GaraPayRow[], today: string): GaraSpendRow[] {
+  const paid = new Map(pays.map((p) => [p.competitionId, p]));
+  const rows: GaraSpendRow[] = pays.map((p) => {
+    const comp = comps.find((c) => c.id === p.competitionId);
+    return { competitionId: p.competitionId, name: comp?.name || p.title, day: comp?.startsOn || p.day, cents: p.cents, marked: true };
+  });
+  for (const c of comps) if (!paid.has(c.id) && c.took && c.startsOn < today) rows.push({ competitionId: c.id, name: c.name, day: c.startsOn, cents: GARA_BASE_CENTS, marked: false });
+  return rows.sort((a, b) => b.day.localeCompare(a.day) || b.competitionId - a.competitionId);
+}
