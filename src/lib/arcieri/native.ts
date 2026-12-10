@@ -228,7 +228,11 @@ export async function openExternal(url: string) {
  * c'è parte, altrimenti Play mostra la sua pagina. «tentata»: il telefono è passato a un'altra app, non si può
  * sapere quale delle due. «pagina»: non è successo niente e si è aperta la pagina della app nel browser.
  */
+/** perché l'ultimo avvio diretto non è riuscito (si mostra sotto il pulsante, per capire cosa succede sul telefono) */
+export let openAppWhy = "";
+
 export async function openApp(pkg: string, storeUrl: string): Promise<"aperta" | "tentata" | "pagina"> {
+  openAppWhy = isNativeApp() ? "" : "non è l'app installata";
   if (isNativeApp()) {
     const c = cap() as (Capacitor & { isPluginAvailable?: (name: string) => boolean }) | undefined;
     if (c?.isPluginAvailable ? c.isPluginAvailable("AppLauncher") : Boolean(c?.Plugins?.AppLauncher)) {
@@ -236,10 +240,11 @@ export async function openApp(pkg: string, storeUrl: string): Promise<"aperta" |
       try {
         const r = await launcher?.openUrl({ url: pkg });
         if (r?.completed) return "aperta";
-      } catch {
-        /* app non installata o non avviabile: si prova da Google Play */
+        openAppWhy = "Android non ha avviato l'app della banca";
+      } catch (e) {
+        openAppWhy = `errore: ${e instanceof Error ? e.message : String(e)}`.slice(0, 120);
       }
-    }
+    } else openAppWhy = "l'APK installato non ha il pezzo che avvia le altre app";
   }
   let left = false;
   const gone = () => {

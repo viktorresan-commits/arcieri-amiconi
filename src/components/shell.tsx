@@ -132,7 +132,7 @@ export function Shell({ children }: { children: ReactNode }) {
   };
   const [offline, setOffline] = useState(false);
   const avatar = useAvatar();
-  useAvatarSync(avatar.shown);
+  useAvatarSync(avatar.shown, avatar.setLook);
   const xp = useXp();
   // i punti vanno anche sul server (poco dopo ogni guadagno): il livello si vede sul profilo
   // e un altro telefono riparte da lì. Mentre il fondatore inserisce per un altro, non si manda niente.

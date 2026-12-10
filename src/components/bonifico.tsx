@@ -6,7 +6,7 @@ import { Button, Card, ErrorNote, Select, TextInput, cx } from "@/components/kit
 import { causale, cleanIban, epcPayload, euro, GARA_BASE_CENTS, feeOfGara, garaFeeTitle, garaSpend, ibanOk, ibanPretty, parseEuro, type FeeState, type GaraPayRow, type GaraSpendRow } from "@/lib/arcieri/bonifico";
 import { closeFee, confirmPaid, declarePaid, garaPays, payBoard, saveBank, saveFee, setGaraPaid } from "@/lib/arcieri/bonifico.api";
 import { BANKS, bankById, copyOrder, playLink } from "@/lib/arcieri/banks";
-import { openApp } from "@/lib/arcieri/native";
+import { openApp, openAppWhy } from "@/lib/arcieri/native";
 import { qrMatrix } from "@/lib/arcieri/qr";
 import { messageOf, useLoad } from "@/lib/arcieri/use-load";
 
@@ -134,7 +134,7 @@ function PayNow({ holder, iban, amount, text }: { holder: string; iban: string; 
     const how = bank ? await openApp(bank.pkg, playLink(bank.pkg)).catch(() => null) : null;
     setNote(
       (copied ? "IBAN copiato: incollalo nel nuovo bonifico. Importo, causale e beneficiario li trovi negli appunti della tastiera, se il telefono li conserva; altrimenti copiali uno alla volta da qui." : "Non sono riuscito a copiare: usa i pulsanti «Copia» qui sopra.") +
-        (how === "pagina" || how === "tentata" ? " Se invece della banca compare Play Store, tocca «Apri»." : ""),
+        (how === "pagina" || how === "tentata" ? ` Se invece della banca compare Play Store, tocca «Apri».${openAppWhy ? ` (Avvio diretto non riuscito: ${openAppWhy}.)` : ""}` : ""),
     );
     setBusy(false);
   };

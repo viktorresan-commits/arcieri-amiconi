@@ -1,7 +1,8 @@
 // Aspetto dell'arciere salvato sul telefono e nel profilo: solo dati e funzioni leggere. Sta a parte dal disegno
 // (avatar-hero, archer-avatar) perché il guscio dell'app lo usa in ogni pagina e non deve caricare il disegno.
 import { useEffect, useMemo, useState } from "react";
-import { listAvatars, saveAvatar } from "@/lib/arcieri/avatar.api";
+import { listAvatars, myAvatar, saveAvatar } from "@/lib/arcieri/avatar.api";
+import { avatarSyncStep, sameLook } from "@/lib/arcieri/avatar-sync";
 import { AVATAR_DEFAULT, AVATAR_KEY, normalizeLook, type AvatarLook } from "@/lib/arcieri/avatar";
 import { useLocalState } from "@/lib/arcieri/local-store";
 import { useMainGear } from "@/lib/arcieri/main-gear";
@@ -53,9 +54,38 @@ export function useTeamAvatars() {
   return map;
 }
 
-/** Manda al profilo l'aspetto attuale (con un attimo di ritardo, solo se è cambiato). */
-export function useAvatarSync(shown: AvatarLook) {
+/**
+ * Tiene allineati l'aspetto di questo telefono e quello del profilo. All'apertura chiede al profilo: un telefono
+ * appena installato (o con l'aspetto di partenza) riprende quello salvato; altrimenti manda il proprio quando cambia.
+ * L'aspetto di partenza di un telefono nuovo non parte mai verso il profilo.
+ */
+export function useAvatarSync(shown: AvatarLook, setLook: (look: AvatarLook) => void) {
+  const [asked, setAsked] = useState(false);
   useEffect(() => {
+    let alive = true;
+    myAvatar()
+      .then((r) => {
+        if (!alive || !r.look) return;
+        const state = localLook();
+        if (avatarSyncStep({ ...state, serverCustom: r.custom, changed: false }) !== "adotta") return;
+        const look = normalizeLook(r.look);
+        try {
+          localStorage.setItem("aa-avatar-synced", JSON.stringify(look));
+        } catch {
+          /* niente */
+        }
+        setLook(look);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (alive) setAsked(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!asked) return;
     const text = JSON.stringify(shown);
     let last = "";
     try {
@@ -63,7 +93,7 @@ export function useAvatarSync(shown: AvatarLook) {
     } catch {
       /* niente */
     }
-    if (text === last) return;
+    if (avatarSyncStep({ ...localLook(), serverCustom: false, changed: text !== last }) !== "manda") return;
     const id = window.setTimeout(() => {
       saveAvatar({ data: { look: shown } })
         .then(() => {
@@ -77,5 +107,21 @@ export function useAvatarSync(shown: AvatarLook) {
         .catch(() => undefined);
     }, 1800);
     return () => window.clearTimeout(id);
-  }, [shown]);
+  }, [shown, asked]);
+}
+
+/** com'è l'aspetto su questo telefono: mai toccato, o uguale a quello di partenza */
+function localLook() {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(AVATAR_KEY);
+  } catch {
+    /* niente */
+  }
+  if (raw == null) return { localKnown: false, localIsDefault: true };
+  try {
+    return { localKnown: true, localIsDefault: sameLook(normalizeLook(JSON.parse(raw)) as unknown as Record<string, unknown>, normalizeLook(AVATAR_DEFAULT) as unknown as Record<string, unknown>) };
+  } catch {
+    return { localKnown: true, localIsDefault: true };
+  }
 }
