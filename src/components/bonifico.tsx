@@ -134,7 +134,11 @@ function PayNow({ holder, iban, amount, text }: { holder: string; iban: string; 
     const how = bank ? await openApp(bank.pkg, playLink(bank.pkg)).catch(() => null) : null;
     setNote(
       (copied ? "IBAN copiato: incollalo nel nuovo bonifico. Importo, causale e beneficiario li trovi negli appunti della tastiera, se il telefono li conserva; altrimenti copiali uno alla volta da qui." : "Non sono riuscito a copiare: usa i pulsanti «Copia» qui sopra.") +
-        (how === "pagina" ? " Si è aperta la pagina della app della banca: tocca «Apri»." : ""),
+        (how === "apk-vecchio"
+          ? " Questa versione dell'app Arcieri Amiconi non può ancora aprire la banca da sola, per questo passa da Play Store: installa l'APK aggiornato (Profilo › Scarica APK; se il telefono rifiuta l'aggiornamento, disinstalla prima quella vecchia)."
+          : how === "pagina"
+            ? " Si è aperta la pagina della app della banca: tocca «Apri»."
+            : ""),
     );
     setBusy(false);
   };
