@@ -132,6 +132,12 @@ function PayNow({ holder, iban, amount, text }: { holder: string; iban: string; 
       await new Promise((r) => window.setTimeout(r, 140));
     }
     const how = bank ? await openApp(bank.pkg, playLink(bank.pkg)).catch(() => null) : null;
+    // con un'app installata vecchia lo si dice chiaro, con il numero di versione che c'è sul telefono
+    let oldApp = "";
+    if (bank && how !== "aperta" && openAppWhy.includes("APK installato")) {
+      const facts = await nativeFacts().catch(() => "");
+      oldApp = ` Sul telefono c'è la versione ${facts.match(/versione=([^/ ]+)/)?.[1] ?? "vecchia"} dell'app Arcieri Amiconi, che non sa aprire la banca: serve l'ultima (Profilo › Scarica APK, poi installa il file appena scaricato, non uno vecchio rimasto nei Download).`;
+    }
     if (bank && how !== "aperta") {
       // perché non è partita: nei registri del server, per capirlo senza chiedere schermate
       void nativeFacts().then((facts) => {
@@ -146,7 +152,7 @@ function PayNow({ holder, iban, amount, text }: { holder: string; iban: string; 
     }
     setNote(
       (copied ? "IBAN copiato: incollalo nel nuovo bonifico. Importo, causale e beneficiario li trovi negli appunti della tastiera, se il telefono li conserva; altrimenti copiali uno alla volta da qui." : "Non sono riuscito a copiare: usa i pulsanti «Copia» qui sopra.") +
-        (how === "pagina" || how === "tentata" ? ` Se invece della banca compare Play Store, tocca «Apri».${openAppWhy ? ` (Avvio diretto non riuscito: ${openAppWhy}.)` : ""}` : ""),
+        (how === "pagina" || how === "tentata" ? ` Se invece della banca compare Play Store, tocca «Apri».${oldApp || (openAppWhy ? ` (Avvio diretto non riuscito: ${openAppWhy}.)` : "")}` : ""),
     );
     setBusy(false);
   };
