@@ -23,6 +23,7 @@ import { ScorecardImport, flushPendingCards, pendingCards } from "@/components/s
 import { PiazzolaPicker } from "@/components/piazzola-picker";
 import { removePiazzolaMate } from "@/lib/arcieri/scorecard.api";
 import { CompanyLanes, pickNextGara } from "@/components/next-gara";
+import { GaraPay } from "@/components/bonifico";
 import { garaShareText } from "@/lib/arcieri/gara-share";
 import { openExternal, whatsappLink } from "@/lib/arcieri/native";
 import { categoryGroup, titleName } from "@/lib/arcieri/fitast-league";
@@ -399,6 +400,9 @@ export function GareBody({ embedded = false, league }: { embedded?: boolean; /**
                   <Glyph name="share" size={16} /> {past && scored.length ? "Condividi i risultati su WhatsApp" : "Condividi su WhatsApp"}
                 </button>
               )}
+              {/* l'iscrizione da versare alla compagnia, con il bonifico già compilato */}
+              {/* dentro la Compagnia la prossima gara ce l'ha già nella scheda in alto */}
+              {!past && !comp.virtual && !(embedded && pickNextGara(comps as Parameters<typeof pickNextGara>[0], today)?.id === comp.id) ? <GaraPay compId={comp.id} name={comp.name} startsOn={comp.startsOn} /> : null}
               {/* la scelta resta segnata (pieno = scelto) e si può cambiare quando si vuole */}
               {(scope === "rest" || noMode || !past) && !comp.virtual ? (
                 <div className="grid grid-cols-2 gap-2">

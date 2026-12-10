@@ -45,8 +45,8 @@ export const payBoard = createServerFn({ method: "POST" })
     const [company, bank, fees, pays] = await Promise.all([
       sql<{ name: string }>`select name from companies where id = ${companyId} limit 1`,
       sql<{ holder: string; iban: string }>`select holder, iban from company_bank where company_id = ${companyId} limit 1`,
-      sql<{ id: number; title: string; amount_cents: number; due_on: unknown }>`
-        select id, title, amount_cents, due_on from company_fees where company_id = ${companyId} and not closed order by due_on nulls last, id desc limit 60`,
+      sql<{ id: number; title: string; amount_cents: number; due_on: unknown; competition_id: number | null }>`
+        select id, title, amount_cents, due_on, competition_id from company_fees where company_id = ${companyId} and not closed order by due_on nulls last, id desc limit 60`,
       sql<{ fee_id: number; user_id: string; declared_at: unknown; confirmed_at: unknown }>`
         select p.fee_id, p.user_id, p.declared_at, p.confirmed_at
         from company_fee_payments p join company_fees f on f.id = p.fee_id
@@ -74,6 +74,7 @@ export const payBoard = createServerFn({ method: "POST" })
           title: f.title,
           cents: asNum(f.amount_cents),
           dueOn: dayOf(f.due_on),
+          competitionId: f.competition_id == null ? null : asNum(f.competition_id),
           state: feeState(mine),
           people: canManage
             ? people.map((p) => {
@@ -114,9 +115,10 @@ export const saveBank = createServerFn({ method: "POST" })
 export const saveFee = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
-    const raw = (input ?? {}) as { title?: unknown; cents?: unknown; dueOn?: unknown };
+    const raw = (input ?? {}) as { title?: unknown; cents?: unknown; dueOn?: unknown; competitionId?: unknown };
     const due = String(raw.dueOn ?? "").match(/^\d{4}-\d{2}-\d{2}$/)?.[0] ?? "";
-    return { title: clip(raw.title, 80).trim(), cents: Math.round(asNum(raw.cents)), dueOn: due };
+    const comp = Math.round(asNum(raw.competitionId));
+    return { title: clip(raw.title, 80).trim(), cents: Math.round(asNum(raw.cents)), dueOn: due, competitionId: comp > 0 ? comp : 0 };
   })
   .handler(async ({ data, context }) => {
     const sql = await db();
@@ -126,7 +128,14 @@ export const saveFee = createServerFn({ method: "POST" })
     if (!(data.cents >= 1 && data.cents <= 999_999)) throw new Error("Scrivi un importo tra 0,01 e 9.999,99 €.");
     const open = await sql<{ n: number }>`select count(*)::int as n from company_fees where company_id = ${companyId} and not closed`;
     if (asNum(open[0]?.n) >= 40) throw new Error("Ci sono già 40 importi aperti: chiudi quelli finiti prima di aggiungerne altri.");
-    await sql`insert into company_fees (company_id, title, amount_cents, due_on, created_by) values (${companyId}, ${data.title}, ${data.cents}, ${data.dueOn || null}, ${context.userId})`;
+    if (data.competitionId) {
+      // l'iscrizione a una gara del calendario: la gara deve esserci, e un solo importo aperto per gara
+      const comp = await sql<{ id: number }>`select id from competitions where id = ${data.competitionId} limit 1`;
+      if (!comp[0]) throw new Error("Questa gara non c'è più.");
+      const dup = await sql<{ id: number }>`select id from company_fees where company_id = ${companyId} and competition_id = ${data.competitionId} and not closed limit 1`;
+      if (dup[0]) throw new Error("Per questa gara c'è già un importo: chiudilo in «Quote e iscrizioni» prima di metterne un altro.");
+    }
+    await sql`insert into company_fees (company_id, title, amount_cents, due_on, competition_id, created_by) values (${companyId}, ${data.title}, ${data.cents}, ${data.dueOn || null}, ${data.competitionId || null}, ${context.userId})`;
     return { ok: true };
   });
 

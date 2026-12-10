@@ -72,3 +72,17 @@ export function feeState(p: { declaredAt: string | null; confirmedAt: string | n
   if (p?.confirmedAt) return "pagata";
   return p?.declaredAt ? "in-attesa" : "da-pagare";
 }
+
+/** il titolo dell'importo d'iscrizione a una gara: «Iscrizione <gara> GG/MM», al più 80 caratteri */
+export function garaFeeTitle(name: string, startsOn: string): string {
+  const m = String(startsOn ?? "").match(/^\d{4}-(\d{2})-(\d{2})/);
+  const day = m ? ` ${m[2]}/${m[1]}` : "";
+  const head = "Iscrizione ";
+  return head + String(name ?? "").replace(/\s+/g, " ").trim().slice(0, 80 - head.length - day.length).trim() + day;
+}
+
+/** l'importo collegato a una gara del calendario (uno solo aperto per gara) */
+export function feeOfGara<T extends { competitionId: number | null }>(fees: readonly T[], competitionId: number): T | null {
+  if (!(competitionId > 0)) return null;
+  return fees.find((f) => f.competitionId === competitionId) ?? null;
+}

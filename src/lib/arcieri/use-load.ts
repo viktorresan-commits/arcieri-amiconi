@@ -231,7 +231,9 @@ export function useLoad<T>(key: string, fn: () => Promise<T>) {
           stamps.delete(drop);
         }
         saveSoon();
-        if (!cancel && value !== old) setData(value);
+        // anche quando è lo stesso oggetto già in memoria: due riquadri con la stessa chiave partono insieme, e il
+        // secondo ad arrivare altrimenti resterebbe vuoto (per chi lo mostra già, React non ridisegna niente)
+        if (!cancel) setData(value);
       })
       .catch((err: unknown) => {
         // con dati già mostrati, un aggiornamento fallito in sottofondo non li sostituisce con un errore

@@ -43,3 +43,16 @@ test("stato di un importo: pagata solo se confermata, in attesa se l'arciere dic
   assert.equal(feeState({ declaredAt: null, confirmedAt: "2027-03-03T10:00:00Z" }), "pagata");
   assert.equal(feeState({ declaredAt: "2027-03-02T10:00:00Z", confirmedAt: "2027-03-03T10:00:00Z" }), "pagata");
 });
+
+import { feeOfGara, garaFeeTitle } from "./bonifico.ts";
+test("iscrizione a una gara: il titolo porta nome e giorno, e sta negli 80 caratteri", () => {
+  assert.equal(garaFeeTitle("A.s.d. Arcus Tuder", "2026-12-27"), "Iscrizione A.s.d. Arcus Tuder 27/12");
+  const long = garaFeeTitle("x".repeat(120), "2026-03-15");
+  assert.ok(long.length <= 80 && long.endsWith(" 15/03") && long.startsWith("Iscrizione "), long);
+});
+test("l'importo di una gara: quello collegato a quella gara, non gli altri", () => {
+  const fees = [{ id: 1, competitionId: null }, { id: 2, competitionId: 44 }, { id: 3, competitionId: 45 }];
+  assert.equal(feeOfGara(fees, 44)?.id, 2);
+  assert.equal(feeOfGara(fees, 99), null);
+  assert.equal(feeOfGara(fees, 0), null, "le gare senza numero non hanno importi");
+});

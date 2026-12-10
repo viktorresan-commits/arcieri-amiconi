@@ -1,9 +1,9 @@
 // Bonifico alla compagnia già compilato. Ogni iscritto vede gli importi della sua compagnia (quota, iscrizione a
 // una gara, evento) con beneficiario, IBAN, importo e causale pronti da copiare, e il codice QR dei bonifici.
 // Chi guida la compagnia scrive il conto e gli importi e conferma quando il bonifico arriva. L'app non muove denaro.
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { Button, Card, ErrorNote, TextInput, cx } from "@/components/kit";
-import { causale, cleanIban, epcPayload, euro, ibanOk, ibanPretty, parseEuro, type FeeState } from "@/lib/arcieri/bonifico";
+import { causale, cleanIban, epcPayload, euro, feeOfGara, garaFeeTitle, ibanOk, ibanPretty, parseEuro, type FeeState } from "@/lib/arcieri/bonifico";
 import { closeFee, confirmPaid, declarePaid, payBoard, saveBank, saveFee } from "@/lib/arcieri/bonifico.api";
 import { qrMatrix } from "@/lib/arcieri/qr";
 import { messageOf, useLoad } from "@/lib/arcieri/use-load";
@@ -13,6 +13,25 @@ const SAVE_WAIT_MS = 25_000;
 
 type Board = Awaited<ReturnType<typeof payBoard>>;
 type Fee = Board["fees"][number];
+
+// Il riquadro «Quote e iscrizioni» e il pulsante sulla scheda di una gara leggono gli stessi dati: quando uno
+// dei due salva, si ricaricano tutti e due.
+let boardTick = 0;
+const boardSubs = new Set<() => void>();
+function bumpBoard() {
+  boardTick += 1;
+  boardSubs.forEach((fn) => fn());
+}
+function useBoardTick() {
+  return useSyncExternalStore(
+    (fn) => {
+      boardSubs.add(fn);
+      return () => boardSubs.delete(fn);
+    },
+    () => boardTick,
+    () => 0,
+  );
+}
 
 const itDate = (d: string) => (d ? d.split("-").reverse().join("/") : "");
 const STATE: Record<FeeState, { text: string; tone: string }> = {
@@ -210,18 +229,16 @@ function Manage({ board, busy, run }: { board: Board; busy: boolean; run: (work:
 }
 
 /** Nella pagina della compagnia: gli importi da versare con il bonifico già compilato. */
-export function PayCard() {
-  const [nonce, setNonce] = useState(0);
-  const { data, error } = useLoad(`bonifici-${nonce}`, () => payBoard());
+/** i dati dei bonifici della propria compagnia, e come salvare ricaricandoli ovunque siano in vista */
+function usePayBoard() {
+  const tick = useBoardTick();
+  const { data, error } = useLoad(`bonifici-${tick}`, () => payBoard());
   const [last, setLast] = useState<Board | null>(null);
-  const [openFee, setOpenFee] = useState<number | null>(null);
-  const [manage, setManage] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [ok, setOk] = useState("");
   // mentre si ricarica dopo un salvataggio resta in vista l'ultima risposta
   if (data && data !== last) setLast(data);
-  const b = data ?? last;
 
   async function run(work: () => Promise<unknown>, done = "") {
     setNote("");
@@ -236,7 +253,7 @@ export function PayCard() {
           timer = window.setTimeout(() => reject(new Error("Il server non ha risposto in tempo: controlla la rete e riprova.")), SAVE_WAIT_MS);
         }),
       ]);
-      setNonce((n) => n + 1);
+      bumpBoard();
       setOk(done);
       return true;
     } catch (e) {
@@ -247,6 +264,84 @@ export function PayCard() {
       setBusy(false);
     }
   }
+
+  return { b: data ?? last, error, busy, note, ok, run };
+}
+
+/**
+ * Sulla scheda di una gara in arrivo: «Paga ora» con il bonifico dell'iscrizione già compilato. Chi guida la
+ * compagnia, se per quella gara non c'è ancora un importo, lo mette da qui scrivendo solo la cifra.
+ */
+export function GaraPay({ compId, name, startsOn }: { compId: number; name: string; startsOn: string }) {
+  const { b, busy, note, run } = usePayBoard();
+  const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [amount, setAmount] = useState("");
+  if (!b || !(compId > 0)) return null;
+  const fee = feeOfGara<Fee>(b.fees, compId);
+  if (!fee) {
+    if (!b.canManage) return null;
+    const cents = parseEuro(amount);
+    return (
+      <div className="grid gap-2 rounded-2xl border border-hair bg-black/15 p-3">
+        {!b.bank ? (
+          <p className="text-sm text-muted">
+            <b className="text-fg">Iscrizione con bonifico.</b> Per far pagare da qui l'iscrizione a questa gara, scrivi prima il conto della compagnia in «Quote e iscrizioni», qui sopra.
+          </p>
+        ) : adding ? (
+          <>
+            <p className="text-sm font-semibold">Quota d'iscrizione a questa gara</p>
+            <div className="flex gap-2">
+              <TextInput value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="€" aria-label="Quota d'iscrizione in euro" className="!w-24" />
+              <Button
+                className="min-w-0 flex-1"
+                disabled={busy || cents == null}
+                onClick={() =>
+                  void run(() => saveFee({ data: { title: garaFeeTitle(name, startsOn), cents, dueOn: "", competitionId: compId } })).then((ok) => {
+                    if (!ok) return;
+                    setAdding(false);
+                    setAmount("");
+                  })
+                }
+              >
+                Aggiungi
+              </Button>
+            </div>
+            <p className="text-xs text-muted">Gli iscritti della compagnia troveranno «Paga ora» su questa scheda.</p>
+          </>
+        ) : (
+          <button type="button" onClick={() => setAdding(true)} className="min-h-10 w-full rounded-xl border border-hair text-sm font-bold">
+            Metti la quota d'iscrizione
+          </button>
+        )}
+        {note ? <ErrorNote text={note} /> : null}
+      </div>
+    );
+  }
+  return (
+    <div className="grid gap-2 rounded-2xl border border-hair bg-black/15 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0">
+          <b className="block text-sm">Iscrizione</b>
+          <span className="text-xs text-muted">
+            € {euro(fee.cents)} · bonifico alla compagnia{fee.dueOn ? ` · entro il ${itDate(fee.dueOn)}` : ""}
+          </span>
+        </span>
+        <Tag state={fee.state} />
+      </div>
+      {open ? <Transfer fee={fee} board={b} busy={busy} onDeclare={(on) => void run(() => declarePaid({ data: { feeId: fee.id, on } }))} /> : null}
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cx("min-h-12 w-full rounded-2xl text-sm font-bold", open || fee.state !== "da-pagare" ? "border border-hair text-muted" : "bg-accent text-accent-fg")}>
+        {open ? "Chiudi" : fee.state === "da-pagare" ? `Paga ora · € ${euro(fee.cents)}` : "Rivedi i dati del bonifico"}
+      </button>
+      {note ? <ErrorNote text={note} /> : null}
+    </div>
+  );
+}
+
+export function PayCard() {
+  const { b, error, busy, note, ok, run } = usePayBoard();
+  const [openFee, setOpenFee] = useState<number | null>(null);
+  const [manage, setManage] = useState(false);
 
   if (!b) return error ? <ErrorNote text={error} /> : null;
   // chi non guida la compagnia non vede niente finché non c'è qualcosa da pagare
