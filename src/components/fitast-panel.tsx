@@ -11,6 +11,9 @@ import { currentTexts, FILTER_SELECT, filterCombos, filterSelects, norm, orderCo
 import { classificaUrl, findGare, titleScore, garaDateOf, garaIdOf, garaTitleOf, rowFields, seasonRange, seasonSelect, teamOfRow, teamRowsOf, teamTokens, type Gara } from "@/lib/arcieri/fitast-gare";
 import { fitastTeam, saveCompanyResults } from "@/lib/arcieri/palmares.api";
 import { openExternal } from "@/lib/arcieri/native";
+import { fitastNextPiazzole } from "@/lib/arcieri/fitast-league.api";
+import { syncStandings } from "@/lib/arcieri/fitast-sync";
+import type { NextHit } from "@/lib/arcieri/fitast-next";
 
 type Lane = { n: number; score: number; arrows: number[]; label: string; distanceM: number | null; note: string; aimAngle: string };
 type Entry = { userId: string; score: number | null; rank: number | null; laneCount: number | null; spot: number | null; championshipPoints: number | null; targetKind: "" | "padiglione" | "sagoma"; sagomaMax: 11 | 10 | 8 | null; category: string; piazzole: Lane[] };
@@ -151,6 +154,8 @@ export function FitastPanel({ comps, myName, userId, startCode, onSaved, onClose
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState(myName);
   const [found, setFound] = useState<Match[] | null>(null);
+  // il nome nelle piazzole delle prossime gare (null: non ancora cercato)
+  const [next, setNext] = useState<NextGara[] | null>(null);
   const [scan, setScan] = useState<{ gara: number; label: string; pages: number } | null>(null);
   const [steps, setSteps] = useState<Step[]>([]);
   const [teamSaved, setTeamSaved] = useState(0);
@@ -307,6 +312,22 @@ export function FitastPanel({ comps, myName, userId, startCode, onSaved, onClose
     setChamp("");
     setDiagText([]);
     setExtra([]);
+    setNext(null);
+    // prima le PROSSIME gare: lì non c'è classifica, il nome sta solo nelle piazzole. Si guarda fra quelle già
+    // lette; se non c'è (le piazzole escono a ridosso della gara) si rileggono adesso dal portale, per tutti.
+    setScan({ gara: 0, label: "Prossime gare · piazzole", pages: 0 });
+    let up = await fitastNextPiazzole({ data: { q } }).catch(() => null);
+    if (!up?.gare.some((g) => g.hits.length) && !stop.current) {
+      await syncStandings({ onProgress: (p) => setScan({ gara: 0, label: `Prossime gare · ${p.step}`, pages: p.pages }), stop: () => stop.current, nextOnly: true }).catch(() => undefined);
+      up = await fitastNextPiazzole({ data: { q } }).catch(() => up);
+      // le piazzole appena lette compaiono anche sulla scheda della gara
+      onSaved();
+    }
+    setNext(up?.gare ?? []);
+    if (stop.current) {
+      setScan(null);
+      return;
+    }
     const todayIso = isoDay(new Date());
     const from = isoDay(new Date(Date.now() - WINDOW_DAYS * 86_400_000));
     const out: Match[] = [];
@@ -898,12 +919,13 @@ export function FitastPanel({ comps, myName, userId, startCode, onSaved, onClose
         />
         {scan ? <Button type="button" variant="ghost" onClick={() => { stop.current = true; }}>Ferma</Button> : <Button type="submit">Cerca</Button>}
       </form>
-      <p className="-mt-1.5 text-[0.7rem] text-muted">{pick && pick !== "tutte" ? "Cerca il nome in ogni gara già fatta del campionato scelto: classifica arcieri di tutte le categorie, documenti, piazzole e squadre." : `Cerca il nome nelle classifiche delle gare, dalla più recente all'indietro fino a ${WINDOW_DAYS} giorni fa.`}</p>
+      <p className="-mt-1.5 text-[0.7rem] text-muted">{pick && pick !== "tutte" ? "Cerca il nome in ogni gara già fatta del campionato scelto: classifica arcieri di tutte le categorie, documenti, piazzole e squadre." : `Cerca il nome nelle piazzole delle prossime gare e nelle classifiche di quelle fatte, dalla più recente all'indietro fino a ${WINDOW_DAYS} giorni fa.`}</p>
       {scan ? (
         <p className="text-xs text-muted">
-          {scan.gara ? `Gara ${scan.gara}${scan.label ? ` · ${scan.label}` : ""}` : "Leggo l'elenco delle gare"} · {scan.pages} {scan.pages === 1 ? "pagina letta" : "pagine lette"}
+          {scan.gara ? `Gara ${scan.gara}${scan.label ? ` · ${scan.label}` : ""}` : scan.label || "Leggo l'elenco delle gare"} · {scan.pages} {scan.pages === 1 ? "pagina letta" : "pagine lette"}
         </p>
       ) : null}
+      {next ? <NextGare gare={next} q={q} /> : null}
       {found ? <Matches found={found} q={q} comps={comps} userId={userId} onSaved={onSaved} onOpen={(r) => go(r)} searching={Boolean(scan)} diag={diagText} onEditLanes={onEditLanes} /> : null}
       {teamSaved > 0 && !scan ? <p className="rounded-2xl bg-[#e0b15a]/10 p-3 text-sm">Risultato della compagnia salvato per tutti in {teamSaved} {teamSaved === 1 ? "gara" : "gare"}: lo vedete in Gare e nella bacheca della Compagnia.</p> : null}
       {champ && !scan ? <p className="rounded-2xl bg-[#e0b15a]/10 p-3 text-sm">Campionato della compagnia · {champ}</p> : null}
@@ -924,6 +946,54 @@ export function FitastPanel({ comps, myName, userId, startCode, onSaved, onClose
         </>
       ) : null}
     </Card>
+  );
+}
+
+type NextGara = { garaId: string; title: string; day: string; total: number; updatedAt: string; hits: NextHit[] };
+
+/** il nome nelle piazzole delle prossime gare: in quale piazzola e con chi */
+function NextGare({ gare, q }: { gare: NextGara[]; q: string }) {
+  const day = (d: string) => (d ? d.split("-").reverse().join("/") : "");
+  if (!gare.length) return <p className="rounded-2xl bg-white/[0.04] p-3 text-sm text-muted">Prossime gare: il portale non ha ancora dato le piazzole.</p>;
+  return (
+    <div className="grid gap-2">
+      {gare.map((g) => (
+        <div key={g.garaId} className="grid gap-2 rounded-2xl border border-[#e0b15a]/40 bg-[#e0b15a]/10 p-3">
+          <p className="text-[0.65rem] font-semibold uppercase tracking-wide text-[#f1cf8a]">Prossima gara · {day(g.day)}</p>
+          <p className="-mt-1 text-sm font-semibold">{g.title || `Gara ${g.garaId}`}</p>
+          {g.hits.length ? (
+            g.hits.map((h, i) => (
+              <div key={i} className="grid gap-1">
+                <p className="font-display text-2xl leading-none">{h.piazzola != null ? `Piazzola ${h.piazzola}` : "Piazzola non indicata"}</p>
+                <p className="text-sm">
+                  {h.name}
+                  {h.team ? <span className="text-muted"> · {h.team}</span> : null}
+                </p>
+                {h.mates.length ? (
+                  <>
+                    <p className="mt-1 text-xs font-semibold">Con te in piazzola</p>
+                    <ul className="grid gap-0.5 text-sm">
+                      {h.mates.map((m, k) => (
+                        <li key={k}>
+                          {m.name}
+                          {m.team ? <span className="text-muted"> · {m.team}</span> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : null}
+              </div>
+            ))
+          ) : g.total ? (
+            <p className="text-sm text-muted">
+              Piazzole lette ({g.total} arcieri): «{q.trim()}» non c'è. Prova solo il cognome.
+            </p>
+          ) : (
+            <p className="text-sm text-muted">Il portale non ha ancora dato le piazzole di questa gara.</p>
+          )}
+        </div>
+      ))}
+    </div>
   );
 }
 

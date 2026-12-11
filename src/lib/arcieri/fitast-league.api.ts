@@ -10,6 +10,8 @@ import { asNum, clip, db, ensureMember, staffLevel } from "./access";
 import { readFitastPage } from "./fitast.api";
 import { realCrest } from "./stemmi-veri";
 import { nameKey } from "./fitast-rank";
+import { nextPiazzolaHits } from "./fitast-next";
+import { romeDayKey } from "./time";
 import { COMPAGNIE_URL, crestOf, GARBLED_NAME, goodCompanyName, matchTeam, parseCompanies, parseCompanyText, teamKey, titleName, type PortalCompany, type RankRow } from "./fitast-league";
 import { imageInfo, logoCandidates, siteFromEmail, usableLogo } from "./company-logo";
 
@@ -633,6 +635,32 @@ export const fitastGaraBoard = createServerFn({ method: "POST" })
       updatedAt: new Date(r.updated_at).toISOString(),
     }));
     return { arcieri: items.filter((x) => x.kind === "gara-arcieri"), squadre: items.filter((x) => x.kind === "gara-squadre") };
+  });
+
+/**
+ * Il nome cercato nelle piazzole delle prossime gare già lette dal portale: per ogni gara da fare, la piazzola
+ * e i compagni. `read` dice se di quella gara l'elenco è stato letto (e quando), anche se il nome non c'è.
+ */
+export const fitastNextPiazzole = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => ({ q: clip((input as { q?: unknown } | null)?.q, 80).trim() }))
+  .handler(async ({ context, data }) => {
+    const sql = await db();
+    await ensureMember(sql, context.userId);
+    const today = romeDayKey(new Date().toISOString());
+    const found = await sql<{ gara_id: string; gara_title: string; held_on: string | null; rows: StandingRow[]; updated_at: string }>`
+      select distinct on (gara_id) gara_id, gara_title, held_on::text as held_on, rows, updated_at
+      from fitast_standings
+      where kind = 'gara-piazzole' and gara_id <> '' and held_on >= ${today}::date
+      order by gara_id, updated_at desc`;
+    return {
+      gare: found
+        .map((g) => {
+          const rows = (Array.isArray(g.rows) ? g.rows : []).map((r) => ({ place: r.place ?? null, name: String(r.name ?? ""), team: String(r.team ?? "") }));
+          return { garaId: g.gara_id, title: g.gara_title, day: g.held_on ?? "", total: rows.length, updatedAt: new Date(g.updated_at).toISOString(), hits: nextPiazzolaHits(rows, data.q) };
+        })
+        .sort((x, y) => x.day.localeCompare(y.day)),
+    };
   });
 
 const optNum = (v: unknown, max: number) => {

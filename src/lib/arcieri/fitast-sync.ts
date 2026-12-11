@@ -88,7 +88,7 @@ const settled = (at: string, day: string) => Boolean(at && day) && Date.parse(at
  * nuove, quelle lette prima che i risultati fossero definitivi, le piazzole delle prossime gare (una volta al
  * giorno) e le generali solo se è arrivata una gara nuova.
  */
-export async function syncStandings(opts: { onProgress: (p: SyncProgress) => void; stop: () => boolean; full?: boolean }) {
+export async function syncStandings(opts: { onProgress: (p: SyncProgress) => void; stop: () => boolean; full?: boolean; /** solo le piazzole delle prossime gare, rilette adesso (per chi cerca il suo nome prima della gara) */ nextOnly?: boolean }) {
   let cookie = "";
   let pages = 0;
   let saved = 0;
@@ -469,7 +469,7 @@ export async function syncStandings(opts: { onProgress: (p: SyncProgress) => voi
   const range = now ? seasonRange(now.text) ?? seasonRange(now.value) : null;
   const learned = learnedIds();
   const listed = findGare(base);
-  const gare = listed
+  const gare = (opts.nextOnly ? [] : listed)
     .filter((g) => g.date && g.date <= today && (!range || (g.date >= range.from && g.date <= range.to)))
     .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
   const soon = isoDay(new Date(Date.now() + 21 * 86_400_000));
@@ -484,7 +484,7 @@ export async function syncStandings(opts: { onProgress: (p: SyncProgress) => voi
     const { competitions } = await listCompetitions();
     for (const c of competitions) {
       const id = c.fitast?.garaId ?? "";
-      if (/^\d{3,6}$/.test(id) && !c.pzInfo?.read && c.startsOn >= from && c.startsOn <= soon) wanted.set(id, { day: c.startsOn, title: c.name });
+      if (/^\d{3,6}$/.test(id) && (opts.nextOnly ? c.startsOn > today : !c.pzInfo?.read && c.startsOn >= from) && c.startsOn <= soon) wanted.set(id, { day: c.startsOn, title: c.name });
     }
   } catch {
     /* senza l'elenco delle gare dell'app si va per data */
@@ -528,8 +528,9 @@ export async function syncStandings(opts: { onProgress: (p: SyncProgress) => voi
   const pzSeen = new Set<string>();
   for (const [id, h] of have) {
     if (!h.pz) continue;
-    const next = nextGare.some((x) => idOfRow(x) === id);
-    if (!next || Date.now() - Date.parse(h.pz) < 86_400_000) pzSeen.add(id);
+    const next = nextGare.some((x) => idOfRow(x) === id) || (Boolean(opts.nextOnly) && wanted.has(id));
+    // chi cerca il suo nome prima della gara le fa rileggere adesso (l'elenco esce a ridosso della gara)
+    if (!next || (!opts.nextOnly && Date.now() - Date.parse(h.pz) < 86_400_000)) pzSeen.add(id);
   }
   const pzOf = async (id: string, gara: { id: string; title: string; day: string }, g?: Gara, p0?: FitastPage | null) => {
     if (!id || pzSeen.has(id) || opts.stop() || pages >= MAX_PAGES) return;
@@ -559,7 +560,7 @@ export async function syncStandings(opts: { onProgress: (p: SyncProgress) => voi
   const newGare = done.filter((d) => d.p0).length;
   const lastDay = gare[0]?.date ?? "";
   const genOld = (at: string) => !at || (Boolean(lastDay) && !settled(at, lastDay));
-  const needGen = { sq: opts.full || newGare > 0 || genOld(genAt.sq), ar: opts.full || newGare > 0 || genOld(genAt.ar) };
+  const needGen = opts.nextOnly ? { sq: false, ar: false } : { sq: opts.full || newGare > 0 || genOld(genAt.sq), ar: opts.full || newGare > 0 || genOld(genAt.ar) };
   if (genSq && needGen.sq && !opts.stop()) {
     step = `Classifica generale compagnie · ${seasonName}`;
     const r0 = pressReq(base, genSq, choose, step);
@@ -616,7 +617,7 @@ export async function syncStandings(opts: { onProgress: (p: SyncProgress) => voi
     : "";
   // cosa c'era di nuovo: le gare già complete non si sono riaperte
   const fresh = newGare ? `${newGare} ${newGare === 1 ? "gara nuova o aggiornata" : "gare nuove o aggiornate"}` : "nessuna gara nuova";
-  const summary = opts.full ? "" : `Solo le novità: ${fresh}${skipped ? `, ${skipped} ${skipped === 1 ? "gara già letta" : "gare già lette"} non riaperte` : ""}${needGen.sq || needGen.ar ? ", generali rilette" : ", generali già aggiornate"}.`;
+  const summary = opts.full || opts.nextOnly ? "" : `Solo le novità: ${fresh}${skipped ? `, ${skipped} ${skipped === 1 ? "gara già letta" : "gare già lette"} non riaperte` : ""}${needGen.sq || needGen.ar ? ", generali rilette" : ", generali già aggiornate"}.`;
   // l'ultimo esito delle piazzole resta: la gara lo mostra quando «Con te in piazzola» è vuoto
   try {
     if (note) localStorage.setItem("aa-fitast-pz-note", JSON.stringify({ at: new Date().toISOString(), note, pzBtn: Boolean(pzBtn), rowSel: rowSel ?? null }));
