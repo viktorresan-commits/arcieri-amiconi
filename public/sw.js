@@ -10,6 +10,8 @@
  * - I dati (allenamenti, classifiche...) non passano da qui: li tiene l'app (copia sul telefono e bozza).
  * - Dopo l'avvio la pagina chiede di aggiornare la copia ("aa-precache"): si scaricano solo i file nuovi
  *   dell'elenco /sw-assets.json scritto alla pubblicazione, e si tolgono quelli delle versioni vecchie.
+ * - Una pagina tenuta si apre solo se sul telefono ci sono anche i file che chiama: una pagina di una
+ *   versione vecchia senza i suoi file resterebbe ferma su «L'app non è partita».
  */
 const ASSETS = "aa-assets";
 const PAGES = "aa-pages";
@@ -94,18 +96,55 @@ function isHtml(res) {
   return res.ok && res.type === "basic" && (res.headers.get("content-type") || "").includes("text/html");
 }
 
+/** i file dell'app (codice e stili in /assets) che una pagina chiama per partire */
+function assetRefs(html) {
+  return [...new Set(html.match(/\/assets\/[\w.~$+@-]+?\.(?:js|css)(?![\w.-])/g) || [])];
+}
+
+/**
+ * La copia di una pagina, ma solo se può partire: è una pagina dell'app e sul telefono ci sono tutti i file
+ * che chiama. Una copia di una versione vecchia, senza più i suoi file, non si apre.
+ */
+async function startable(shelf, pathname) {
+  const copy = await shelf.match(pathname);
+  if (!copy) return null;
+  const refs = assetRefs(await copy.clone().text());
+  if (!refs.length) return null;
+  const files = await caches.open(ASSETS);
+  const have = new Set((await files.keys()).map((r) => new URL(r.url).pathname));
+  return refs.every((ref) => have.has(ref)) ? copy : null;
+}
+
+/**
+ * La pagina si chiede sempre al server. Tornando indietro o riaprendo una scheda rimasta aperta il browser
+ * altrimenti dà la pagina che aveva in memoria senza chiedere: quella di una versione vecchia, che chiama
+ * file che non ci sono più.
+ */
+function fresh(req) {
+  try {
+    return new Request(req, { cache: "no-cache" });
+  } catch {
+    return req;
+  }
+}
+
 async function page(req, url) {
   const cache = await caches.open(PAGES);
   if (self.navigator.onLine) {
-    const net = fetch(req).then((res) => {
-      if (isHtml(res)) cache.put(url.pathname, res.clone()).catch(() => {});
-      return res;
-    });
+    // se un browser non accetta la richiesta rifatta, si chiede come si è sempre fatto
+    const net = fetch(fresh(req))
+      .catch(() => fetch(req))
+      .then((res) => {
+        // con dei parametri nell'indirizzo la risposta può essere un'altra cosa (la guida per installare l'app):
+        // non prende il posto della copia della pagina
+        if (isHtml(res) && !url.search) cache.put(url.pathname, res.clone()).catch(() => {});
+        return res;
+      });
     try {
       return await within(net, PAGE_WAIT_MS);
     } catch {
-      // rete lenta o che non risponde: si apre la copia, se c'è; altrimenti si aspetta la rete
-      const copy = await cache.match(url.pathname);
+      // rete lenta o che non risponde: si apre la copia, se c'è e parte; altrimenti si aspetta la rete
+      const copy = await startable(cache, url.pathname);
       if (copy) return copy;
       try {
         return await net;
@@ -114,10 +153,10 @@ async function page(req, url) {
       }
     }
   }
-  const hit = await cache.match(url.pathname);
+  const hit = await startable(cache, url.pathname);
   if (hit) return hit;
-  // pagina mai aperta su questo telefono: si apre l'inizio, da lì si naviga dentro l'app
-  if (url.pathname !== "/" && (await cache.match("/"))) return Response.redirect("/", 302);
+  // pagina mai aperta su questo telefono, o tenuta senza i suoi file: si apre l'inizio, da lì si naviga dentro l'app
+  if (url.pathname !== "/" && (await startable(cache, "/"))) return Response.redirect("/", 302);
   return new Response(OFFLINE_HTML, { status: 503, headers: { "content-type": "text/html; charset=utf-8" } });
 }
 
@@ -143,13 +182,26 @@ async function precache() {
   // pagine: quelle dell'elenco e quelle già aperte, riprese con i file della versione nuova
   const shelf = await caches.open(PAGES);
   const kept = (await shelf.keys()).map((r) => new URL(r.url).pathname);
+  const renewed = new Set();
   for (const path of [...new Set([...pages, ...kept])]) {
     const res = await fetch(path, { cache: "no-store", credentials: "same-origin" });
-    if (isHtml(res) && !res.redirected) await shelf.put(path, res);
-    else if (res.status === 404) await shelf.delete(path);
+    if (isHtml(res) && !res.redirected) {
+      await shelf.put(path, res);
+      renewed.add(path);
+    } else if (res.status === 404) await shelf.delete(path);
+  }
+  // Una pagina tenuta deve avere sempre i suoi file. Quella che adesso non si è potuta riprendere (il server
+  // in quel momento non l'ha data) ed è fatta per i file di un'altra versione si toglie: senza rete si passa
+  // dall'inizio. Dei file restano quelli dell'elenco e quelli che una pagina tenuta chiama.
+  const listed = new Set(assets);
+  const keep = new Set(assets);
+  for (const req of await shelf.keys()) {
+    const copy = await shelf.match(req);
+    const refs = copy ? assetRefs(await copy.text()) : [];
+    if (!renewed.has(new URL(req.url).pathname) && !refs.every((ref) => listed.has(ref))) await shelf.delete(req);
+    else for (const ref of refs) keep.add(ref);
   }
   // via i file delle versioni vecchie (le pagine ormai usano quelli nuovi)
-  const keep = new Set(assets);
   for (const req of await files.keys()) {
     if (!keep.has(new URL(req.url).pathname)) await files.delete(req);
   }
