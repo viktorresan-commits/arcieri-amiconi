@@ -1262,6 +1262,9 @@ html[data-scenes="no"] .aa-scene { display: none; }
    perché ognuna costringe il telefono a ridipingere tutta la scena. Le nuvole restano: le muove la GPU. */
 .aa-game[data-calm] svg *, .aa-game[data-calm] .aa-perk-glow, .aa-game[data-calm] .aa-game-hint,
 .aa-game-stack[data-calm] .aa-apron-life * { animation-play-state: paused !important; }
+/* il riquadro del gioco fuori dallo schermo: le sue animazioni non si vedono e si fermano, ripartono quando torna */
+.aa-game-stack[data-away] *, .aa-game-stack[data-away] *::before, .aa-game-stack[data-away] *::after,
+.aa-game[data-away] *, .aa-game[data-away] *::before, .aa-game[data-away] *::after { animation-play-state: paused !important; }
 /* fluidità: dentro gli sfondi illustrati si animano solo nuvole, uccelli, bandiere, acqua, pioggia e neve
    (alberi ed erba che ondeggiano costringevano a ridisegnare tutta la scena a ogni fotogramma) */
 svg .aa-tree, svg .aa-grass, svg .aa-sun-pulse, svg .aa-ray { animation: none !important; }

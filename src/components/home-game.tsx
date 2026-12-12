@@ -2,6 +2,7 @@ import type { Form } from "@/lib/arcieri/coach";
 import { Component, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import type { AvatarLook } from "@/lib/arcieri/avatar";
 import { useSky } from "@/lib/arcieri/sky3d";
+import { restScene } from "@/lib/arcieri/scene-rest";
 import { useLocalState } from "@/lib/arcieri/local-store";
 import { award, readXp, today } from "@/lib/arcieri/xp";
 import { ArcherAvatar } from "./archer-avatar";
@@ -237,6 +238,8 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
   };
   // la scena fuori dallo schermo non si ridisegna
   const onScreen = useRef(true);
+  /** fa ripartire subito l'orologio del gioco quando la scena torna a schermo */
+  const wakeLoop = useRef<() => void>(() => undefined);
   const landed = useRef(0);
   const hitsRef = useRef<Hit[]>([]);
   const stationsRef = useRef<number[]>([]);
@@ -331,10 +334,21 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
   useEffect(() => {
     const el = stage.current;
     if (!el || typeof IntersectionObserver === "undefined") return;
-    const io = new IntersectionObserver(([e]) => {
-      onScreen.current = e.isIntersecting;
+    // tutto il riquadro, gioco e prato con i pulsanti: quando non se ne vede più niente si fermano anche le
+    // animazioni della scena (nuvole, onde, uccelli) e ripartono quando torna. Non si vedevano, ma tenevano
+    // occupato il telefono mentre si legge il resto della Home. Il gioco non cambia.
+    const whole = el.closest<HTMLElement>(".aa-game-stack") ?? el;
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (e.target === el) {
+          onScreen.current = e.isIntersecting;
+          if (e.isIntersecting) wakeLoop.current();
+        }
+        if (e.target === whole) restScene(whole, !e.isIntersecting);
+      }
     });
     io.observe(el);
+    if (whole !== el) io.observe(whole);
     return () => io.disconnect();
   }, []);
   const flying = useRef(false);
@@ -345,6 +359,7 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
   targetAtRef.current = targetAt;
   useEffect(() => {
     let raf = 0;
+    let nap = 0;
     let last = 0;
     const tick = (ms: number) => {
       const visible = !document.hidden && onScreen.current;
@@ -359,10 +374,21 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
         last = ms;
         setT(ms / 1000);
       }
-      raf = requestAnimationFrame(tick);
+      // fuori dallo schermo non c'è niente da disegnare: invece di girare a vuoto a ogni fotogramma si riguarda
+      // ogni mezzo secondo, e subito quando la scena torna a schermo (wakeLoop)
+      if (visible) raf = requestAnimationFrame(tick);
+      else nap = window.setTimeout(() => (raf = requestAnimationFrame(tick)), 500);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    wakeLoop.current = () => {
+      window.clearTimeout(nap);
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(tick);
+    };
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(nap);
+    };
   }, [busy, moving, calm]);
 
   const pull = draw ? clamp((t - draw.t0) / DRAW_S, 0, 1) : 0;
