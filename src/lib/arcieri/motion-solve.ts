@@ -14,6 +14,8 @@
 //  - braccia e mani fuori da busto e testa;
 //  - arco come corpo rigido: asse, direzione e lunghezza filtrati, freccia incoccata senza sfarfallio.
 import { armBonesOf } from "./arm-bones";
+import { shotGate } from "./shot-gate";
+import { smoothDepth } from "./depth-smooth";
 import { boneLen, bodyPoints, buildModel, imageFrame, keepArmsOut, planarScale, torsoSpan, v3, type BoneCal, type BowPose, type PlanarFix, type PrePose, type V3 } from "./anatomy-model";
 import type { Gear, Hand, Landmark } from "./pose-analysis";
 
@@ -1107,13 +1109,19 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
     }
   }
   dbg?.("drawArm", J);
+  // L'ancoraggio c'è solo dentro un tiro (dall'alzata al rilascio, più tre decimi di secondo in cui si spegne).
+  // «La mano tocca il viso» si capisce dalla posizione, e scattava anche quando la mano della corda, scendendo
+  // dopo il tiro, passava davanti al collo: per qualche fotogramma il gomito veniva messo come all'ancoraggio
+  // e poi lasciato, con un salto di 17-20 cm. Senza tiri riconosciuti vale la posizione, come prima
+  const inShot = shotGate(frames);
+  const anchorCt = (ai: number, i: number) => contact[ai][i] * (inShot ? inShot[i] : 1);
   // All'ancoraggio la mano tocca il viso (o il collo): la profondità della mano è quella del contatto e il
   // gomito si mette dietro, con l'avambraccio intero (l'omero si adatta di quel poco che serve)
   for (const [ai, a] of arms.entries()) {
     for (let i = 0; i < n; i++) {
       // la mano della corda che tocca il viso sta alla profondità del viso (della bocca): quella del rilevatore
       // a volte la portava davanti al viso, il piano della freccia dietro la faccia
-      const ct = contact[ai][i];
+      const ct = anchorCt(ai, i);
       const Jf = J[i];
       const face = a === drawArm && Jf[9] && Jf[10] ? (Jf[9][2] + Jf[10][2]) / 2 + 0.01 : null;
       const zw = face ?? absZ[a.wr][i];
@@ -1145,7 +1153,7 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
     const otherId = hand === "destro" ? 9 : 10;
     const anchElSet: boolean[] = new Array(n).fill(false);
     for (let i = 0; i < n; i++) {
-      const ct = contact[ai][i];
+      const ct = anchorCt(ai, i);
       const Jf = J[i];
       const tip = Jf[a.hb + 8] ?? Jf[a.hand[1]];
       const mc = Jf[cornerId];
@@ -1236,27 +1244,18 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
   }
   // Gomiti lisci in profondità: la profondità del gomito si sceglie fotogramma per fotogramma e tremava di qualche
   // centimetro anche con la mano ferma all'ancoraggio. Si liscia nel tempo (circa un decimo di secondo) solo la
-  // profondità: sullo schermo il gomito resta quello del video. Un salto vero (rilascio) non si mescola
+  // profondità: sullo schermo il gomito resta quello del video. Un salto vero c'è solo al rilascio e lì non si
+  // mescola; altrove no (il gomito che scendeva veloce dopo il tiro diventava uno scalino, vedi smoothDepth)
   {
     const sg = Math.max(1, fs * 0.08);
-    const R = Math.ceil(sg * 2.5);
+    const releases = inShot ? frames.flatMap((f, i) => (f.armed && !frames[i + 1]?.armed ? [i] : [])) : null;
     for (const a of arms) {
-      const Z = J.map((Jf) => (Jf[a.el] ? Jf[a.el][2] : null));
+      const Z = smoothDepth(J.map((Jf) => (Jf[a.el] ? Jf[a.el][2] : null)), sg, releases);
       for (let i = 0; i < n; i++) {
         const Jf = J[i];
-        const z0 = Z[i];
-        if (z0 == null || !Jf[a.el]) continue;
-        let acc = 0;
-        let ws = 0;
-        for (let k = -R; k <= R; k++) {
-          const z = Z[i + k];
-          if (z == null) continue;
-          const w = Math.exp((-0.5 * k * k) / (sg * sg)) * clamp01((0.12 - Math.abs(z - z0)) / 0.06);
-          if (w <= 0) continue;
-          acc += z * w;
-          ws += w;
-        }
-        if (ws > 0) Jf[a.el] = [Jf[a.el][0], Jf[a.el][1], acc / ws];
+        const z = Z[i];
+        if (z == null || !Jf[a.el]) continue;
+        Jf[a.el] = [Jf[a.el][0], Jf[a.el][1], z];
       }
     }
   }
