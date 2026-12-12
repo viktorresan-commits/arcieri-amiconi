@@ -2,6 +2,7 @@ import { asNum } from "./access";
 import { MONTELAGO_GIFT, specialLooksFor } from "./special-looks";
 import type { getSql } from "@/lib/db";
 import { deadlineNotices } from "./scadenze";
+import { noteColumns, type NewsNote } from "./news-batch";
 
 type Sql = Awaited<ReturnType<typeof getSql>>;
 
@@ -102,7 +103,7 @@ export async function publishNews(sql: Sql, userId: string) {
     }
     bag.set(row.user_id, cur);
   }
-  const notes: { userId: string; title: string; body: string; href: string; dedupe: string }[] = [];
+  const notes: NewsNote[] = [];
   const tell = (actor: string, title: string, href: string, dedupe: string) => {
     for (const person of people) {
       if (person.user_id === actor) continue;
@@ -159,11 +160,14 @@ export async function publishNews(sql: Sql, userId: string) {
     if (aheadArrows) notes.push({ userId: person.user_id, title: `${nameOf.get(aheadArrows) ?? "Un arciere"} ti ha superato nelle frecce`, body: "", href: "/squadra", dedupe: `news-over-arrows-${aheadArrows}-${person.user_id}` });
     if (aheadPrecise) notes.push({ userId: person.user_id, title: `${nameOf.get(aheadPrecise) ?? "Un arciere"} ti ha superato in precisione`, body: "", href: "/statistiche", dedupe: `news-over-precise-${aheadPrecise}-${person.user_id}` });
   }
-  for (const note of notes) {
-    if (note.userId !== userId) continue;
+  // tutte in una richiesta sola, nell'ordine in cui sono nate (la Bacheca le mostra per numero)
+  const cols = noteColumns(notes, userId);
+  if (cols) {
     await sql`
       insert into notifications (user_id, title, body, href, dedupe)
-      values (${note.userId}, ${note.title}, ${note.body}, ${note.href}, ${note.dedupe})
+      select ${userId}::text, t.title, t.body, t.href, t.dedupe
+      from unnest(${cols.titles}::text[], ${cols.bodies}::text[], ${cols.hrefs}::text[], ${cols.dedupes}::text[]) with ordinality as t(title, body, href, dedupe, ord)
+      order by t.ord
       on conflict (dedupe) do nothing`;
   }
 }

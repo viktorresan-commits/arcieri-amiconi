@@ -931,11 +931,16 @@ export const dashboard = createServerFn({ method: "GET" })
         monthEvents += 1;
       }
     }
-    const squadTrain = await sql<{ user_id: string; distance_m: number; score: number }>`
-      select s.user_id, s.distance_m, sh.score
+    // già sommati per persona e distanza: prima arrivava una riga per ogni freccia di tutta la squadra, a ogni
+    // apertura della Home. L'ordine (dalla prima freccia tirata a quella distanza) è quello di prima: decide
+    // quale distanza vale quando due hanno lo stesso numero di frecce
+    const squadTrain = await sql<{ user_id: string; distance_m: number; points: number; arrows: number }>`
+      select s.user_id, s.distance_m, sum(sh.score) as points, count(*) as arrows
       from shots sh
       join sessions s on s.id = sh.session_id
-      where s.distance_m > 0`;
+      where s.distance_m > 0
+      group by s.user_id, s.distance_m
+      order by min(sh.id)`;
     const squadLanes = await sql<{ user_id: string; distance_m: number | null; comp_distance: number | null; arrows: string; score: number }>`
       select p.user_id, p.distance_m, c.distance_m as comp_distance, p.arrows, p.score
       from piazzole p
@@ -943,17 +948,17 @@ export const dashboard = createServerFn({ method: "GET" })
       join competition_entries e on e.competition_id = p.competition_id and e.user_id = p.user_id`;
     const freq = new Map<number, number>();
     const cell = new Map<string, { points: number; arrows: number }>();
-    const take = (userId: string, meters: number, score: number) => {
+    const take = (userId: string, meters: number, points: number, arrows = 1) => {
       const distance = Math.round(meters);
       if (!(distance > 0)) return;
       const key = `${userId}|${distance}`;
       const cur = cell.get(key) ?? { points: 0, arrows: 0 };
-      cur.points += score;
-      cur.arrows += 1;
+      cur.points += points;
+      cur.arrows += arrows;
       cell.set(key, cur);
-      if (userId === context.userId) freq.set(distance, (freq.get(distance) ?? 0) + 1);
+      if (userId === context.userId) freq.set(distance, (freq.get(distance) ?? 0) + arrows);
     };
-    for (const shot of squadTrain) take(shot.user_id, asNum(shot.distance_m), asNum(shot.score));
+    for (const row of squadTrain) take(row.user_id, asNum(row.distance_m), asNum(row.points), asNum(row.arrows));
     for (const row of squadLanes) {
       const meters = row.distance_m == null ? asNum(row.comp_distance) : asNum(row.distance_m);
       for (const score of partsOf(row.arrows)) take(row.user_id, meters, score);
