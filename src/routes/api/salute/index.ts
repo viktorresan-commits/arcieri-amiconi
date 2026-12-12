@@ -35,6 +35,13 @@ export const Route = createFileRoute("/api/salute/")({
           const t2 = Date.now();
           await sql`select id from members limit 1`;
           out.membersMs = Date.now() - t2;
+          // le liste passate al database arrivano intere, anche con virgole e virgolette? La Home scrive così
+          // le notizie della Bacheca in una richiesta sola (niente viene scritto qui)
+          const tricky = ["a", "b,c", 'd"e\\f', ""];
+          const lst = await sql<{ n: number; last: string }>`
+            select count(*)::int as n, max(t.x) filter (where t.ord = 3) as last
+            from unnest(${tricky}::text[]) with ordinality as t(x, ord)`.catch(() => []);
+          out.listeOk = lst[0]?.n === tricky.length && lst[0]?.last === tricky[2];
         } catch (e) {
           out.error = e instanceof Error ? e.message.slice(0, 200) : "errore";
         }

@@ -790,8 +790,9 @@ export const dashboard = createServerFn({ method: "GET" })
       order by id desc limit 6`;
     try {
       await publishNews(sql, context.userId);
-    } catch {
-      /* le news non devono bloccare la home */
+    } catch (e) {
+      // le news non devono bloccare la home; l'errore però resta nei registri del server (prima spariva)
+      console.error("[notizie]", e instanceof Error ? e.message : e);
     }
     const unread = await sql<{ n: number }>`select count(*)::int as n from notifications where user_id = ${context.userId} and read_at is null`;
     const allTrain = sum(cards);
