@@ -4,6 +4,7 @@
  */
 import { v3, type GearMesh, type Model, type Part, type V3 } from "./anatomy-model";
 import { LEAN_CAP, STRING_AIR, leanWeight } from "./string-lean";
+import { minReach, seatKeepsReach } from "./elbow-reach";
 import { armPlausible, bodyMatrices, curlFrame, gripHole, groupValues, type BodyBatch, type BodyData, type BodyLevel, type BodyMeta, type ElbowMemo } from "./anatomy-body";
 import { flexInfo, flexValues, skinWithMuscles, type FlexInfo } from "./anatomy-flex";
 import { loadGlb } from "./glb-geo";
@@ -2242,7 +2243,12 @@ function rigHands(meta: BodyMeta, model: Model, mats: Float32Array, rig: HandRig
         const fwd = v3.norm(v3.sub(model.arrow.dir, v3.mul(up, v3.dot(model.arrow.dir, up))));
         const outV = v3.mul(v3.norm(v3.cross(fwd, up)), mir);
         const g = drawHook(h, { o: nock, fwd, up, out: outV }, k, mir, model.J![sd.draw[1]]);
-        if (reachable(meta, model, s, h, g.pl, model.J[sd.draw[2]])) out.push({ side: s, bones: g.bones, pl: g.pl, kind: "corda", wrist: sd.draw[2] });
+        // né troppo lontana né troppo vicina alla spalla: sulla cocca il polso non deve chiudere il gomito oltre
+        // il suo limite (vedi seatKeepsReach); altrimenti la mano resta sul braccio, dove la mostra il video
+        const shJ = model.J[s === "L" ? 11 : 12];
+        const wrJ = model.J[s === "L" ? 33 : 54] ?? model.J[sd.draw[2]];
+        const near = !model.bones || !shJ || !wrJ || seatKeepsReach(shJ, wrJ, placeApply(g.pl, h.W), minReach(model.bones.ua, model.bones.fa, 30));
+        if (near && reachable(meta, model, s, h, g.pl, model.J[sd.draw[2]])) out.push({ side: s, bones: g.bones, pl: g.pl, kind: "corda", wrist: sd.draw[2] });
         else {
           const f = freeHand(h, a.W, a.F, a.N, k);
           out.push({ side: s, bones: f.bones, pl: f.pl, kind: "libera", wrist: -1 });
@@ -2271,7 +2277,7 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
   const side = (i: number): "L" | "R" => (i === 15 ? "L" : "R");
   const pts = model.hud.pts;
   const aim = v3.sub(pts.bowWr, pts.drawWr);
-  const grips = model.grip ? {
+  let grips = model.grip ? {
     hook: { side: side(sd.draw[2]), k: model.grip.draw, toward: pts.nock },
     wrap: { side: side(sd.bow[2]), k: model.grip.bow, toward: v3.add(pts.grip, v3.mul(v3.norm(aim), 0.05)), axis: model.bowAxis, dir: v3.norm(aim) },
   } : undefined;
@@ -2284,10 +2290,19 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
   let J = model.J;
   if (grips) {
     const first = bodyMatrices(meta, J, look, grips, curl, fing, undefined, model.palms, undefined, model.bones, em);
-    J = seatHands(meta, J, first, [
-      grips.wrap.k > 0.3 ? { side: grips.wrap.side, base: grips.wrap.side === "L" ? 33 : 54, at: pts.grip, hole: "wrap" as const } : null,
-      grips.hook.k > 0.3 ? { side: grips.hook.side, base: grips.hook.side === "L" ? 33 : 54, at: pts.nock, hole: "hook" as const } : null,
-    ]);
+    const wrapSeat = grips.wrap.k > 0.3 ? { side: grips.wrap.side, base: grips.wrap.side === "L" ? 33 : 54, at: pts.grip, hole: "wrap" as const } : null;
+    const hookSeat = grips.hook.k > 0.3 ? { side: grips.hook.side, base: grips.hook.side === "L" ? 33 : 54, at: pts.nock, hole: "hook" as const } : null;
+    const J0 = J;
+    J = seatHands(meta, J0, first, [wrapSeat, hookSeat]);
+    // la mano della corda non va sulla cocca se così il polso finisce troppo vicino alla spalla (vedi seatKeepsReach)
+    if (hookSeat && model.bones) {
+      const sh = hookSeat.side === "L" ? 11 : 12;
+      const wr = (Jx: Record<number, V3>) => Jx[hookSeat.base] ?? Jx[hookSeat.side === "L" ? 15 : 16];
+      if (J0[sh] && wr(J0) && wr(J) && !seatKeepsReach(J0[sh], wr(J0), wr(J), minReach(model.bones.ua, model.bones.fa, 30))) {
+        grips = { ...grips, hook: { ...grips.hook, k: 0 } };
+        J = seatHands(meta, J0, first, [wrapSeat]);
+      }
+    }
   }
   // la pelle segue ossa e muscoli: stesse matrici (la corporatura stimata dall'aura non gonfia più la sola pelle,
   // che si staccava dai muscoli: collo e spalle grossi, testa piccola)

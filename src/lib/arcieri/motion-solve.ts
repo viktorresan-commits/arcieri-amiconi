@@ -16,6 +16,7 @@
 import { armBonesSeen } from "./arm-bones";
 import { minReach, reachPushes, spreadPush } from "./elbow-reach";
 import { trackElbow } from "./elbow-track";
+import { torsoLengthOf, torsoShift } from "./torso-rigid";
 import { elbowStrain, torsoOf } from "./anatomy-body";
 import { rigidShoulders, shoulderWidthOf } from "./shoulder-rigid";
 import { shotGate } from "./shot-gate";
@@ -527,6 +528,21 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
     for (const key of Object.keys(Jf)) {
       const id = Number(key);
       if (id <= 10 || id >= 75) Jf[id] = turn(Jf[id]);
+    }
+  }
+  // Busto sempre della stessa lunghezza (vedi torso-rigid): la parte alta del corpo, tutta insieme, torna al suo posto
+  {
+    const length = torsoLengthOf(J);
+    if (length != null) {
+      for (const Jf of J) {
+        const s = torsoShift(Jf, length);
+        if (!s) continue;
+        for (const k of Object.keys(Jf)) {
+          const id = Number(k);
+          if (id >= 23 && id <= 32) continue;
+          Jf[id] = v3.add(Jf[id], s);
+        }
+      }
     }
   }
   // Spalle sempre della stessa larghezza (vedi shoulder-rigid): quella dell'arciere, la mediana sul video

@@ -70,3 +70,13 @@ export function spreadPush(need: number[], R: number): number[] {
     return pos + neg || 0;
   });
 }
+
+/**
+ * La mano può mettersi sulla corda? No se per arrivarci il polso finisce più vicino alla spalla di dMin e più
+ * vicino di dov'era: succede quando il rilascio viene riconosciuto in ritardo e la cocca è ancora data «in mano»
+ * mentre la mano è già andata indietro. Meglio la mano dove la mostra il video che un gomito chiuso a 18°.
+ */
+export function seatKeepsReach(S: V3, before: V3, after: V3, dMin: number): boolean {
+  const d = (p: V3) => Math.hypot(p[0] - S[0], p[1] - S[1], p[2] - S[2]);
+  return d(after) >= dMin || d(after) >= d(before);
+}

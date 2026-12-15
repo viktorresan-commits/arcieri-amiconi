@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { minReach, reachPushes, spreadPush } from "./elbow-reach.ts";
+import { minReach, reachPushes, seatKeepsReach, spreadPush } from "./elbow-reach.ts";
 
 type V3 = [number, number, number];
 const dist = (a: V3, b: V3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -52,4 +52,13 @@ test("spinte dalle due parti nello stesso filmato restano ognuna dalla sua", () 
   assert.ok(out[0] >= 0.05 - 1e-12 && out[1] >= 0.05 - 1e-12);
   assert.ok(out[12] <= -0.04 + 1e-12 && out[13] <= -0.04 + 1e-12);
   assert.equal(out[7], 0);
+});
+test("la mano non si mette sulla corda se per arrivarci il polso finirebbe troppo vicino alla spalla", () => {
+  const dMin = minReach(0.28, 0.27, 30);
+  // prima a 16 cm dalla spalla, sulla corda a 10: il gomito si chiuderebbe a 20°
+  assert.equal(seatKeepsReach(S, [-0.06, 1.46, 0.02], [-0.11, 1.42, 0.02], dMin), false);
+  // sulla corda resta lontano abbastanza
+  assert.equal(seatKeepsReach(S, [0.1, 1.5, 0], [0.12, 1.5, 0.02], dMin), true);
+  // era già troppo vicino e la corda lo allontana: va bene
+  assert.equal(seatKeepsReach(S, [-0.14, 1.42, 0], [-0.12, 1.44, 0.03], dMin), true);
 });
