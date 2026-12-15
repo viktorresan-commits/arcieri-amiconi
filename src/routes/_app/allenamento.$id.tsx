@@ -1,3 +1,4 @@
+import { sessionTime } from "@/lib/arcieri/session-time";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { StatusMark } from "@/components/icons";
 import { useRef, useState } from "react";
@@ -55,7 +56,7 @@ function Page() {
             <Card className="p-3"><p className="text-xs text-muted">Punti</p><p className="font-display text-3xl tabular-nums">{tally.points}</p></Card>
           </>
         )}
-        <Card className="p-3"><p className="text-xs text-muted">Tempo</p><p className="font-display text-3xl tabular-nums">{fmtClock(data.session.durationMs)}</p></Card>
+        <Card className="p-3"><p className="text-xs text-muted">Tempo</p><p className="font-display text-3xl tabular-nums">{fmtClock(sessionTime(data.session))}</p></Card>
       </div>
       {!noShots && volume > tally.arrows ? (
         <p className="text-sm text-muted">Frecce tirate: {volume}, di cui {tally.arrows} segnate sul bersaglio. Media e punti contano solo quelle segnate.</p>
