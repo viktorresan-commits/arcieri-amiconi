@@ -1,3 +1,4 @@
+import { nearestMark } from "@/lib/arcieri/target-pick";
 import { useRef, useState } from "react";
 import { ringPoint, scoreAtRadius, type Face } from "@/lib/arcieri/scoring";
 
@@ -46,18 +47,7 @@ export function TargetFace({
   }
 
   function nearest(x: number, y: number) {
-    let best = -1;
-    let bestD = 0.16 / zoom;
-    shots.forEach((shot, index) => {
-      const placed = placeShot(face, shot, index);
-      if (!placed) return;
-      const distance = Math.hypot(placed.x - x, placed.y - y);
-      if (distance < bestD) {
-        bestD = distance;
-        best = index;
-      }
-    });
-    return best;
+    return nearestMark(shots.map((shot, index) => placeShot(face, shot, index)), x, y, zoom);
   }
 
   function zoomAt(next: number) {

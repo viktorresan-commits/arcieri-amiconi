@@ -1,3 +1,4 @@
+import { nearestMark } from "@/lib/arcieri/target-pick";
 import { useEffect, useRef, useState } from "react";
 import type { SagomaMax } from "@/lib/arcieri/scoring";
 import { animalByLabel, type Animal, type Zone } from "@/lib/arcieri/sagome";
@@ -256,6 +257,7 @@ export function BoarTarget({
   const wrap = useRef<HTMLDivElement>(null);
   const drag = useRef<number | null>(null);
   const start = useRef<{ x: number; y: number } | null>(null);
+  const grab = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const [bodyAt, setBodyAt] = useState<((x: number, y: number) => boolean) | null>(null);
   const [colorAt, setColorAt] = useState<((x: number, y: number) => number) | null>(null);
 
@@ -292,16 +294,9 @@ export function BoarTarget({
   }
 
   function nearest(x: number, y: number) {
-    let best = -1;
-    let bestD = 0.08;
-    dots.forEach((dot) => {
-      const distance = Math.hypot(dot.x - x, dot.y - y);
-      if (distance < bestD) {
-        bestD = distance;
-        best = dot.key;
-      }
-    });
-    return best;
+    // sceglie solo il tocco sul segno (raggio 0,024) o che lo sfiora: accanto è una freccia nuova (vedi target-pick)
+    const i = nearestMark(dots, x, y, 1, 0.024, 0.022);
+    return i >= 0 ? dots[i].key : -1;
   }
 
   function read(x: number, y: number) {
@@ -322,10 +317,10 @@ export function BoarTarget({
           event.currentTarget.setPointerCapture(event.pointerId);
           const index = onMove ? nearest(point.x, point.y) : -1;
           if (index >= 0) {
+            // la freccia si sposta solo se il dito si muove davvero: un tocco fermo la lascia dov'è
             drag.current = index;
+            grab.current = { x: point.x, y: point.y, moved: false };
             start.current = null;
-            const hit = read(point.x, point.y);
-            onMove?.(index, hit.score, hit.miss, hit.nx, hit.ny, false);
             return;
           }
           drag.current = null;
@@ -335,23 +330,31 @@ export function BoarTarget({
           if (drag.current == null) return;
           const point = pointOf(event.clientX, event.clientY);
           if (!point) return;
+          if (grab.current && !grab.current.moved) {
+            if (Math.hypot(point.x - grab.current.x, point.y - grab.current.y) < 0.015) return;
+            grab.current.moved = true;
+          }
           const hit = read(point.x, point.y);
           onMove?.(drag.current, hit.score, hit.miss, hit.nx, hit.ny, false);
         } : undefined}
         onPointerUp={active ? (event) => {
           const point = pointOf(event.clientX, event.clientY);
           if (drag.current != null && point) {
-            const hit = read(point.x, point.y);
-            onMove?.(drag.current, hit.score, hit.miss, hit.nx, hit.ny, true);
+            if (grab.current?.moved) {
+              const hit = read(point.x, point.y);
+              onMove?.(drag.current, hit.score, hit.miss, hit.nx, hit.ny, true);
+            }
           } else if (start.current && point && onScore && Math.hypot(point.x - start.current.x, point.y - start.current.y) < 0.03) {
             const hit = read(point.x, point.y);
             onScore(hit.score, hit.miss, hit.nx, hit.ny);
           }
           drag.current = null;
+          grab.current = null;
           start.current = null;
         } : undefined}
         onPointerCancel={() => {
           drag.current = null;
+          grab.current = null;
           start.current = null;
         }}
       >
