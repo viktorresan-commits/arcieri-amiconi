@@ -47,11 +47,27 @@ export const saveGameRound = createServerFn({ method: "POST" })
     return { ok: true as const, record, total };
   });
 
+/** le piazzole del giro migliore com'è salvato (testo JSON o lista): solo se sono proprio 20 numeri */
+function bestStations(raw: unknown): number[] {
+  let list: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      list = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(list) || list.length !== GAME_STATIONS) return [];
+  const out = list.map((v) => Number(v));
+  return out.every((v) => Number.isFinite(v) && v >= 0) ? out : [];
+}
+
 /** i miei record, per mostrarli nel gioco anche su un telefono nuovo */
 export const myGameRecords = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     const sql = await db();
-    const rows = await sql<{ mode: string; level: string; best: number }>`select mode, level, best from game_records where user_id = ${context.userId}`.catch(() => []);
-    return rows.map((r) => ({ mode: r.mode, level: r.level, best: asNum(r.best) }));
+    const rows = await sql<{ mode: string; level: string; best: number; stations: unknown }>`select mode, level, best, stations from game_records where user_id = ${context.userId}`.catch(() => []);
+    // stations: il giro migliore piazzola per piazzola (serve al gioco per dire quanto sei avanti o indietro)
+    return rows.map((r) => ({ mode: r.mode, level: r.level, best: asNum(r.best), stations: bestStations(r.stations) }));
   });

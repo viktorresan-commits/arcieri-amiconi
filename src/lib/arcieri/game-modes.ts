@@ -23,7 +23,7 @@ export const GAME_LEVELS: {
   /** quanto trema la mira */
   sway: number;
 }[] = [
-  { id: "facile", label: "Facile", hint: "da 18 a 30 m, bersaglio fermo, poco vento", distances: [18, 25, 30], wind: 1.2, motion: 0, sway: 0.7 },
+  { id: "facile", label: "Facile", hint: "da 18 a 30 m, bersaglio fermo, guida di mira", distances: [18, 25, 30], wind: 1.2, motion: 0, sway: 0.7 },
   { id: "normale", label: "Normale", hint: "da 18 a 70 m, bersaglio che scorre", distances: [18, 25, 30, 40, 50, 60, 70], wind: 3, motion: 1, sway: 1 },
   { id: "esperto", label: "Esperto", hint: "da 40 a 90 m, vento forte, carrello veloce", distances: [40, 50, 60, 70, 90], wind: 4.5, motion: 1.45, sway: 1.35 },
 ];

@@ -9,10 +9,12 @@ import { ArcherAvatar } from "./archer-avatar";
 import { AppIcon, Glyph, type IconName } from "./icons";
 import { ArcherLightDefs, SceneBackdrop, isPainted, lightMode } from "./scene-2d";
 import { GameApron } from "./scene-apron";
-import { SCENES, isIndoor } from "@/lib/arcieri/scenes";
+import { SCENES, isIndoor, sceneById } from "@/lib/arcieri/scenes";
 import { ANIMALS, type Animal } from "@/lib/arcieri/sagome";
 import { GAME_LEVELS, GAME_MODES, GAME_STATIONS, levelOf, maxRound, modeOf, type GameLevel, type GameMode } from "@/lib/arcieri/game-modes";
 import { myGameRecords, saveGameRound } from "@/lib/arcieri/game.api";
+import { aimGain, impactOffset, pickScopeSpot, scopeView, spreadOf, targetRadius, viewScale, type Spot } from "@/lib/arcieri/game-view";
+import { MEDALS, keyGoal, keyStation, medalInfo, medalOf, milestoneLabel, nextMedal, paceVs, projected, streakAfter, type Medal } from "@/lib/arcieri/game-round";
 
 /**
  * Gioco della Home con il tuo arciere, nell'ambientazione scelta.
@@ -23,6 +25,10 @@ import { myGameRecords, saveGameRound } from "@/lib/arcieri/game.api";
  * Mondo in unità SVG 300×400 (contenitore 3:4, nessuna deformazione).
  * Tre bersagli (Bersaglio 10 anelli, Field 6-1, Sagome 8-5-0) e tre livelli; il record di ogni
  * combinazione si salva sul server a fine giro e compare nel profilo dell'arciere.
+ *
+ * Mentre miri si apre il cannocchiale: il bersaglio ingrandito con il mirino sopra; dopo il rilascio
+ * segue la freccia e resta sull'impatto. Il giro ha quattro piazzole chiave (5, 10, 15, 20) con un premio,
+ * il passo sul giro migliore, la serie d'oro e una medaglia alla fine.
  */
 const W = 300;
 const H = 400;
@@ -90,8 +96,21 @@ const maskOf = (src: string) => {
 type Hit = { dx: number; dy: number; score: number; x10: boolean };
 type Flight = { from: { x: number; y: number }; to: { x: number; y: number }; hit: Hit; t0: number; dur: number; arc: number; demo: boolean };
 type Draw = { t0: number; sx: number; sy: number; ax: number; ay: number; aim: { x: number; y: number }; demo: boolean; releaseAt?: number; /** inizio della preparazione (solo dimostrazione) */ prep?: number };
+/** cannocchiale: dove sta, da quando è aperto e quando si chiude (null finché si mira o la freccia vola) */
+type Scope = { spot: Spot; t0: number; closeAt: number | null };
 
-const radiusOf = (d: Dist) => 34 * Math.sqrt(18 / d);
+const radiusOf = (d: Dist) => targetRadius(d);
+/** il cannocchiale resta sull'impatto per questo tempo dopo che la freccia è arrivata (secondi) */
+const SCOPE_HOLD = 1.15;
+/** le prime frecce di chi non ha mai giocato hanno i consigli passo passo */
+const COACH_ARROWS = 6;
+/** fondo del cannocchiale, sfocato e poco saturo: l'ora del giorno si riconosce, ma non sembra un'altra scena */
+const SKY_TINT: Record<string, [string, string]> = {
+  mattina: ["#b9c6cf", "#e3e2da"],
+  pomeriggio: ["#aebdc9", "#dedbd0"],
+  tramonto: ["#7d7693", "#e2b99a"],
+  notte: ["#141c2c", "#2b3550"],
+};
 
 /** dove sta la sagoma rispetto al centro del cavalletto, in unità del mondo */
 function sagomaBox(a: Animal, R: number) {
@@ -177,8 +196,13 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
   const mode = modeOf(modeId);
   const level = levelOf(levelId);
   const [picker, setPicker] = useState(false);
-  // il pannello del campo si può ridurre a un bottone, e resta come lo si è lasciato
-  const [hudOpen, setHudOpen] = useLocalState<boolean>("aa-hud-open", true);
+  // il pannello del campo parte ridotto a un bottone (la scena resta libera: piazzola e frecce stanno accanto
+  // ai punti, vento e distanza sotto il bersaglio); chi lo apre lo ritrova aperto
+  const [hudOpen, setHudOpen] = useLocalState<boolean>("aa-hud-open", false);
+  // cannocchiale: si può spegnere dal pannello del bersaglio
+  const [scopeOn, setScopeOn] = useLocalState<boolean>("aa-game-scope", true);
+  // frecce tirate da te su questo telefono: le prime hanno i consigli passo passo
+  const [shotCount, setShotCount] = useLocalState<number>("aa-game-arrows", 0);
   const [hudForce, setHudForce] = useState(false);
   // su schermi bassi parte ridotto, così il bersaglio resta libero; se lo si apre, resta aperto
   const hudShown = hudOpen && (!tight || hudForce);
@@ -198,6 +222,10 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
   const comboKey = `${modeId}-${levelId}`;
   const best = bests[comboKey] ?? 0;
   const setBest = (v: number) => setBests((cur) => ({ ...cur, [comboKey]: v }));
+  // il giro migliore piazzola per piazzola (per il passo) e la medaglia più alta presa, per bersaglio e livello
+  const [splits, setSplits] = useLocalState<Record<string, number[]>>("aa-game-splits", {});
+  const [medals, setMedals] = useLocalState<Record<string, Medal>>("aa-game-medals", {});
+  const recordSplit = splits[comboKey] ?? null;
   useEffect(() => {
     try {
       const old = Number(localStorage.getItem("aa-game-best-giro") || 0);
@@ -207,14 +235,46 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
     }
     // su un telefono nuovo i record arrivano dal server
     myGameRecords()
-      .then((rows) => setBests((cur) => {
-        const next = { ...cur };
-        for (const r of rows) next[`${r.mode}-${r.level}`] = Math.max(next[`${r.mode}-${r.level}`] ?? 0, r.best);
-        return next;
-      }))
+      .then((rows) => {
+        setBests((cur) => {
+          const next = { ...cur };
+          for (const r of rows) next[`${r.mode}-${r.level}`] = Math.max(next[`${r.mode}-${r.level}`] ?? 0, r.best);
+          return next;
+        });
+        // il giro migliore salvato sul server: serve al passo anche su un telefono nuovo
+        setSplits((cur) => {
+          const next = { ...cur };
+          for (const r of rows) {
+            const key = `${r.mode}-${r.level}`;
+            const list = Array.isArray(r.stations) ? r.stations.map(Number) : [];
+            const mine = next[key];
+            if (list.length === STATIONS && list.every((v) => Number.isFinite(v)) && (!mine || mine.reduce((a, b) => a + b, 0) < r.best)) next[key] = list;
+          }
+          return next;
+        });
+        // le medaglie già meritate con i record di prima non danno un premio nuovo: si segnano e basta
+        setMedals((cur) => {
+          const next = { ...cur };
+          for (const r of rows) {
+            const key = `${r.mode}-${r.level}`;
+            const m = medalOf(r.best, maxRound(r.mode));
+            if (m && MEDALS.findIndex((x) => x.id === m) > MEDALS.findIndex((x) => x.id === next[key])) next[key] = m;
+          }
+          return next;
+        });
+      })
       .catch(() => undefined);
   }, []);
   const [saved, setSaved] = useState<{ record: boolean } | null>(null);
+  const [scope, setScope] = useState<Scope | null>(null);
+  // avviso breve sotto l'intestazione (rilascio troppo presto, trazione incompleta, premio preso)
+  const [notice, setNotice] = useState<{ text: string; until: number; prize?: boolean } | null>(null);
+  // serie d'oro in corso, la più lunga del giro e le piazzole chiave superate
+  const [streak, setStreak] = useState(0);
+  const runRef = useRef({ streak: 0, bestStreak: 0, keys: [] as number[], prizes: 0 });
+  // dito durante la mira: posizione, istante e velocità (per la sensibilità) e punto mirato aggiornato a ogni movimento
+  const finger = useRef({ x: 0, y: 0, at: 0, speed: 0 });
+  const aimRef = useRef({ x: 0, y: 0 });
   const [hits, setHits] = useState<Hit[]>([]);
   const [demoHits, setDemoHits] = useState<Hit[]>([]);
   const [flight, setFlight] = useState<Flight | null>(null);
@@ -280,7 +340,7 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
     try {
       const raw = localStorage.getItem(ROUND_KEY);
       if (raw) {
-        const r = JSON.parse(raw) as { station?: number; stations?: number[]; hits?: Hit[]; dist?: Dist; wind?: number; at?: number; combo?: string; count?: { tens: number; xs: number; misses: number }; animal?: string };
+        const r = JSON.parse(raw) as { station?: number; stations?: number[]; hits?: Hit[]; dist?: Dist; wind?: number; at?: number; combo?: string; count?: { tens: number; xs: number; misses: number }; animal?: string; run?: { streak?: number; bestStreak?: number; keys?: number[]; prizes?: number } };
         const fresh = typeof r.at === "number" && Date.now() - r.at < 7 * 86_400_000;
         const sameCombo = (r.combo ?? "fita-normale") === `${localStorage.getItem("aa-game-mode")?.replace(/"/g, "") || "fita"}-${localStorage.getItem("aa-game-level")?.replace(/"/g, "") || "normale"}`;
         if (r.count) countRef.current = { tens: Number(r.count.tens) || 0, xs: Number(r.count.xs) || 0, misses: Number(r.count.misses) || 0 };
@@ -294,6 +354,10 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
           setHits(hs);
           if (typeof r.dist === "number" && r.dist >= 10 && r.dist <= 90) setDist(r.dist);
           if (typeof r.wind === "number") setWind(r.wind);
+          if (r.run) {
+            runRef.current = { streak: Number(r.run.streak) || 0, bestStreak: Number(r.run.bestStreak) || 0, keys: Array.isArray(r.run.keys) ? r.run.keys.map(Number).filter((v) => Number.isFinite(v)) : [], prizes: Number(r.run.prizes) || 0 };
+            setStreak(runRef.current.streak);
+          }
           setPlaying(true);
         }
       }
@@ -306,7 +370,7 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
     if (!restored.current) return;
     try {
       if (!playing || stations.length >= STATIONS || (stations.length === 0 && hits.length === 0)) localStorage.removeItem(ROUND_KEY);
-      else localStorage.setItem(ROUND_KEY, JSON.stringify({ station, stations, hits: hits.length >= 3 ? [] : hits, dist, wind: rawWind, at: Date.now(), combo: comboKey, count: countRef.current, animal: animalId }));
+      else localStorage.setItem(ROUND_KEY, JSON.stringify({ station, stations, hits: hits.length >= 3 ? [] : hits, dist, wind: rawWind, at: Date.now(), combo: comboKey, count: countRef.current, animal: animalId, run: runRef.current }));
     } catch {
       /* memoria non disponibile */
     }
@@ -316,10 +380,17 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
     if (playing && total > best) setBest(total);
   }, [playing, total, best, comboKey]);
 
-  // posizione del bersaglio: fermo, o su un carrello che va avanti e indietro
-  const amp = motion.amp;
+  // posizione del bersaglio: fermo, o su un carrello che va avanti e indietro.
+  // Il bersaglio è più grande di prima: la corsa del carrello cresce uguale ma si ferma ai bordi del campo
+  // (a destra il bordo, a sinistra l'arco dell'arciere), e il centro della corsa si sposta quanto serve.
+  const zoom = viewScale(dist);
+  const halfW = box ? box.w / 2 : R * 1.18;
+  const cMax = W - 6 - halfW;
+  const cMin = 150 + halfW * 0.6;
+  const amp = moving ? Math.min(motion.amp * zoom, Math.max(0, (cMax - cMin) / 2)) : 0;
+  const midX = Math.min(BASE.x, cMax - amp);
   const speed = motion.speed + (dist - 18) / 160;
-  const targetAt = (time: number) => ({ x: BASE.x + (moving ? Math.sin(time * speed + motion.phase) * amp : 0), y: BASE.y });
+  const targetAt = (time: number) => ({ x: midX + (moving ? Math.sin(time * speed + motion.phase) * amp : 0), y: BASE.y });
   const goalAt = (time: number) => {
     const p = targetAt(time);
     return { x: p.x + goalOff.x, y: p.y + goalOff.y };
@@ -330,7 +401,7 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
 
   // orologio: fluido mentre si tende o la freccia vola, più lento a riposo (risparmia batteria)
   // (anche il ritorno a riposo dopo il tiro: a 4 fotogrammi al secondo andava a scatti)
-  const busy = draw != null || flight != null || (released != null && t - released < FOLLOW_S) || (thud != null && t - thud < 0.6);
+  const busy = draw != null || flight != null || (released != null && t - released < FOLLOW_S) || (thud != null && t - thud < 0.6) || scope != null || (notice != null && t < notice.until);
   useEffect(() => {
     const el = stage.current;
     if (!el || typeof IntersectionObserver === "undefined") return;
@@ -393,7 +464,7 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
 
   const pull = draw ? clamp((t - draw.t0) / DRAW_S, 0, 1) : 0;
   const hold = draw ? Math.max(0, t - draw.t0 - DRAW_S) : 0;
-  const swayA = ((draw?.demo ? 0.6 : 0.8) + Math.max(0, hold - 3) * 2.2 + (sky.weather === "pioggia" ? 0.5 : 0)) * level.sway;
+  const swayA = ((draw?.demo ? 0.6 : 0.8) + Math.max(0, hold - 3) * 2.2 + (sky.weather === "pioggia" ? 0.5 : 0)) * level.sway * zoom;
   const sway = draw ? { x: Math.sin(t * 1.7) * swayA + Math.sin(t * 4.1) * swayA * 0.25, y: Math.cos(t * 1.3) * swayA * 0.8 } : { x: 0, y: 0 };
   const sight = draw ? { x: draw.aim.x + sway.x, y: draw.aim.y + sway.y } : null;
 
@@ -401,14 +472,24 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
     const p = clamp((at - d.t0) / DRAW_S, 0, 1);
     setDraw(null);
     setReleased(at);
-    if (p < 0.25 || !sight) return;
-    const drift = wind * (dist / 18) * 1.4;
-    const drop = (1 - p) * (40 + dist * 0.8);
-    const spread = 0.6 + dist / 60;
+    if (p < 0.25 || !sight) {
+      // rilasciato subito: la freccia non parte. Prima non succedeva niente e non si capiva perché
+      if (!d.demo) {
+        setScope((sc) => (sc ? { ...sc, closeAt: at + 0.2 } : sc));
+        setNotice({ text: "Rilasciato troppo presto: tieni premuto finché il cerchio diventa verde", until: at + 2.6 });
+      }
+      return;
+    }
+    const off = impactOffset(wind, dist, p);
+    const spread = spreadOf(dist);
     const dur = 0.36 + dist / 170;
     const land = targetAt(at + dur);
-    const x = sight.x + drift + (Math.random() - 0.5) * spread * 2;
-    const y = sight.y + drop + (Math.random() - 0.5) * spread * 2;
+    const x = sight.x + off.dx + (Math.random() - 0.5) * spread * 2;
+    const y = sight.y + off.dy + (Math.random() - 0.5) * spread * 2;
+    if (!d.demo) {
+      setShotCount((n) => n + 1);
+      if (p < 0.85) setNotice({ text: "Trazione incompleta: la freccia cade bassa", until: at + dur + 2.2 });
+    }
     const dx = x - land.x;
     const dy = y - land.y;
     const { score, x10 } = scoreAt(dx, dy);
@@ -439,11 +520,11 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
       const sx = lefty ? -form.offX : form.offX;
       const out = Math.random() < form.missRate ? 1.25 : 0;
       const ang = Math.random() * Math.PI * 2;
-      ax = land.x - wind * (dist / 18) * 1.1 + sx * Rg + g() * form.spread * Rg * 0.72 + Math.cos(ang) * out * Rg;
+      ax = land.x - wind * (dist / 18) * 1.1 * zoom + sx * Rg + g() * form.spread * Rg * 0.72 + Math.cos(ang) * out * Rg;
       ay = land.y + form.offY * Rg + g() * form.spread * Rg * 0.72 + Math.sin(ang) * out * Rg;
     } else {
       const err = Rg * 0.32;
-      ax = land.x - wind * (dist / 18) * 1.1 + (Math.random() - 0.5) * err * 2;
+      ax = land.x - wind * (dist / 18) * 1.1 * zoom + (Math.random() - 0.5) * err * 2;
       ay = land.y + (Math.random() - 0.5) * err * 2;
     }
     setDraw({ t0: start, sx: 0, sy: 0, ax, ay, aim: { x: ax, y: ay }, demo: true, releaseAt: start + DRAW_S + 0.9 + Math.random() * 0.5, prep });
@@ -451,6 +532,12 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
   useEffect(() => {
     if (draw?.demo && draw.releaseAt && t >= draw.releaseAt) shoot(draw, t);
   }, [t, draw]);
+
+  // il cannocchiale si chiude dopo l'impatto (o se non c'è più niente da guardare); gli avvisi scadono
+  useEffect(() => {
+    if (scope && ((scope.closeAt != null && t >= scope.closeAt) || (scope.closeAt == null && !draw && !flight))) setScope(null);
+    if (notice && t >= notice.until) setNotice(null);
+  }, [t, scope, notice, draw, flight]);
 
   // la freccia in volo
   let flyPos: { x: number; y: number; ang: number; k: number } | null = null;
@@ -483,6 +570,16 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
     if (h.score === 0) countRef.current.misses += 1;
     else if (h.score === mode.perArrow) countRef.current.tens += 1;
     if (h.x10) countRef.current.xs += 1;
+    // il cannocchiale resta sull'impatto, poi si chiude
+    setScope((sc) => (sc ? { ...sc, closeAt: now() + SCOPE_HOLD } : sc));
+    // serie d'oro: frecce di fila nel giallo (o nella zona vitale)
+    const run = runRef.current;
+    run.streak = streakAfter(run.streak, h.score, modeId);
+    run.bestStreak = Math.max(run.bestStreak, run.streak);
+    setStreak(run.streak);
+    const day = today();
+    if (run.streak === 6) prize(1, "Serie d'oro di 6 frecce", `serie6-${day}`);
+    if (run.streak === 12) prize(2, "Serie d'oro di 12 frecce", `serie12-${day}`);
     setHits(next);
     if (next.length === 3) finish(next);
     try {
@@ -492,30 +589,68 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
     }
   };
 
+  /** punti esperienza di un premio del gioco: una volta sola per chiave, con un avviso breve */
+  const prize = (n: number, why: string, once: string) => {
+    if (readXp().log.some((l) => l.why === once)) return;
+    award(n, why, once);
+    runRef.current.prizes += n;
+    const at = now();
+    setNotice((cur) => (cur?.prize && at < cur.until ? { text: `${cur.text} · ${why} +${n}`, until: at + 3.6, prize: true } : { text: `${why}: +${n} punti esperienza`, until: at + 3.6, prize: true }));
+  };
+
   const finish = (list: Hit[]) => {
     const sum = list.reduce((a, h) => a + h.score, 0);
     const all = [...stationsRef.current, sum];
     stationsRef.current = all;
     setStations(all);
+    const day = today();
+    // piazzola chiave superata: premio (una volta al giorno per ognuna delle quattro)
+    const key = keyStation(all.length, level);
+    if (key && sum >= keyGoal(perStation)) {
+      if (!runRef.current.keys.includes(key.n)) runRef.current.keys.push(key.n);
+      prize(1, `Piazzola chiave «${key.title}»`, `chiave-${day}-${key.n}`);
+    }
+    // piazzola perfetta: fino a tre premi al giorno
+    if (sum === perStation) {
+      for (let i = 1; i <= 3; i++) {
+        const once = `perfetta-${day}-${i}`;
+        if (readXp().log.some((l) => l.why === once)) continue;
+        prize(1, "Piazzola perfetta", once);
+        break;
+      }
+    }
+    // il riepilogo aspetta che il cannocchiale si chiuda
+    const wait = scopeOn ? SCOPE_HOLD * 1000 : 0;
     if (all.length < STATIONS) {
-      // breve riepilogo della piazzola, poi si cammina alla prossima
-      window.setTimeout(() => nextStation(), 1700);
+      // breve riepilogo della piazzola (un po' più lungo ai traguardi), poi si cammina alla prossima
+      window.setTimeout(() => nextStation(), wait + (key ? 2600 : 1700));
       return;
     }
     const round = all.reduce((a, b) => a + b, 0);
     const k = round / maxRound(modeId);
     // punti esperienza: al massimo tre giri al giorno
-    const day = today();
     for (let i = 1; i <= 3; i++) {
       const once = `giro-${day}-${i}`;
       if (readXp().log.some((l) => l.why === once)) continue;
       award(k >= 0.9 ? 8 : k >= 0.75 ? 6 : k >= 0.58 ? 4 : 2, "Giro di 20 piazzole", once);
       break;
     }
+    // giro migliore piazzola per piazzola: è il riferimento del passo nei giri dopo
+    const before = (recordSplit ?? []).reduce((a, b) => a + b, 0);
+    if (!recordSplit || recordSplit.length !== STATIONS || round > before) setSplits((cur) => ({ ...cur, [comboKey]: all }));
+    // medaglia: premio la prima volta che si prende, per bersaglio e livello
+    const medal = medalOf(round, maxRound(modeId));
+    if (medal && MEDALS.findIndex((m) => m.id === medal) > MEDALS.findIndex((m) => m.id === medals[comboKey])) {
+      setMedals((cur) => ({ ...cur, [comboKey]: medal }));
+      prize([2, 4, 6, 10][MEDALS.findIndex((m) => m.id === medal)] ?? 2, `Medaglia ${medalInfo(medal).of}`, `medaglia-${comboKey}-${medal}`);
+    }
     // il record va sul server, con il dettaglio: si vede nel profilo dell'arciere
     setSaved(null);
     saveGameRound({ data: { mode: modeId, level: levelId, stations: all, ...countRef.current } })
-      .then((r) => setSaved({ record: r.record }))
+      .then((r) => {
+        setSaved({ record: r.record });
+        if (r.record) prize(3, "Nuovo record al gioco", `record-${today()}`);
+      })
       .catch(() => undefined);
   };
 
@@ -546,15 +681,36 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
     setReleased(null);
     const t0 = now();
     setT(t0);
+    finger.current = { x: w.x, y: w.y, at: t0, speed: 0 };
+    aimRef.current = { x: ax, y: ay };
+    setNotice(null);
     setDraw({ t0, sx: w.x, sy: w.y, ax, ay, aim: { x: ax, y: ay }, demo: false });
+    // cannocchiale: lontano dal dito, mai sul bersaglio (né sulla corsa del carrello), dentro la parte di campo che si vede
+    if (scopeOn) {
+      const gh = stage.current?.getBoundingClientRect().height || 1;
+      const left = box ? midX + box.left - amp : midX - halfW - amp;
+      const right = box ? midX + box.left + box.w + amp : midX + halfW + amp;
+      const top = box ? BASE.y + Math.min(box.top, goalOff.y - Rg) : BASE.y - halfW;
+      setScope({ spot: pickScopeSpot({ finger: w, target: { left, right, top, bottom: 302 }, visibleTop: (crop / gh) * H }) ?? { x: 198, y: 132, r: 44 }, t0, closeAt: null });
+    } else setScope(null);
   };
   const onMove = (e: RPointerEvent) => {
     if (!draw || draw.demo) return;
-    lastTouch.current = now();
+    const at = now();
+    lastTouch.current = at;
     wake();
     const w = toWorld(e.clientX, e.clientY);
-    const k = 0.45;
-    setDraw({ ...draw, aim: { x: clamp(draw.ax + (w.x - draw.sx) * k, BASE.x - 120, BASE.x + 60), y: clamp(draw.ay + (w.y - draw.sy) * k, BASE.y - 100, BASE.y + 80) } });
+    // sensibilità secondo la velocità del dito: piano = regolazione fine sugli anelli, veloce = spostamento ampio
+    const f = finger.current;
+    const dx = w.x - f.x;
+    const dy = w.y - f.y;
+    const dt = Math.max(0.004, at - f.at);
+    const speed = f.speed * 0.6 + (Math.hypot(dx, dy) / dt) * 0.4;
+    finger.current = { x: w.x, y: w.y, at, speed };
+    const k = aimGain(speed);
+    aimRef.current = { x: clamp(aimRef.current.x + dx * k, BASE.x - 120, BASE.x + 60), y: clamp(aimRef.current.y + dy * k, BASE.y - 100, BASE.y + 80) };
+    const aim = aimRef.current;
+    setDraw((d) => (d && !d.demo ? { ...d, aim: { x: aim.x, y: aim.y } } : d));
   };
   const onUp = () => {
     lastTouch.current = now();
@@ -563,30 +719,45 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
     shoot(draw, now());
   };
 
-  // nuova piazzola: distanza, vento e movimento del bersaglio cambiano
-  const freshStation = () => {
+  // nuova piazzola: distanza, vento e movimento del bersaglio cambiano. Nelle piazzole chiave (5, 10, 15, 20)
+  // la prova è fissata: vento al massimo del livello, la distanza più lunga, il carrello al massimo
+  const freshStation = (n: number, L = level) => {
+    const key = keyStation(n, L);
     hitsRef.current = [];
     setHits([]);
     setPop(null);
-    setWind(randomWind(level.wind));
-    setDist((d) => randomDist(level.distances, d));
-    setMotion(newMotion(level.motion));
+    setScope(null);
+    setWind(key?.wind ? (Math.random() < 0.5 ? -1 : 1) * L.wind : randomWind(L.wind));
+    setDist((d) => (key?.far ? Math.max(...L.distances) : randomDist(L.distances, d)));
+    setMotion(key?.fast ? { amp: 36 * L.motion, speed: 0.95 * Math.max(1, L.motion), phase: Math.random() * 6 } : newMotion(L.motion));
     setAnimalId((a) => randomAnimal(a));
+    // il vento della piazzola chiave serve all'aperto
+    if (key?.wind) setScene((cur) => {
+      if (!isIndoor(cur)) return cur;
+      const open = SCENES.filter((sc) => !sc.indoor);
+      return open[Math.floor(Math.random() * open.length)]?.id ?? cur;
+    });
   };
   const nextStation = () => {
     if (stationsRef.current.length >= STATIONS) return;
     nextScene();
     setStation(stationsRef.current.length + 1);
-    freshStation();
+    freshStation(stationsRef.current.length + 1);
+  };
+  const resetRun = () => {
+    runRef.current = { streak: 0, bestStreak: 0, keys: [], prizes: 0 };
+    setStreak(0);
+    setNotice(null);
   };
   const again = () => {
     nextScene();
+    resetRun();
     countRef.current = { tens: 0, xs: 0, misses: 0 };
     setSaved(null);
     stationsRef.current = [];
     setStations([]);
     setStation(1);
-    freshStation();
+    freshStation(1);
   };
   // altro bersaglio o livello: si ricomincia il giro con le regole nuove
   const choose = (m: GameMode, l: GameLevel) => {
@@ -594,6 +765,8 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
     setModeId(m);
     setLevelId(l);
     setPicker(false);
+    resetRun();
+    setScope(null);
     countRef.current = { tens: 0, xs: 0, misses: 0 };
     stationsRef.current = [];
     setStations([]);
@@ -642,6 +815,118 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
   const shownHits = playing ? hits : demoHits;
   // la manica pende quando non c'è vento e si alza quando soffia
   const droop = clamp(75 - Math.abs(wind) * 24, 4, 75);
+  // giro: passo sul giro migliore, proiezione, piazzola chiave, medaglia del record
+  const pace = playing ? paceVs(stations, recordSplit) : null;
+  const proj = projected(stations, STATIONS);
+  const keyNow = keyStation(station, level);
+  const keyTarget = keyGoal(perStation);
+  const bestMedal = medals[comboKey] ?? medalOf(bestHere, maxRound(modeId));
+  const windWord = (wind > 0) !== lefty ? "destra" : "sinistra";
+  const awayWord = (wind > 0) !== lefty ? "sinistra" : "destra";
+  const windText = indoor ? "al chiuso" : `${Math.abs(wind).toFixed(1).replace(".", ",")} m/s ${wind === 0 ? "" : (wind > 0) !== lefty ? "→" : "←"}`;
+  // guida del livello Facile: dove arriva la freccia con questo vento e questa trazione
+  const guide = sight && draw && !draw.demo && levelId === "facile" ? (() => {
+    const o = impactOffset(wind, dist, pull);
+    return { x: sight.x + o.dx, y: sight.y + o.dy };
+  })() : null;
+  // una riga di consigli sotto l'intestazione: una cosa per volta
+  const coach = (() => {
+    if (draw && !draw.demo && pull >= 1 && hold > 3) return "Il braccio si stanca: tira o rilassa";
+    if (notice && t < notice.until) return notice.text;
+    if (draw && !draw.demo && shotCount < COACH_ARROWS) {
+      if (pull < 1) return "Tieni premuto: l'arco si tende";
+      if (guide) return "Porta il rombo giallo sul centro, poi lascia";
+      if (Math.abs(wind) >= 0.8) return `Vento verso ${windWord}: mira a ${awayWord}, poi lascia`;
+      return "Cerchio verde: trascina per mirare, poi lascia";
+    }
+    if (playing && keyNow && hits.length === 0 && !draw && !flight && !stationDone && !picker) return `Piazzola chiave · ${keyNow.title}: ${keyNow.hint}. Premio con ${keyTarget} punti`;
+    return null;
+  })();
+
+  // il bersaglio (cavalletto, paglione o sagoma, frecce piantate), il mirino e la freccia in volo si disegnano
+  // due volte: nella scena e, ingranditi, nel cannocchiale
+  const standArt = (
+    <>
+      {box ? null : <path d={`M${BASE.x - R * 0.8} ${BASE.y + R * 0.8} L${BASE.x - R * 1.05} 302 M${BASE.x + R * 0.8} ${BASE.y + R * 0.8} L${BASE.x + R * 1.05} 302 M${BASE.x} ${BASE.y + R} L${BASE.x + R * 0.3} 300`} stroke="#5b3d22" strokeWidth={Math.max(2, R * 0.09)} strokeLinecap="round" />}
+      {moving ? [-1, 1].map((sd) => <circle key={sd} cx={BASE.x + sd * R * 0.9} cy="302" r="3" fill="#2a2f35" stroke="#9aa0a6" strokeWidth="0.8" />) : null}
+    </>
+  );
+  const faceArt = (
+    <>
+      {box ? (
+        // sagoma: l'animale in piedi sul prato, senza paglione
+        <g>
+          <image href={animal.src} x={BASE.x + box.left} y={BASE.y + box.top} width={box.w} height={box.h} preserveAspectRatio="none" />
+        </g>
+      ) : (
+        <>
+          <rect x={BASE.x - R * 1.18 + 2} y={BASE.y - R * 1.18 + 3} width={R * 2.36} height={R * 2.36} rx={R * 0.25} fill="#5b3d22" opacity="0.6" />
+          <rect x={BASE.x - R * 1.18} y={BASE.y - R * 1.18} width={R * 2.36} height={R * 2.36} rx={R * 0.25} fill="url(#gm-straw)" stroke="#7d5a2a" strokeWidth="1" />
+          {Array.from({ length: 7 }, (_, i) => <path key={i} d={`M${BASE.x - R * 1.15} ${BASE.y - R + i * R * 0.34} h${R * 2.3}`} stroke="#8e6a33" strokeOpacity="0.35" strokeWidth="0.7" />)}
+          {modeId === "field"
+            ? FIELD.map((c, i) => <circle key={i} cx={BASE.x} cy={BASE.y} r={R * (1 - i / 6)} fill={c} stroke={c === "#e6b325" ? "#1a1c1e" : "#f4f1ea"} strokeWidth={0.5} strokeOpacity="0.8" />)
+            : RINGS.map((c, i) => <circle key={i} cx={BASE.x} cy={BASE.y} r={R * (1 - i / 10)} fill={c} stroke={i < 2 ? "#1a1c1e" : i < 4 ? "#f4f1ea" : "#1a1c1e"} strokeWidth={0.35} strokeOpacity="0.6" />)}
+          {modeId === "field" ? <circle cx={BASE.x} cy={BASE.y} r={R / 12} fill="none" stroke="#1a1c1e" strokeWidth="0.4" /> : null}
+          <path d={`M${BASE.x - 1.5} ${BASE.y} h3 M${BASE.x} ${BASE.y - 1.5} v3`} stroke="#1a1c1e" strokeWidth="0.4" />
+        </>
+      )}
+      {shownHits.map((h, i) =>
+        h.score > 0 ? (
+          <g key={i} opacity={playing ? 1 : 0.85}>
+            <circle cx={BASE.x + h.dx} cy={BASE.y + h.dy} r="1.1" fill="#101214" />
+            <line x1={BASE.x + h.dx} y1={BASE.y + h.dy} x2={BASE.x + h.dx - 8} y2={BASE.y + h.dy + 2.6} stroke={look.shaft || "#1d1f22"} strokeWidth="1.4" strokeLinecap="round" />
+            <path d={`M${BASE.x + h.dx - 8} ${BASE.y + h.dy + 2.6} l-3.8 -2.8 l1.5 3.8 z`} fill={look.fletch} />
+            <path d={`M${BASE.x + h.dx - 8} ${BASE.y + h.dy + 2.6} l-2.5 3.2 l2.8 -0.4 z`} fill={look.cock} />
+          </g>
+        ) : null,
+      )}
+    </>
+  );
+  const sightColor = pull >= 1 ? "#7CFFB2" : "#fff";
+  // mirino: piccolo, solo quando giochi tu; nel livello Facile anche il punto d'arrivo previsto (rombo giallo)
+  const sightArt = sight && !draw?.demo ? (
+    <g opacity={0.45 + pull * 0.55}>
+      <circle cx={sight.x} cy={sight.y} r={2.6 + (1 - pull) * 5} fill="none" stroke={sightColor} strokeWidth="0.8" />
+      <circle cx={sight.x} cy={sight.y} r="0.6" fill={sightColor} />
+      <path d={`M${sight.x - 6} ${sight.y} h2.6 M${sight.x + 3.4} ${sight.y} h2.6 M${sight.x} ${sight.y - 6} v2.6 M${sight.x} ${sight.y + 3.4} v2.6`} stroke={sightColor} strokeWidth="0.7" />
+      {guide ? (
+        <g>
+          {Math.hypot(guide.x - sight.x, guide.y - sight.y) > 4 ? <line x1={sight.x} y1={sight.y} x2={guide.x} y2={guide.y} stroke="#ffd27a" strokeWidth="0.6" strokeDasharray="1.6 1.6" strokeOpacity="0.9" /> : null}
+          <path d={`M${guide.x} ${guide.y - 2.6} l2.6 2.6 l-2.6 2.6 l-2.6 -2.6 z`} fill="#ffd27a" stroke="#1a1c1e" strokeWidth="0.5" />
+        </g>
+      ) : null}
+    </g>
+  ) : null;
+  // freccia in volo con scia
+  const arrowArt = flyPos ? (
+    <g transform={`translate(${flyPos.x} ${flyPos.y}) rotate(${flyPos.ang}) scale(${flyPos.k})`}>
+      {fire ? (
+        // privilegio "Freccia infuocata": scia di fuoco
+        <g>
+          <path d="M-64 0 L-8 0" stroke="#ff6a1a" strokeOpacity="0.35" strokeWidth="7" strokeLinecap="round" />
+          <path d="M-52 0 L-8 0" stroke="#ffb02e" strokeOpacity="0.7" strokeWidth="3.6" strokeLinecap="round" />
+          <path d="M-36 0 L-8 0" stroke="#fff3b0" strokeOpacity="0.9" strokeWidth="1.6" strokeLinecap="round" />
+          {[0, 1, 2, 3].map((i) => <circle key={i} cx={-20 - i * 11 - ((t * 60) % 11)} cy={Math.sin(t * 30 + i * 2) * 2.2} r={1.6 - i * 0.3} fill="#ffcf5a" opacity={0.8 - i * 0.18} />)}
+        </g>
+      ) : (
+        <path d="M-46 0 L-8 0" stroke="#fff" strokeOpacity="0.22" strokeWidth="3.4" strokeLinecap="round" />
+      )}
+      <line x1="-30" y1="0" x2="6" y2="0" stroke={look.shaft || "#1d1f22"} strokeWidth="1.6" />
+      <path d="M6 -1.6 L11 0 L6 1.6 Z" fill="#cfd6dd" />
+      <path d="M-30 0 L-25 -3.6 L-19 -3 L-18 0 Z" fill={look.cock} />
+      <path d="M-30 0 L-25 3.6 L-19 3 L-18 0 Z" fill={look.fletch} />
+    </g>
+  ) : null;
+  const puffArt = puff && t - puff.t0 < 0.5 ? (
+    // sbuffo di paglia: calcolato a ogni fotogramma insieme al resto, senza animazioni CSS dentro l'SVG
+    // (l'orologio della scena può essere un filo indietro rispetto all'impatto: mai tempi negativi)
+    <g opacity={(1 - Math.max(0, t - puff.t0) / 0.5).toFixed(2)}>
+      {[0, 1, 2, 3, 4, 5].map((i) => {
+        const k = 0.6 + (Math.max(0, t - puff.t0) / 0.5) * 1.8;
+        return <circle key={i} cx={puff.x + Math.cos(i) * 4 * k} cy={puff.y + Math.sin(i * 1.7) * 3 * k} r={1.4 * k} fill="#e2c58c" />;
+      })}
+    </g>
+  ) : null;
 
   // vento e distanza: il pannello del campo aperto, oppure il bottone piccolo all'altezza dei piedi dell'arciere
   const fieldPanel = (
@@ -718,79 +1003,17 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
           </g>
         </g>
         {/* binario del bersaglio mobile */}
-        {moving ? <path d={`M${BASE.x - amp - 30} 302 H${BASE.x + amp + 30}`} stroke="#5b3d22" strokeWidth="2.4" strokeLinecap="round" /> : null}
+        {moving ? <path d={`M${midX - amp - 30} 302 H${midX + amp + 30}`} stroke="#5b3d22" strokeWidth="2.4" strokeLinecap="round" /> : null}
         {/* paglione su cavalletto */}
         <g ref={targetG} transform={`translate(${(T.x - BASE.x + wobble).toFixed(2)} 0)`}>
           <ellipse cx={BASE.x + 3} cy={302} rx={box ? box.w * 0.45 : R * 1.6} ry="4" fill="#000" opacity="0.3" />
           <circle cx={BASE.x + goalOff.x} cy={BASE.y + goalOff.y} r={R * 1.9} fill="url(#gm-glow)" className="aa-target-glow" />
-          {box ? null : <path d={`M${BASE.x - R * 0.8} ${BASE.y + R * 0.8} L${BASE.x - R * 1.05} 302 M${BASE.x + R * 0.8} ${BASE.y + R * 0.8} L${BASE.x + R * 1.05} 302 M${BASE.x} ${BASE.y + R} L${BASE.x + R * 0.3} 300`} stroke="#5b3d22" strokeWidth={Math.max(2, R * 0.09)} strokeLinecap="round" />}
-          {moving ? [-1, 1].map((s) => <circle key={s} cx={BASE.x + s * R * 0.9} cy="302" r="3" fill="#2a2f35" stroke="#9aa0a6" strokeWidth="0.8" />) : null}
-          {box ? (
-            // sagoma: l'animale in piedi sul prato, senza paglione
-            <g>
-              <image href={animal.src} x={BASE.x + box.left} y={BASE.y + box.top} width={box.w} height={box.h} preserveAspectRatio="none" />
-            </g>
-          ) : (
-            <>
-              <rect x={BASE.x - R * 1.18 + 2} y={BASE.y - R * 1.18 + 3} width={R * 2.36} height={R * 2.36} rx={R * 0.25} fill="#5b3d22" opacity="0.6" />
-              <rect x={BASE.x - R * 1.18} y={BASE.y - R * 1.18} width={R * 2.36} height={R * 2.36} rx={R * 0.25} fill="url(#gm-straw)" stroke="#7d5a2a" strokeWidth="1" />
-              {Array.from({ length: 7 }, (_, i) => <path key={i} d={`M${BASE.x - R * 1.15} ${BASE.y - R + i * R * 0.34} h${R * 2.3}`} stroke="#8e6a33" strokeOpacity="0.35" strokeWidth="0.7" />)}
-              {modeId === "field"
-                ? FIELD.map((c, i) => <circle key={i} cx={BASE.x} cy={BASE.y} r={R * (1 - i / 6)} fill={c} stroke={c === "#e6b325" ? "#1a1c1e" : "#f4f1ea"} strokeWidth={0.5} strokeOpacity="0.8" />)
-                : RINGS.map((c, i) => <circle key={i} cx={BASE.x} cy={BASE.y} r={R * (1 - i / 10)} fill={c} stroke={i < 2 ? "#1a1c1e" : i < 4 ? "#f4f1ea" : "#1a1c1e"} strokeWidth={0.35} strokeOpacity="0.6" />)}
-              {modeId === "field" ? <circle cx={BASE.x} cy={BASE.y} r={R / 12} fill="none" stroke="#1a1c1e" strokeWidth="0.4" /> : null}
-              <path d={`M${BASE.x - 1.5} ${BASE.y} h3 M${BASE.x} ${BASE.y - 1.5} v3`} stroke="#1a1c1e" strokeWidth="0.4" />
-            </>
-          )}
-          {shownHits.map((h, i) =>
-            h.score > 0 ? (
-              <g key={i} opacity={playing ? 1 : 0.85}>
-                <circle cx={BASE.x + h.dx} cy={BASE.y + h.dy} r="1.1" fill="#101214" />
-                <line x1={BASE.x + h.dx} y1={BASE.y + h.dy} x2={BASE.x + h.dx - 8} y2={BASE.y + h.dy + 2.6} stroke={look.shaft || "#1d1f22"} strokeWidth="1.4" strokeLinecap="round" />
-                <path d={`M${BASE.x + h.dx - 8} ${BASE.y + h.dy + 2.6} l-3.8 -2.8 l1.5 3.8 z`} fill={look.fletch} />
-                <path d={`M${BASE.x + h.dx - 8} ${BASE.y + h.dy + 2.6} l-2.5 3.2 l2.8 -0.4 z`} fill={look.cock} />
-              </g>
-            ) : null,
-          )}
+          {standArt}
+          {faceArt}
         </g>
-        {/* mirino: piccolo, solo quando giochi tu */}
-        {sight && !draw?.demo ? (
-          <g opacity={0.45 + pull * 0.55}>
-            <circle cx={sight.x} cy={sight.y} r={2.6 + (1 - pull) * 5} fill="none" stroke={pull >= 1 ? "#7CFFB2" : "#fff"} strokeWidth="0.8" />
-            <circle cx={sight.x} cy={sight.y} r="0.6" fill={pull >= 1 ? "#7CFFB2" : "#fff"} />
-            <path d={`M${sight.x - 6} ${sight.y} h2.6 M${sight.x + 3.4} ${sight.y} h2.6 M${sight.x} ${sight.y - 6} v2.6 M${sight.x} ${sight.y + 3.4} v2.6`} stroke={pull >= 1 ? "#7CFFB2" : "#fff"} strokeWidth="0.7" />
-          </g>
-        ) : null}
-        {/* freccia in volo con scia */}
-        {flyPos ? (
-          <g transform={`translate(${flyPos.x} ${flyPos.y}) rotate(${flyPos.ang}) scale(${flyPos.k})`}>
-            {fire ? (
-              // privilegio "Freccia infuocata": scia di fuoco
-              <g>
-                <path d="M-64 0 L-8 0" stroke="#ff6a1a" strokeOpacity="0.35" strokeWidth="7" strokeLinecap="round" />
-                <path d="M-52 0 L-8 0" stroke="#ffb02e" strokeOpacity="0.7" strokeWidth="3.6" strokeLinecap="round" />
-                <path d="M-36 0 L-8 0" stroke="#fff3b0" strokeOpacity="0.9" strokeWidth="1.6" strokeLinecap="round" />
-                {[0, 1, 2, 3].map((i) => <circle key={i} cx={-20 - i * 11 - ((t * 60) % 11)} cy={Math.sin(t * 30 + i * 2) * 2.2} r={1.6 - i * 0.3} fill="#ffcf5a" opacity={0.8 - i * 0.18} />)}
-              </g>
-            ) : (
-              <path d="M-46 0 L-8 0" stroke="#fff" strokeOpacity="0.22" strokeWidth="3.4" strokeLinecap="round" />
-            )}
-            <line x1="-30" y1="0" x2="6" y2="0" stroke={look.shaft || "#1d1f22"} strokeWidth="1.6" />
-            <path d="M6 -1.6 L11 0 L6 1.6 Z" fill="#cfd6dd" />
-            <path d="M-30 0 L-25 -3.6 L-19 -3 L-18 0 Z" fill={look.cock} />
-            <path d="M-30 0 L-25 3.6 L-19 3 L-18 0 Z" fill={look.fletch} />
-          </g>
-        ) : null}
-        {puff && t - puff.t0 < 0.5 ? (
-          // sbuffo di paglia: calcolato a ogni fotogramma insieme al resto, senza animazioni CSS dentro l'SVG
-          // (l'orologio della scena può essere un filo indietro rispetto all'impatto: mai tempi negativi)
-          <g opacity={(1 - Math.max(0, t - puff.t0) / 0.5).toFixed(2)}>
-            {[0, 1, 2, 3, 4, 5].map((i) => {
-              const k = 0.6 + (Math.max(0, t - puff.t0) / 0.5) * 1.8;
-              return <circle key={i} cx={puff.x + Math.cos(i) * 4 * k} cy={puff.y + Math.sin(i * 1.7) * 3 * k} r={1.4 * k} fill="#e2c58c" />;
-            })}
-          </g>
-        ) : null}
+        {sightArt}
+        {arrowArt}
+        {puffArt}
         <rect width={W} height={H} fill="url(#gm-vig)" pointerEvents="none" />
       </svg>
 
@@ -829,6 +1052,82 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
         </span>
       ) : null}
 
+      {/* cannocchiale: mentre miri il bersaglio ingrandito con il mirino sopra; dopo il rilascio si allarga per
+          prendere la freccia, la segue e resta sull'impatto. Si apre lontano dal dito e mai sul bersaglio */}
+      {scope ? (() => {
+        const k = Math.min(clamp((t - scope.t0) / 0.14, 0, 1), scope.closeAt != null ? clamp((scope.closeAt - t) / 0.22, 0, 1) : 1);
+        if (k <= 0) return null;
+        const goal = { x: T.x + goalOff.x, y: T.y + goalOff.y };
+        // ingrandisce davvero: inquadra dal centro fino all'anello 3 (nelle sagome la zona del cuore e il petto)
+        const half = box ? Math.max(Rg * 1.6, box.w * 0.22) : R * 0.8;
+        // mentre miri, se il mirino esce dall'inquadratura il cannocchiale lo segue
+        let focus = goal;
+        if (sight && draw && !draw.demo) {
+          const dx = sight.x - goal.x;
+          const dy = sight.y - goal.y;
+          const d = Math.hypot(dx, dy);
+          const lim = half * 0.7;
+          if (d > lim) focus = { x: goal.x + (dx / d) * (d - lim), y: goal.y + (dy / d) * (d - lim) };
+        }
+        // dopo l'impatto resta sulla freccia arrivata (anche se è finita sugli anelli esterni o fuori)
+        const lastHit = !flight && !draw && hitsRef.current.length ? hitsRef.current[hitsRef.current.length - 1] : null;
+        const arrowPos = flyPos ? { x: flyPos.x, y: flyPos.y } : lastHit ? { x: T.x + lastHit.dx, y: T.y + lastHit.dy } : null;
+        const v = scopeView({ goal: focus, half, arrow: arrowPos, u: flight ? clamp((t - flight.t0) / flight.dur, 0, 1) : 1 });
+        const tint = indoor ? ["#343a44", "#6b655c"] : SKY_TINT[sky.tod] ?? SKY_TINT.pomeriggio;
+        const ground = sceneById(scene).ground;
+        const x0 = v.cx - v.half;
+        const y0 = v.cy - v.half;
+        const side = v.half * 2;
+        const landedNow = !flight && thud != null && t - thud < SCOPE_HOLD + 0.3 && pop != null;
+        return (
+          <div aria-hidden className="aa-scope pointer-events-none absolute z-[3]" style={{ ...pct(scope.spot.x, scope.spot.y), width: `${((scope.spot.r * 2) / W) * 100}%`, aspectRatio: "1 / 1", transform: `translate(-50%, -50%) scale(${(0.82 + 0.18 * k).toFixed(3)})`, opacity: Number(k.toFixed(2)) }}>
+            <div className="absolute inset-0 overflow-hidden rounded-full">
+              <svg viewBox={`${x0.toFixed(2)} ${y0.toFixed(2)} ${side.toFixed(2)} ${side.toFixed(2)}`} className={`h-full w-full ${lefty ? "aa-mirror" : ""}`}>
+                <defs>
+                  <linearGradient id="gm-scope-sky" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stopColor={tint[0]} />
+                    <stop offset="1" stopColor={tint[1]} />
+                  </linearGradient>
+                  <radialGradient id="gm-scope-vig">
+                    <stop offset="0.72" stopColor="#000" stopOpacity="0" />
+                    <stop offset="1" stopColor="#000" stopOpacity="0.5" />
+                  </radialGradient>
+                </defs>
+                <rect x={x0} y={y0} width={side} height={side} fill="url(#gm-scope-sky)" />
+                {y0 + side > 296 ? <rect x={x0} y={296} width={side} height={y0 + side - 296} fill={ground[0]} /> : null}
+                {y0 + side > 312 ? <rect x={x0} y={312} width={side} height={y0 + side - 312} fill={ground[1]} /> : null}
+                {moving ? <path d={`M${midX - amp - 30} 302 H${midX + amp + 30}`} stroke="#5b3d22" strokeWidth="2.4" strokeLinecap="round" /> : null}
+                <g transform={`translate(${(T.x - BASE.x + wobble).toFixed(2)} 0)`}>
+                  {standArt}
+                  {faceArt}
+                </g>
+                {sightArt}
+                {arrowArt}
+                {puffArt}
+                <rect x={x0} y={y0} width={side} height={side} fill="url(#gm-scope-vig)" />
+                {/* tacche del reticolo */}
+                <path d={`M${x0} ${v.cy} h${side * 0.07} M${x0 + side} ${v.cy} h${-side * 0.07} M${v.cx} ${y0} v${side * 0.07} M${v.cx} ${y0 + side} v${-side * 0.07}`} stroke="#fff" strokeOpacity="0.75" strokeWidth={side * 0.008} />
+              </svg>
+            </div>
+            <span className="aa-scope-ring absolute inset-0 rounded-full" />
+            {landedNow && pop ? <b className="aa-game-score absolute bottom-[5%] left-1/2 min-w-[2.2rem] -translate-x-1/2 rounded-full bg-black/60 px-2 text-center text-xl leading-tight text-[#ffe08a]">{pop.text}</b> : null}
+          </div>
+        );
+      })() : null}
+
+      {/* vento e distanza sotto il bersaglio, dove si guarda mentre si mira (se il pannello del campo è chiuso) */}
+      {playing && !hudShown && !stationDone ? (
+        <span className="pointer-events-none absolute z-[2] -translate-x-1/2 whitespace-nowrap rounded-full bg-black/50 px-2 py-0.5 text-[0.64rem] font-bold text-white" style={pct(midX, 309)}>
+          {dist} m{indoor ? "" : ` · ${windText}`}
+        </span>
+      ) : null}
+      {/* una riga di consigli, sotto l'intestazione */}
+      {coach ? (
+        <p key={coach} className="aa-game-coach pointer-events-none absolute left-1/2 z-[4] w-max max-w-[92%] -translate-x-1/2 rounded-2xl bg-black/55 px-3 py-1 text-center text-xs font-semibold leading-snug text-white" style={{ top: `calc(${crop}px + 21%)` }}>
+          {coach}
+        </p>
+      ) : null}
+
       {/* HUD: a sinistra il blocco di oggi (o la prossima gara), a destra il record; il pannello del campo
           (bersaglio, piazzola, vento, distanza), in vetro scuro e riducibile a un bottone, sta in basso a destra */}
       {/* sfumatura: l'intestazione scende morbida nel cielo, senza uno stacco netto */}
@@ -841,7 +1140,15 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
           <div className="aa-hud aa-hud-record grid grid-cols-[auto_1fr] items-center gap-x-2 rounded-2xl px-2.5 pb-2 pt-1.5">
             <AppIcon name="trophy" size={32} className="aa-trophy row-span-2 shrink-0" />
             <b className="aa-game-score text-center text-[2rem] leading-none tabular-nums">{playing ? total : bestHere}</b>
-            <span className="text-center text-[0.56rem] font-semibold uppercase tracking-[0.2em] text-white/75">{playing ? `punti · record ${bestHere}` : "record"}</span>
+            <span className="text-center text-[0.56rem] font-semibold uppercase tracking-[0.2em] text-white/75">{playing ? `punti · record ${bestHere}` : bestMedal ? `record · ${medalInfo(bestMedal).label}` : "record"}</span>
+            {playing ? (
+              <span className="col-span-2 mt-1 flex items-center justify-between gap-1 border-t border-white/10 pt-1 text-[0.64rem] font-bold">
+                <span className="inline-flex items-center gap-1 whitespace-nowrap" aria-label={`Piazzola ${station} di ${STATIONS}`}><Glyph name="pin" size={11} className="aa-hud-ico" /><span className="tabular-nums">{station}/{STATIONS}</span></span>
+                <span className="inline-flex gap-0.5" aria-label={`${Math.max(0, 3 - hits.length)} frecce rimaste`}>{[0, 1, 2].map((i) => <span key={i} className={`inline-block h-2.5 w-1 rounded-full ${i < hits.length ? "bg-white/25" : "aa-hud-pip"}`} />)}</span>
+                {pace != null ? <span className={`tabular-nums ${pace >= 0 ? "text-[#7cf0a8]" : "text-[#ff9d8f]"}`} aria-label={`${pace >= 0 ? "avanti" : "indietro"} di ${Math.abs(pace)} sul giro migliore`}>{pace > 0 ? "+" : pace < 0 ? "−" : "±"}{Math.abs(pace)}</span> : null}
+              </span>
+            ) : null}
+            {playing && streak >= 3 ? <span className="col-span-2 text-center text-[0.62rem] font-bold text-[#ffd27a]">Serie d'oro ×{streak}</span> : null}
           </div>
         </div>
       </div>
@@ -870,11 +1177,18 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
               <button key={l.id} type="button" aria-pressed={l.id === levelId} onClick={() => choose(modeId, l.id)} className={`grid gap-0.5 rounded-2xl p-2 text-left ${l.id === levelId ? "bg-[#7cf0a8] text-[#0b2015]" : "bg-white/10"}`}>
                 <b className="text-sm">{l.label}</b>
                 <span className="text-[0.62rem] leading-tight opacity-80">{l.hint}</span>
-                <span className="text-[0.62rem] font-bold">record {bests[`${modeId}-${l.id}`] ?? 0}</span>
+                <span className="text-[0.62rem] font-bold">record {bests[`${modeId}-${l.id}`] ?? 0}{(() => {
+                  const m = medals[`${modeId}-${l.id}`] ?? medalOf(bests[`${modeId}-${l.id}`] ?? 0, maxRound(modeId));
+                  return m ? ` · ${medalInfo(m).label.toLowerCase()}` : "";
+                })()}</span>
               </button>
             ))}
           </div>
-          <p className="text-[0.66rem] text-white/60">Cambiare bersaglio o livello fa ripartire il giro. Ogni combinazione ha il suo record, visibile nel tuo profilo.</p>
+          <button type="button" role="switch" aria-checked={scopeOn} onClick={() => setScopeOn(!scopeOn)} className="flex items-center justify-between gap-3 rounded-2xl bg-white/10 px-3 py-2 text-left">
+            <span className="min-w-0"><b className="block text-sm">Cannocchiale</b><span className="block text-[0.62rem] leading-tight opacity-80">il bersaglio ingrandito mentre miri; segue la freccia fino all'impatto</span></span>
+            <span aria-hidden className={`h-5 w-9 shrink-0 rounded-full p-0.5 transition-colors ${scopeOn ? "bg-[#7cf0a8]" : "bg-white/25"}`}><span className={`block h-4 w-4 rounded-full bg-white transition-transform ${scopeOn ? "translate-x-4" : ""}`} /></span>
+          </button>
+          <p className="text-[0.66rem] text-white/60">Cambiare bersaglio o livello fa ripartire il giro. Ogni combinazione ha il suo record e la sua medaglia. Piazzole 5, 10, 15 e 20: prove con premio.</p>
           <button type="button" onClick={() => setPicker(false)} className="rounded-full bg-white/15 px-4 py-2 text-sm font-bold">Chiudi</button>
         </div>
       ) : null}
@@ -892,26 +1206,38 @@ export function HomeGame({ look, children, info, className = "", form, perks = [
           Guarda tirare
         </button>
       ) : null}
-      {draw && !draw.demo && pull >= 1 && hold > 3 ? (
-        <p className="pointer-events-none absolute inset-x-0 top-[30%] z-[3] text-center text-xs font-semibold text-white [text-shadow:0_1px_6px_rgba(0,0,0,0.6)]">Il braccio si stanca: tira o rilassa</p>
-      ) : null}
 
-      {stationDone && !done ? (
-        <div className="aa-rise pointer-events-none absolute inset-x-6 top-[30%] z-[5] rounded-3xl bg-[#101814]/75 p-3 text-center text-white backdrop-blur-md">
-          <p className="text-[0.66rem] font-semibold uppercase tracking-[0.2em] text-white/70">Piazzola {station} di {STATIONS}</p>
+      {stationDone && !done && !scope ? (
+        <div className="aa-rise pointer-events-none absolute inset-x-6 top-[30%] z-[5] rounded-3xl bg-[#101814]/75 p-3 text-center text-white backdrop-blur-md" style={crop ? { top: `calc(${crop}px + 23%)` } : undefined}>
+          <p className="text-[0.66rem] font-semibold uppercase tracking-[0.2em] text-white/70">{milestoneLabel(station) ?? `Piazzola ${station} di ${STATIONS}`}{keyNow ? ` · ${keyNow.title}` : ""}</p>
           <p className="aa-game-score text-4xl font-black">{piazzola}<span className="text-lg text-white/60">/{perStation}</span></p>
           <p className="text-xs text-white/80">{hits.map((h) => (h.score === 0 ? "M" : h.x10 ? "X" : h.score)).join(" · ")} · totale {total}</p>
+          {keyNow ? <p className={`mt-1 text-xs font-bold ${piazzola >= keyTarget ? "text-[#ffd27a]" : "text-white/70"}`}>{piazzola >= keyTarget ? "Piazzola chiave superata" : `Piazzola chiave mancata: servivano ${keyTarget} punti`}</p> : null}
+          {pace != null ? <p className={`mt-1 text-xs font-semibold ${pace >= 0 ? "text-[#7cf0a8]" : "text-[#ff9d8f]"}`}>{pace === 0 ? "Alla pari con il tuo giro migliore" : `${Math.abs(pace)} ${Math.abs(pace) === 1 ? "punto" : "punti"} ${pace > 0 ? "avanti" : "indietro"} sul tuo giro migliore`}</p> : null}
+          {milestoneLabel(station) && proj != null ? <p className="text-[0.7rem] text-white/75">Di questo passo finisci a {proj}{medalOf(proj, maxRound(modeId)) ? ` · medaglia ${medalInfo(medalOf(proj, maxRound(modeId)) as Medal).of}` : ""}</p> : null}
           <p className="mt-1 text-[0.66rem] text-white/60">Si va alla prossima piazzola…</p>
         </div>
       ) : null}
-      {done ? (
+      {done && !scope ? (
         <div data-ui className="absolute inset-x-4 top-[20%] z-[6] rounded-3xl bg-[#101814]/85 p-4 text-center text-white backdrop-blur-md" style={crop ? { top: `calc(20% + ${crop}px)` } : undefined} onPointerDown={(e) => e.stopPropagation()}>
           <p className="text-[0.7rem] font-semibold uppercase tracking-[0.2em] text-white/70">Giro finito · {mode.label} · {level.label}</p>
           <p className="aa-game-score mt-1 text-5xl font-black">{total}<span className="text-xl text-white/60">/{maxRound(modeId)}</span></p>
+          {/* medaglia del giro, o quanto manca alla prossima */}
+          {(() => {
+            const m = medalOf(total, maxRound(modeId));
+            const nx = nextMedal(total, maxRound(modeId));
+            return (
+              <p className="mt-1 flex items-center justify-center gap-1.5 text-sm font-bold">
+                {m ? <><span aria-hidden className="inline-block h-3.5 w-3.5 rounded-full" style={{ background: medalInfo(m).color, boxShadow: "inset 0 0 0 1.5px rgba(0,0,0,0.25)" }} /><span style={{ color: medalInfo(m).color }}>Medaglia {medalInfo(m).of}</span></> : null}
+                {nx ? <span className="font-semibold text-white/70">{m ? "· " : ""}{nx.missing} {nx.missing === 1 ? "punto" : "punti"} {medalInfo(nx.medal).to}</span> : null}
+              </p>
+            );
+          })()}
           <p className="mt-1 text-sm text-white/85">media {(total / (STATIONS * 3)).toFixed(2).replace(".", ",")} a freccia{total >= bestHere && total > 0 ? " · nuovo record" : ""}</p>
           <p className="mt-0.5 text-xs text-white/70">{countRef.current.tens} da {mode.perArrow} · {countRef.current.xs} {modeId === "sagome" ? "nel cuore" : "X"} · {countRef.current.misses} fuori{saved ? " · salvato nel profilo" : ""}</p>
+          <p className="mt-0.5 text-xs text-white/70">serie d'oro più lunga {runRef.current.bestStreak} · piazzole chiave {runRef.current.keys.length} su 4{runRef.current.prizes > 0 ? ` · premi +${runRef.current.prizes} punti esperienza` : ""}</p>
           <div className="mx-auto mt-3 grid max-w-[16rem] grid-cols-10 gap-1">
-            {stations.map((v, i) => <span key={i} className="grid h-6 place-items-center rounded-md text-[0.62rem] font-bold" style={{ background: v >= perStation * 0.9 ? "#ffd27a" : v >= perStation * 0.7 ? "#ff7a6e" : v >= perStation * 0.5 ? "#5aa6ff" : "rgba(255,255,255,0.15)", color: v >= perStation * 0.9 ? "#2a1d0c" : "#fff" }}>{v}</span>)}
+            {stations.map((v, i) => <span key={i} className="grid h-6 place-items-center rounded-md text-[0.62rem] font-bold" style={{ background: v >= perStation * 0.9 ? "#ffd27a" : v >= perStation * 0.7 ? "#ff7a6e" : v >= perStation * 0.5 ? "#5aa6ff" : "rgba(255,255,255,0.15)", color: v >= perStation * 0.9 ? "#2a1d0c" : "#fff", boxShadow: (i + 1) % 5 === 0 ? "0 0 0 1.5px #fff" : undefined }}>{v}</span>)}
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2">
             <button type="button" onClick={again} className="rounded-full bg-[#ffd27a] px-4 py-2.5 text-sm font-bold text-[#2a1d0c]">Nuovo giro</button>
