@@ -12,8 +12,25 @@ import { currentTexts, FILTER_BUTTON, filterCombos, pressReq, type Req } from ".
 import { namesOnly, piazzoleRows, pzName as cleanPz, smartPiazzoleRows, rankingRows, SQUADRE_PAGES, type RankRow } from "./fitast-league";
 import { fitastStandings, saveFitastStandings, type StandingKind } from "./fitast-league.api";
 import { listCompetitions } from "./club.api";
+import { pzStop } from "./fitast-pz-stop";
+import { idsByDay, sameGara } from "./fitast-scan-plan";
+import { definitive, readWhole, WHOLE_SINCE } from "./fitast-whole";
 
-export type SyncProgress = { step: string; pages: number; saved: number; diag?: string[]; done?: boolean; error?: string; /** a fine giro: cosa si è letto delle piazzole */ note?: string };
+export type SyncProgress = {
+  step: string;
+  pages: number;
+  saved: number;
+  diag?: string[];
+  done?: boolean;
+  error?: string;
+  /** a fine giro: cosa si è letto delle piazzole */
+  note?: string;
+  /**
+   * a fine giro, se era chiesta una sola gara (onlyGara): la sua classifica arcieri è stata salvata adesso per
+   * intero ("saved"), c'era già ("had"), è stata letta solo in parte e non salvata ("partial"), o non si è letta ("")
+   */
+  gara?: "saved" | "had" | "partial" | "";
+};
 type Item = { kind: StandingKind; season: string; seasonName: string; garaId: string; garaTitle: string; day: string; category: string; rows: RankRow[] };
 
 const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -82,13 +99,32 @@ function missLog(key: string) {
 
 /** una classifica di gara letta più di due giorni dopo la gara: i risultati sono quelli definitivi */
 const settled = (at: string, day: string) => Boolean(at && day) && Date.parse(at) - Date.parse(day) > 2 * 86_400_000;
+/** una sola gara chiesta da chi la sta guardando: la classifica appena letta non si rilegge per mezz'ora */
+const JUST_READ_MS = 30 * 60_000;
+/**
+ * tutte le categorie di una classifica (Categoria × Tipologia): quante se ne leggono al massimo. Con la pagina
+ * mostrata fanno al più 61 tabelle, sotto le 80 che il server accetta in un solo salvataggio.
+ */
+const ALL_COMBOS = 60;
 
 /**
  * `full`: rilegge tutto da capo. Altrimenti si legge solo quello che manca o che può essere cambiato: le gare
  * nuove, quelle lette prima che i risultati fossero definitivi, le piazzole delle prossime gare (una volta al
  * giorno) e le generali solo se è arrivata una gara nuova.
  */
-export async function syncStandings(opts: { onProgress: (p: SyncProgress) => void; stop: () => boolean; full?: boolean; /** solo le piazzole delle prossime gare, rilette adesso (per chi cerca il suo nome prima della gara) */ nextOnly?: boolean }) {
+export async function syncStandings(opts: {
+  onProgress: (p: SyncProgress) => void;
+  stop: () => boolean;
+  full?: boolean;
+  /** solo le piazzole delle prossime gare, rilette adesso (per chi cerca il suo nome prima della gara) */
+  nextOnly?: boolean;
+  /**
+   * solo la classifica di questa gara già fatta (numero FITAST), tutte le categorie e le squadre, salvata per
+   * tutti: per chi apre la gara e cerca i risultati. Non dipende dall'elenco delle gare né dalla memoria del telefono.
+   */
+  onlyGara?: string;
+}) {
+  const only = opts.onlyGara && /^\d{3,6}$/.test(opts.onlyGara) ? opts.onlyGara : "";
   let cookie = "";
   let pages = 0;
   let saved = 0;
@@ -113,6 +149,7 @@ export async function syncStandings(opts: { onProgress: (p: SyncProgress) => voi
   };
   let pending: Item[] = [];
   let saveError = "";
+  let overCap = 0;
   const flush = async () => {
     if (!pending.length) return;
     const batch = pending;
@@ -152,15 +189,34 @@ export async function syncStandings(opts: { onProgress: (p: SyncProgress) => voi
     pending.push({ kind, season, seasonName, garaId: gara.id, garaTitle: gara.title, day: gara.day, category: texts.join(" · "), rows });
     return rows.length;
   };
-  /** una classifica con i suoi filtri: la scelta mostrata e poi ogni combinazione (al massimo max) */
-  const allCombos = async (p0: FitastPage | null, r0: Req | null, kind: StandingKind, limit: number, max: number, gara?: { id: string; title: string; day: string }) => {
-    if (!p0 || !r0) return;
+  /**
+   * una classifica con i suoi filtri: la scelta mostrata e poi ogni combinazione (al massimo max). Gli arcieri di
+   * una gara si salvano solo se il giro arriva in fondo (se no chi sta nelle categorie non lette sparisce dai
+   * risultati, e la gara passerebbe per già letta): dice se è stata salvata.
+   */
+  const allCombos = async (p0: FitastPage | null, r0: Req | null, kind: StandingKind, limit: number, max: number, gara?: { id: string; title: string; day: string }): Promise<boolean> => {
+    if (!p0 || !r0) return false;
+    const from = pending.length;
     collect(p0, kind, currentTexts(p0), limit, gara);
-    for (const c of filterCombos(p0, r0).slice(0, max)) {
-      if (opts.stop()) break;
-      collect(await read(c.req), kind, c.texts, limit, gara);
+    const every = filterCombos(p0, r0);
+    // più categorie di quante se ne leggono: si dice a fine giro (quelle oltre il limite restano fuori)
+    if (max === ALL_COMBOS && every.length > max) overCap = Math.max(overCap, every.length - max);
+    const combos = every.slice(0, max);
+    if (kind === "gara-arcieri") {
+      const got = await readWhole(combos, (c) => read(c.req), () => opts.stop() || pages >= MAX_PAGES);
+      if (!got.whole) {
+        pending.length = from;
+        return false;
+      }
+      for (const x of got.pages) collect(x.page, kind, x.combo.texts, limit, gara);
+    } else {
+      for (const c of combos) {
+        if (opts.stop()) break;
+        collect(await read(c.req), kind, c.texts, limit, gara);
+      }
     }
     await flush();
+    return true;
   };
 
   /**
@@ -341,12 +397,12 @@ export async function syncStandings(opts: { onProgress: (p: SyncProgress) => voi
         const n = await press({ [field]: o.v, ...turnSet(t) }, `${step} · piazzola ${o.t}${turns.length > 1 ? ` · turno ${ti + 1}` : ""}`, Number(/\d+/.exec(o.t)?.[0] ?? NaN) || null);
         found += n;
         empty = n ? 0 : empty + 1;
-        // a mano (campo di testo) ci si ferma dopo tre piazzole vuote di fila; un secondo turno vuoto non si gira tutto
-        if (!c.pz && empty >= 3 && got.size) break;
-        // finite le piazzole usate dalla gara (le tendine arrivano oltre): quattro vuote di fila dopo i nomi bastano
-        if (found && empty >= 4) break;
-        if (ti > 0 && !found && empty >= 3) break;
+        // quando smettere: tendine oltre le piazzole usate, secondo turno vuoto, numeri a mano, e l'elenco di una
+        // gara da fare che non è ancora uscito (prime piazzole vuote): senza, decine di pagine lette a vuoto
+        if (pzStop({ future, found, empty, turn: ti, manual: !c.pz, got: got.size })) break;
       }
+      // elenco non ancora uscito: gli altri turni non si provano
+      if (future && !got.size) break;
     }
     if (!got.size && pzStats.seen.length < 4) pzStats.seen.push(`${PZ_PAGE}?P1=${id} → ${spent} piazzole provate con CERCA, nessun nome · tendine ${c.sels.map((x) => `${x.label || x.name}=${x.name}(${x.options.length})`).join(", ")} · CERCA=${btn.code} · ${tried.join(" | ")} · pagina: ${(p0.diag ?? []).join(" · ").slice(0, 500)}`);
     return [...got.values()];
@@ -439,6 +495,8 @@ export async function syncStandings(opts: { onProgress: (p: SyncProgress) => voi
   };
 
   // quello che è già salvato: per gara, quando sono state lette classifica arcieri, squadre e piazzole (la più vecchia)
+  // (della classifica arcieri conta l'ULTIMA lettura: le tabelle di un giro intero si salvano insieme, e una
+  // categoria rimasta da vecchie letture con un altro nome non deve far rileggere la gara per sempre)
   type Have = { arcieri: string; squadre: string; pz: string };
   const have = new Map<string, Have>();
   const genAt = { sq: "", ar: "" };
@@ -454,7 +512,7 @@ export async function syncStandings(opts: { onProgress: (p: SyncProgress) => voi
         if (!it.garaId || !it.total) continue;
         const h = have.get(it.garaId) ?? { arcieri: "", squadre: "", pz: "" };
         const k = it.kind === "gara-arcieri" ? "arcieri" : it.kind === "gara-squadre" ? "squadre" : "pz";
-        if (!h[k] || it.updatedAt < h[k]) h[k] = it.updatedAt;
+        if (k === "arcieri" ? it.updatedAt > h[k] : !h[k] || it.updatedAt < h[k]) h[k] = it.updatedAt;
         have.set(it.garaId, h);
       }
     } catch {
@@ -469,25 +527,31 @@ export async function syncStandings(opts: { onProgress: (p: SyncProgress) => voi
   const range = now ? seasonRange(now.text) ?? seasonRange(now.value) : null;
   const learned = learnedIds();
   const listed = findGare(base);
-  const gare = (opts.nextOnly ? [] : listed)
+  const gare = (opts.nextOnly || only ? [] : listed)
     .filter((g) => g.date && g.date <= today && (!range || (g.date >= range.from && g.date <= range.to)))
     .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
   const soon = isoDay(new Date(Date.now() + 21 * 86_400_000));
-  const nextGare = listed.filter((x) => x.date && x.date > today && x.date <= soon);
+  const nextGare = only ? [] : listed.filter((x) => x.date && x.date > today && x.date <= soon);
   const idOfRow = (g: Gara) => [g.id, g.key ?? ""].find((x) => /^\d{3,6}$/.test(x)) ?? "";
 
   // 1. le piazzole prima di tutto (le pagine lette hanno un limite e le classifiche intere ne usano tante):
   //    prima le gare che l'app mostra ancora senza elenco, poi le ultime fatte, poi le prossime
   const wanted = new Map<string, { day: string; title: string }>();
-  try {
-    const from = isoDay(new Date(Date.now() - 45 * 86_400_000));
-    const { competitions } = await listCompetitions();
-    for (const c of competitions) {
-      const id = c.fitast?.garaId ?? "";
-      if (/^\d{3,6}$/.test(id) && (opts.nextOnly ? c.startsOn > today : !c.pzInfo?.read && c.startsOn >= from) && c.startsOn <= soon) wanted.set(id, { day: c.startsOn, title: c.name });
+  // i numeri delle gare dal calendario dell'app, per giorno: l'elenco del portale spesso non li dice, e la
+  // memoria del telefono (gare già viste nelle ricerche) si perde reinstallando l'app
+  let calIds = new Map<string, string[]>();
+  if (!only) {
+    try {
+      const from = isoDay(new Date(Date.now() - 45 * 86_400_000));
+      const { competitions } = await listCompetitions();
+      calIds = idsByDay(competitions);
+      for (const c of competitions) {
+        const id = c.fitast?.garaId ?? "";
+        if (/^\d{3,6}$/.test(id) && (opts.nextOnly ? c.startsOn > today : !c.pzInfo?.read && c.startsOn >= from) && c.startsOn <= soon) wanted.set(id, { day: c.startsOn, title: c.name });
+      }
+    } catch {
+      /* senza l'elenco delle gare dell'app si va per data */
     }
-  } catch {
-    /* senza l'elenco delle gare dell'app si va per data */
   }
   // ogni gara fatta: il suo numero confermato dalla sua classifica (serve anche dopo, per le classifiche intere)
   type Done = { g: Gara; id: string; p0: FitastPage | null; r0: Req | null; gara: { id: string; title: string; day: string }; squadreOnly?: boolean };
@@ -495,9 +559,9 @@ export async function syncStandings(opts: { onProgress: (p: SyncProgress) => voi
   for (const g of gare) {
     if (opts.stop() || pages >= MAX_PAGES) break;
     // il numero della gara: dall'elenco, dalla chiave della riga o dalle gare già viste nelle ricerche (stessa data)
-    const candidates = [g.id, g.key ?? "", ...Object.entries(learned).filter(([, d]) => d === g.date).map(([id]) => id)].filter((x, i, a) => /^\d{3,6}$/.test(x) && a.indexOf(x) === i);
+    const candidates = [g.id, g.key ?? "", ...(calIds.get(g.date ?? "") ?? []), ...Object.entries(learned).filter(([, d]) => d === g.date).map(([id]) => id)].filter((x, i, a) => /^\d{3,6}$/.test(x) && a.indexOf(x) === i);
     // già letta con i risultati definitivi: non si riapre (le piazzole mancanti si cercano lo stesso, più sotto)
-    const knownId = candidates.find((id) => settled(have.get(id)?.arcieri ?? "", g.date ?? ""));
+    const knownId = candidates.find((id) => definitive(have.get(id)?.arcieri ?? "", g.date ?? "", WHOLE_SINCE));
     if (knownId) {
       const h = have.get(knownId) as Have;
       skipped++;
@@ -513,6 +577,8 @@ export async function syncStandings(opts: { onProgress: (p: SyncProgress) => voi
       const r0: Req = { url: classificaUrl(id, FITAST_HOME), referer: FITAST_HOME, label: step };
       const p0 = await read(r0);
       if (!p0 || garaIdOf(p0) !== id) continue;
+      // un numero preso dal calendario dell'app (o dalle gare già viste) vale solo se la pagina è di quel giorno
+      if (!sameGara({ fromList: id === g.id || id === (g.key ?? ""), pageDay: garaDateOf(p0), listDay: g.date })) continue;
       // più gare nello stesso giorno: deve essere quella dell'elenco
       const title = cleanTitle(garaTitleOf(p0) || g.title) || g.title;
       if (candidates.length > 1 && titleScore(g.title, title) < 1 && candidates.indexOf(id) < candidates.length - 1) continue;
@@ -523,6 +589,28 @@ export async function syncStandings(opts: { onProgress: (p: SyncProgress) => voi
     const id = hit?.id ?? candidates[0] ?? "";
     if (!id || done.some((d) => d.id === id)) continue;
     done.push(hit ?? { g, id, p0: null, r0: null, gara: { id, title: cleanTitle(g.title) || g.title, day: g.date ?? "" } });
+  }
+  // una sola gara chiesta: la sua classifica per numero, se è già stata fatta, è di questo campionato e non è
+  // già salvata con i risultati definitivi (o appena letta)
+  let onlyNote = "";
+  let onlyState: "saved" | "had" | "partial" | "" = "";
+  if (only && !opts.stop()) {
+    step = `Gara ${only} · classifica`;
+    const r0: Req = { url: classificaUrl(only, FITAST_HOME), referer: FITAST_HOME, label: step };
+    const p0 = await read(r0);
+    if (!p0 || garaIdOf(p0) !== only) onlyNote = "La classifica di questa gara non si apre sul portale.";
+    else {
+      const day = garaDateOf(p0) ?? "";
+      const title = cleanTitle(garaTitleOf(p0)) || `Gara ${only}`;
+      const at = have.get(only)?.arcieri ?? "";
+      if (!day || day > today) onlyNote = "La gara è ancora da fare: la classifica non c'è.";
+      else if (range && (day < range.from || day > range.to)) onlyNote = "Gara di un altro campionato: la sua classifica sta nell'archivio.";
+      else if (at && !opts.full && (definitive(at, day, WHOLE_SINCE) || (at >= WHOLE_SINCE && Date.now() - Date.parse(at) < JUST_READ_MS))) {
+        onlyNote = "Classifica già salvata.";
+        onlyState = "had";
+      }
+      else done.push({ g: { id: only, date: day, title, alts: [] }, id: only, p0, r0, gara: { id: only, title, day } });
+    }
   }
   // piazzole già salvate: delle gare fatte non cambiano più; delle prossime si rileggono una volta al giorno
   const pzSeen = new Set<string>();
@@ -549,7 +637,8 @@ export async function syncStandings(opts: { onProgress: (p: SyncProgress) => voi
     const g = d?.g ?? listed.find((x) => idOfRow(x) === id);
     await pzOf(id, d?.gara ?? { id, title: cleanTitle(g?.title ?? "") || w.title, day: g?.date ?? w.day }, g, d?.p0);
   }
-  for (const d of done) await pzOf(d.id, d.gara, d.g, d.p0);
+  // (una sola gara chiesta: le sue piazzole restano all'aggiornamento di ogni giorno)
+  if (!only) for (const d of done) await pzOf(d.id, d.gara, d.g, d.p0);
   for (const g of nextGare) await pzOf(idOfRow(g), { id: idOfRow(g), title: cleanTitle(g.title) || g.title, day: g.date ?? "" }, g);
 
   // 2. classifiche generali del campionato: compagnie e arcieri
@@ -558,9 +647,12 @@ export async function syncStandings(opts: { onProgress: (p: SyncProgress) => voi
   const genAr = btns.find((b) => /general/i.test(b.label) && /arcier/i.test(b.label));
   // le generali cambiano solo dopo una gara: si rileggono se è arrivata una gara nuova o se sono più vecchie dei risultati dell'ultima
   const newGare = done.filter((d) => d.p0).length;
+  // gare la cui classifica è stata salvata per intero in questo giro, e quelle lette solo in parte (non salvate)
+  let savedGare = 0;
+  let partialGare = 0;
   const lastDay = gare[0]?.date ?? "";
   const genOld = (at: string) => !at || (Boolean(lastDay) && !settled(at, lastDay));
-  const needGen = opts.nextOnly ? { sq: false, ar: false } : { sq: opts.full || newGare > 0 || genOld(genAt.sq), ar: opts.full || newGare > 0 || genOld(genAt.ar) };
+  const needGen = opts.nextOnly || only ? { sq: false, ar: false } : { sq: opts.full || newGare > 0 || genOld(genAt.sq), ar: opts.full || newGare > 0 || genOld(genAt.ar) };
   if (genSq && needGen.sq && !opts.stop()) {
     step = `Classifica generale compagnie · ${seasonName}`;
     const r0 = pressReq(base, genSq, choose, step);
@@ -570,7 +662,7 @@ export async function syncStandings(opts: { onProgress: (p: SyncProgress) => voi
     step = `Classifica generale arcieri · ${seasonName}`;
     const r0 = pressReq(base, genAr, choose, step);
     // tutta la classifica (non solo i primi dieci): serve la media di tutti gli arcieri di ogni compagnia
-    await allCombos(await read(r0), r0, "generale-arcieri", 600, 24);
+    await allCombos(await read(r0), r0, "generale-arcieri", 600, ALL_COMBOS);
   }
 
   // 3. per ogni gara fatta: tutti gli arcieri e la classifica squadre
@@ -585,8 +677,17 @@ export async function syncStandings(opts: { onProgress: (p: SyncProgress) => voi
     if ((!p0 || !r0) && !squadreOnly) continue;
     let sqOk = false;
     step = `${gara.title || "Gara"} · ${gara.day ? gara.day.split("-").reverse().join("/") : ""}`;
-    // tutti gli arcieri della gara (la pagina ne mostra i primi tre): servono iscritti e gare di ogni compagnia
-    if (p0 && r0) await allCombos(p0, r0, "gara-arcieri", 400, 24, gara);
+    // tutti gli arcieri della gara, in ogni categoria: servono iscritti, risultati e gare di ogni compagnia
+    if (p0 && r0) {
+      const before = saved;
+      const whole = await allCombos(p0, r0, "gara-arcieri", 400, ALL_COMBOS, gara);
+      if (!whole) partialGare++;
+      else if (saved > before) savedGare++;
+      if (only) {
+        onlyState = !whole ? "partial" : saved > before ? "saved" : "";
+        if (!whole) onlyNote = "Classifica letta solo in parte: non salvata, si rilegge alla prossima ricerca.";
+      }
+    }
     // classifica squadre della gara: l'indirizzo che ha funzionato l'ultima volta, poi i nomi simili
     for (const name of [...new Set([sqName, ...(home.awp ?? []).filter((x) => /squadr|compagn|societ/i.test(x) && !/general/i.test(x)), ...SQUADRE_PAGES].filter(Boolean))].slice(0, 5)) {
       if (opts.stop()) break;
@@ -616,8 +717,14 @@ export async function syncStandings(opts: { onProgress: (p: SyncProgress) => voi
       : `Piazzole non trovate sul portale per ${pzStats.tried} ${pzStats.tried === 1 ? "gara" : "gare"}.${pzStats.seen.length ? ` Pagine viste: ${pzStats.seen.join(" | ")}` : ""}`
     : "";
   // cosa c'era di nuovo: le gare già complete non si sono riaperte
-  const fresh = newGare ? `${newGare} ${newGare === 1 ? "gara nuova o aggiornata" : "gare nuove o aggiornate"}` : "nessuna gara nuova";
-  const summary = opts.full || opts.nextOnly ? "" : `Solo le novità: ${fresh}${skipped ? `, ${skipped} ${skipped === 1 ? "gara già letta" : "gare già lette"} non riaperte` : ""}${needGen.sq || needGen.ar ? ", generali rilette" : ", generali già aggiornate"}.`;
+  const fresh = [
+    savedGare ? `${savedGare} ${savedGare === 1 ? "gara nuova o aggiornata" : "gare nuove o aggiornate"}` : "nessuna gara nuova",
+    partialGare ? `${partialGare} ${partialGare === 1 ? "gara letta solo in parte (non salvata, si rilegge)" : "gare lette solo in parte (non salvate, si rileggono)"}` : "",
+    overCap ? `${overCap} categorie oltre le prime ${ALL_COMBOS} non lette` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const summary = only ? onlyNote : opts.full || opts.nextOnly ? "" : `Solo le novità: ${fresh}${skipped ? `, ${skipped} ${skipped === 1 ? "gara già letta non riaperta" : "gare già lette non riaperte"}` : ""}${needGen.sq || needGen.ar ? ", generali rilette" : ", generali già aggiornate"}.`;
   // l'ultimo esito delle piazzole resta: la gara lo mostra quando «Con te in piazzola» è vuoto
   try {
     if (note) localStorage.setItem("aa-fitast-pz-note", JSON.stringify({ at: new Date().toISOString(), note, pzBtn: Boolean(pzBtn), rowSel: rowSel ?? null }));
@@ -625,5 +732,5 @@ export async function syncStandings(opts: { onProgress: (p: SyncProgress) => voi
     /* niente */
   }
   const all = [summary, note].filter(Boolean).join(" ");
-  report({ done: true, ...(all ? { note: all } : {}) });
+  report({ done: true, ...(only ? { gara: onlyState } : {}), ...(all ? { note: all } : {}) });
 }

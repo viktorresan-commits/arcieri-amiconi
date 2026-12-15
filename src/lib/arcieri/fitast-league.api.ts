@@ -11,6 +11,7 @@ import { readFitastPage } from "./fitast.api";
 import { realCrest } from "./stemmi-veri";
 import { nameKey } from "./fitast-rank";
 import { nextPiazzolaHits } from "./fitast-next";
+import { indexWords, pastHits, type SavedTable } from "./fitast-name-hits";
 import { romeDayKey } from "./time";
 import { COMPAGNIE_URL, crestOf, GARBLED_NAME, goodCompanyName, matchTeam, parseCompanies, parseCompanyText, teamKey, titleName, type PortalCompany, type RankRow } from "./fitast-league";
 import { imageInfo, logoCandidates, siteFromEmail, usableLogo } from "./company-logo";
@@ -661,6 +662,36 @@ export const fitastNextPiazzole = createServerFn({ method: "POST" })
         })
         .sort((x, y) => x.day.localeCompare(y.day)),
     };
+  });
+
+/** quanto indietro si cerca un nome nelle classifiche salvate (come la ricerca sul portale) */
+const PAST_DAYS = 360;
+
+/**
+ * Il nome cercato nelle classifiche delle gare GIÀ FATTE lette dal portale e salvate per tutti (campionato in
+ * corso e archivio delle stagioni finite): in quali gare c'è, in che categoria, a che posto e con quanti punti.
+ * Si risponde subito, senza rileggere il portale; `combos` sono le categorie in cui il nome gareggia.
+ */
+export const fitastPastHits = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => ({ q: clip((input as { q?: unknown } | null)?.q, 80).trim() }))
+  .handler(async ({ context, data }) => {
+    const sql = await db();
+    await ensureMember(sql, context.userId);
+    const words = indexWords(data.q);
+    if (!words.length) return pastHits([], "");
+    const from = romeDayKey(new Date(Date.now() - PAST_DAYS * 86_400_000).toISOString());
+    const now = await sql<SavedTable>`
+      select gara_id, gara_title, held_on::text as held_on, category, rows from fitast_standings
+      where kind = 'gara-arcieri' and gara_id <> '' and (held_on is null or held_on >= ${from}::date)`.catch(() => [] as SavedTable[]);
+    // archivio delle stagioni finite: solo le righe con quelle parole (indice), con quante righe aveva la classifica
+    const old = await sql<SavedTable>`
+      select h.gara_id, h.gara_title, h.held_on::text as held_on, h.category, max(r.total)::int as total, jsonb_agg(r.row order by r.pos) as rows
+      from fitast_history_rows r
+      join fitast_history h on h.id = r.history_id
+      where r.kind = 'gara-arcieri' and r.words @> ${words}::text[] and h.gara_id <> '' and h.held_on >= ${from}::date
+      group by h.id`.catch(() => [] as SavedTable[]);
+    return pastHits([...now, ...old], data.q, 60);
   });
 
 const optNum = (v: unknown, max: number) => {

@@ -11,9 +11,13 @@ import { currentTexts, FILTER_SELECT, filterCombos, filterSelects, norm, orderCo
 import { classificaUrl, findGare, titleScore, garaDateOf, garaIdOf, garaTitleOf, rowFields, seasonRange, seasonSelect, teamOfRow, teamRowsOf, teamTokens, type Gara } from "@/lib/arcieri/fitast-gare";
 import { fitastTeam, saveCompanyResults } from "@/lib/arcieri/palmares.api";
 import { openExternal } from "@/lib/arcieri/native";
-import { fitastNextPiazzole } from "@/lib/arcieri/fitast-league.api";
+import { fitastNextPiazzole, fitastPastHits } from "@/lib/arcieri/fitast-league.api";
 import { syncStandings } from "@/lib/arcieri/fitast-sync";
 import type { NextHit } from "@/lib/arcieri/fitast-next";
+import type { PastHit } from "@/lib/arcieri/fitast-name-hits";
+import { askAgain, nextEveryMs } from "@/lib/arcieri/fitast-fresh";
+import { absenceSure, COLD_GARE, comboKey, comboPlan, knownDay, listStuck, nearestId, newestFirst, sameDayIds } from "@/lib/arcieri/fitast-scan-plan";
+import { cleanCategory, titleName } from "@/lib/arcieri/fitast-league";
 
 type Lane = { n: number; score: number; arrows: number[]; label: string; distanceM: number | null; note: string; aimAngle: string };
 type Entry = { userId: string; score: number | null; rank: number | null; laneCount: number | null; spot: number | null; championshipPoints: number | null; targetKind: "" | "padiglione" | "sagoma"; sagomaMax: 11 | 10 | 8 | null; category: string; piazzole: Lane[] };
@@ -104,10 +108,15 @@ const fileOf = (url: string) => {
   }
 };
 
-/** gare lette senza trovare il nome (classifica completa, gara chiusa da una settimana): non si rileggono */
-const DONE_KEY = "aa-fitast-letti-v1";
+/**
+ * gare lette senza trovare il nome (classifica completa, gara chiusa da una settimana, nome cercato in tutte le
+ * categorie o in quelle in cui gareggia): non si rileggono. La v1 segnava anche le gare guardate solo nelle prime
+ * quattro categorie, e chi gareggia in un'altra non veniva più trovato: si butta.
+ */
+const DONE_KEY = "aa-fitast-letti-v2";
 function loadDone(): Record<string, string[]> {
   try {
+    localStorage.removeItem("aa-fitast-letti-v1");
     const v = JSON.parse(localStorage.getItem(DONE_KEY) ?? "{}") as unknown;
     return v && typeof v === "object" ? (v as Record<string, string[]>) : {};
   } catch {
@@ -131,7 +140,10 @@ const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padSt
 const fmtDay = (d: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "");
 const rowsOf = (p: FitastPage) => p.tables.reduce((n, t) => n + Math.max(0, t.rows.length - 1), 0);
 /** una gara letta durante la ricerca: cosa si è aperto e cosa si è trovato */
-type Step = { id: string; date: string | null; title: string; pages: number; rows: number; found: number; note: string; team: string; combos: number; seen?: string; diag?: string[] };
+type Step = { id: string; date: string | null; title: string; pages: number; rows: number; found: number; note: string; team: string; combos: number; seen?: string; diag?: string[]; /** il nome non c'è di sicuro: cercato in tutte le categorie, o in quelle in cui gareggia */ sure?: boolean };
+
+/** quando la ricerca ha riletto dal portale le piazzole delle prossime gare l'ultima volta (non a ogni ricerca) */
+let lastNextSync = 0;
 
 const reqKey = (r: Req) => `${r.url}|${r.post ? JSON.stringify(r.post.fields) : ""}|${r.label ?? ""}`;
 
@@ -156,6 +168,10 @@ export function FitastPanel({ comps, myName, userId, startCode, onSaved, onClose
   const [found, setFound] = useState<Match[] | null>(null);
   // il nome nelle piazzole delle prossime gare (null: non ancora cercato)
   const [next, setNext] = useState<NextGara[] | null>(null);
+  // il nome nelle classifiche delle gare già fatte, salvate per tutti (null: non ancora cercato)
+  const [past, setPast] = useState<PastHit[] | null>(null);
+  // la classifica della gara aperta, letta per intero e salvata per tutti
+  const [board, setBoard] = useState("");
   const [scan, setScan] = useState<{ gara: number; label: string; pages: number } | null>(null);
   const [steps, setSteps] = useState<Step[]>([]);
   const [teamSaved, setTeamSaved] = useState(0);
@@ -168,6 +184,8 @@ export function FitastPanel({ comps, myName, userId, startCode, onSaved, onClose
   const [, setExtra] = useState<{ text: string; req: Req; squadre: boolean }[]>([]);
   const stop = useRef(false);
   const cookie = useRef("");
+  // gare in cui il portale ha già dato la riga (con il punteggio da portare nella gara): non si ripetono fra quelle salvate
+  const foundIds = useMemo(() => new Set((found ?? []).map((m) => garaIdOf(m.page)).filter(Boolean)), [found]);
   // il campo che sceglie la riga dell'elenco gare, quando la ricerca l'ha scoperto
   const rowFieldRef = useRef<string | null>(null);
 
@@ -185,12 +203,13 @@ export function FitastPanel({ comps, myName, userId, startCode, onSaved, onClose
   async function locate(g: Gara) {
     if (!g.date) return;
     const learned = loadIds();
-    const ids = Object.keys(learned).map(Number).filter((n) => Number.isFinite(n));
-    const near = ids.length ? ids.sort((a, b) => Math.abs(Date.parse(learned[String(a)]) - Date.parse(g.date!)) - Math.abs(Date.parse(learned[String(b)]) - Date.parse(g.date!)))[0] : SEED_GARA;
-    const order: number[] = [];
+    // i numeri che il calendario dell'app sa già (non si perdono reinstallando): prima quelli di quel giorno
+    const cal = new Map(comps.map((c) => [codeOf(c), c.startsOn.slice(0, 10)] as const).filter(([k]) => k));
+    const near = nearestId(g.date, learned, cal, SEED_GARA);
+    const order: number[] = sameDayIds(g.date, learned, cal).map(Number);
     for (let k = 0; order.length < 90; k++) {
-      if (near + k > 0) order.push(near + k);
-      if (k && near - k > 0) order.push(near - k);
+      if (near + k > 0 && !order.includes(near + k)) order.push(near + k);
+      if (k && near - k > 0 && !order.includes(near - k)) order.push(near - k);
     }
     setErr("");
     setLocating(`Cerco la classifica della gara del ${fmtDay(g.date)}…`);
@@ -313,31 +332,64 @@ export function FitastPanel({ comps, myName, userId, startCode, onSaved, onClose
     setDiagText([]);
     setExtra([]);
     setNext(null);
-    // prima le PROSSIME gare: lì non c'è classifica, il nome sta solo nelle piazzole. Si guarda fra quelle già
-    // lette; se non c'è (le piazzole escono a ridosso della gara) si rileggono adesso dal portale, per tutti.
-    setScan({ gara: 0, label: "Prossime gare · piazzole", pages: 0 });
-    let up = await fitastNextPiazzole({ data: { q } }).catch(() => null);
-    if (!up?.gare.some((g) => g.hits.length) && !stop.current) {
-      await syncStandings({ onProgress: (p) => setScan({ gara: 0, label: `Prossime gare · ${p.step}`, pages: p.pages }), stop: () => stop.current, nextOnly: true }).catch(() => undefined);
-      up = await fitastNextPiazzole({ data: { q } }).catch(() => up);
-      // le piazzole appena lette compaiono anche sulla scheda della gara
-      onSaved();
-    }
-    setNext(up?.gare ?? []);
+    setPast(null);
+    setBoard("");
+    // subito quello che è già salvato per tutti, senza aspettare il portale: il nome nelle classifiche delle gare
+    // FATTE e nelle piazzole delle PROSSIME (lì la classifica non c'è ancora)
+    setScan({ gara: 0, label: "Classifiche e piazzole già lette", pages: 0 });
+    const [saved, up0] = await Promise.all([fitastPastHits({ data: { q } }).catch(() => null), fitastNextPiazzole({ data: { q } }).catch(() => null)]);
+    let up = up0;
+    setPast(saved?.hits ?? []);
+    const upHit = Boolean(up?.gare.some((g) => g.hits.length));
+    if (upHit) setNext(up?.gare ?? []);
     if (stop.current) {
+      setNext(up?.gare ?? []);
       setScan(null);
       return;
     }
+    // le categorie in cui il nome gareggia (dalle classifiche salvate): sul portale si guarda prima lì
+    const savedCombos: string[][] = (saved?.combos ?? []).map((c) => c.split("·").map((x) => x.trim()).filter(Boolean)).filter((c) => c.length > 0);
     const todayIso = isoDay(new Date());
     const from = isoDay(new Date(Date.now() - WINDOW_DAYS * 86_400_000));
     const out: Match[] = [];
     const hitKeys = new Set<string>();
     const log: Step[] = [];
     let pages = 0;
+    // pagine lette dagli aggiornamenti fatti durante la ricerca (piazzole delle prossime gare, classifica per tutti)
+    let extra = 0;
     let garaN = 0;
     let label = "";
-    const show = () => setScan({ gara: garaN, label, pages });
+    const show = () => setScan({ gara: garaN, label, pages: pages + extra });
     show();
+    /**
+     * Le piazzole delle prossime gare rilette dal portale (escono a ridosso della gara) e salvate per tutti: solo
+     * se il nome non è già fra quelle lette, ogni due minuti se si aspetta un elenco, ogni dieci se ci sono già
+     * tutti. Dopo la gara aperta, non prima.
+     */
+    const refreshNext = async () => {
+      // le gare delle prossime tre settimane che il calendario conosce, e quelle di cui l'elenco è già salvato
+      const soon = isoDay(new Date(Date.now() + 21 * 86_400_000));
+      const upcoming = comps.filter((c) => codeOf(c) && c.startsOn.slice(0, 10) > todayIso && c.startsOn.slice(0, 10) <= soon).map(codeOf);
+      const listed = (up?.gare ?? []).filter((g) => g.total > 0).map((g) => g.garaId);
+      if (!upHit && !stop.current && askAgain(lastNextSync, Date.now(), nextEveryMs(upcoming, listed))) {
+        lastNextSync = Date.now();
+        const got = { pages: 0 };
+        await syncStandings({
+          onProgress: (p) => {
+            got.pages = p.pages;
+            setScan({ gara: 0, label: `Prossime gare · ${p.step}`, pages: pages + extra + p.pages });
+          },
+          stop: () => stop.current,
+          nextOnly: true,
+        }).catch(() => undefined);
+        extra += got.pages;
+        up = await fitastNextPiazzole({ data: { q } }).catch(() => up);
+        // le piazzole appena lette compaiono anche sulla scheda della gara
+        onSaved();
+        show();
+      }
+      setNext(up?.gare ?? []);
+    };
     const get = async (r: Req | null) => {
       if (!r || stop.current || pages >= MAX_PAGES) return null;
       pages++;
@@ -412,7 +464,10 @@ export function FitastPanel({ comps, myName, userId, startCode, onSaved, onClose
     };
 
     const home = await get({ url: FITAST_HOME });
-    if (!home) throw new Error("Portale FITAST non raggiungibile.");
+    if (!home) {
+      setNext(up?.gare ?? []);
+      throw new Error("Portale FITAST non raggiungibile.");
+    }
     // classifiche a pulsante (anche squadre), da aprire a mano per la stagione scelta in tendina
     const ss = seasonSelect(home);
     const rankings: { text: string; req: Req; squadre: boolean }[] = [];
@@ -465,13 +520,14 @@ export function FitastPanel({ comps, myName, userId, startCode, onSaved, onClose
         return sc >= 1 ? sc : 0;
       };
       const ok = (p: FitastPage | null, id: string) => score(p, id) >= 1;
-      for (const [id] of Object.entries(learned).filter(([, d]) => d === g.date)) {
+      // prima i numeri già noti per quel giorno: visti sul portale nelle ricerche di prima, o scritti nel
+      // calendario dell'app (che non si perde reinstallando)
+      for (const id of sameDayIds(g.date, learned, calendar)) {
         if (stop.current) return "";
         if (ok(await get({ url: classificaUrl(id, FITAST_HOME), referer: FITAST_HOME }), id)) return id;
       }
-      const ids = Object.keys(learned).map(Number).filter((n) => Number.isFinite(n));
-      const t = Date.parse(g.date);
-      const near = ids.length ? [...ids].sort((a, b) => Math.abs(Date.parse(learned[String(a)]) - t) - Math.abs(Date.parse(learned[String(b)]) - t))[0] : SEED_GARA;
+      // poi i numeri vicini a quello della gara nota con la data più vicina
+      const near = nearestId(g.date, learned, calendar, SEED_GARA);
       const order: number[] = [];
       for (let k = 0; order.length < 80; k++) {
         if (near + k > 0) order.push(near + k);
@@ -497,7 +553,7 @@ export function FitastPanel({ comps, myName, userId, startCode, onSaved, onClose
     const short = (t: string) => t.split(" - ").pop()?.trim() ?? t;
 
     /** la classifica di una gara è aperta: nome, PDF, categorie, piazzole e risultato della compagnia */
-    const readOpened = async (opened: { p: FitastPage; r: Req; via: { page: FitastPage; choose: Record<string, string> } }, g: Gara, step: Step, lbl: (what: string) => string, direct: boolean): Promise<number> => {
+    const readOpened = async (opened: { p: FitastPage; r: Req; via: { page: FitastPage; choose: Record<string, string> } }, g: Gara, step: Step, lbl: (what: string) => string, direct: boolean, /** la gara aperta da chi cerca: tutte le categorie */ whole = false): Promise<number> => {
       step.note = "";
       const gotId = garaIdOf(opened.p);
       if (!g.id && gotId && seenIds.has(gotId)) {
@@ -533,22 +589,33 @@ export function FitastPanel({ comps, myName, userId, startCode, onSaved, onClose
       }
       // poi una categoria alla volta, finché il nome compare
       if (!n) {
-        // campionato scelto: tutte le categorie, prima quelle dove il nome è già comparso
-        const all = oneSeason ? orderCombos(filterCombos(opened.p, opened.r), [], [...confirmed, ...hints], preferred) : orderCombos(filterCombos(opened.p, opened.r), confirmed, hints, preferred);
-        // nella scansione per numero si provano solo le categorie più probabili: quelle dove il nome è già
-        // comparso (e se è quella mostrata, nessun'altra), altrimenti le prime quattro
-        const shown = currentTexts(opened.p).map(norm).join("|");
-        const mine = confirmed.map((c) => c.map(norm).join("|"));
-        const combos = !scanning ? all : mine.includes(shown) ? [] : mine.length ? all.filter((c) => mine.includes(c.texts.map(norm).join("|"))).slice(0, 2) : all.slice(0, 4);
+        // dove il nome gareggia: le categorie in cui è già comparso in questa ricerca e nelle classifiche salvate
+        const lead = [...confirmed, ...savedCombos];
+        const fc = filterCombos(opened.p, opened.r);
+        // tutte le categorie, prima le più probabili (gara aperta, campionato scelto, scansione per numero); con
+        // l'elenco delle gare degli ultimi 360 giorni, una volta saputo dove gareggia bastano quelle e le vicine
+        const all = whole || oneSeason || scanning ? orderCombos(fc, [], [...lead, ...hints], preferred) : orderCombos(fc, lead, hints, preferred);
+        const shown = comboKey(currentTexts(opened.p));
+        const known = lead.map(comboKey);
+        // scansione per numero senza sapere dove gareggia: le prime gare in tutte le categorie (se no chi non sta
+        // nelle prime quattro non si trova mai), poi le prime quattro
+        const cold = scanning && !whole && !known.length && coldLeft > 0;
+        if (cold) coldLeft--;
+        const combos = comboPlan(all, { scanning: scanning && !whole, known, shown, cold });
         step.combos = combos.length;
+        let tried = 0;
         for (const c of combos) {
           if (stop.current || pages >= MAX_PAGES) break;
           const p = await get(c.req);
           if (!p) continue;
+          tried++;
           step.rows += rowsOf(p);
           n += take(p, c.req, c.texts);
           if (n) break;
         }
+        // il nome non c'è di sicuro: provate tutte le categorie, oppure guardato in quelle in cui gareggia
+        const knownChecked = known.length > 0 && tried >= combos.length && (known.includes(shown) || combos.some((c) => known.includes(comboKey(c.texts))));
+        step.sure = !n && absenceSure({ tried, total: fc.length, knownChecked });
       }
       // trovato: anche le piazzole della stessa gara, per i compagni di piazzola
       // una pagina aperta dopo (piazzole, squadre) è della stessa gara? Se non dice il numero, lo è solo
@@ -626,9 +693,64 @@ export function FitastPanel({ comps, myName, userId, startCode, onSaved, onClose
       return n;
     };
     let scanning = false;
+    let coldLeft = COLD_GARE;
 
+    // aperto dalla scheda di una gara già fatta: prima la SUA classifica, per numero, in tutte le categorie finché
+    // il nome compare; poi la stessa classifica si legge per intero e resta salvata per tutti (i nostri, i compagni
+    // di piazzola, la classifica della gara). Solo dopo vengono le prossime gare e le altre già fatte.
+    const openedId = startCode && /^\d{3,6}$/.test(startCode) ? startCode : "";
+    if (openedId && !stop.current) {
+      label = `gara ${openedId}`;
+      show();
+      const r: Req = { url: classificaUrl(openedId, FITAST_HOME), referer: FITAST_HOME, label: `gara ${openedId}` };
+      const p = await get(r);
+      // deve essere proprio la classifica di QUESTA gara: non l'elenco delle gare, che può cominciare con lo stesso numero
+      if (p && garaIdOf(p) === openedId && (isClassifica(p) || !findGare(p).some((x) => x.id !== openedId))) {
+        const date = garaDateOf(p);
+        learn(openedId, date);
+        if (!date || date <= todayIso) {
+          garaN++;
+          const title = garaTitleOf(p);
+          const g: Gara = { id: openedId, date, title, alts: [] };
+          const step: Step = { id: openedId, date, title, pages: 0, rows: 0, found: 0, note: "", team: "", combos: 0 };
+          log.push(step);
+          setSteps([...log]);
+          const startPages = pages - 1;
+          const lbl = (what: string) => [fmtDay(date), openedId, title, what].filter(Boolean).join(" · ");
+          await readOpened({ p, r: { ...r, label: lbl("") }, via: { page: p, choose: {} } }, g, step, lbl, true, true);
+          step.pages = pages - startPages;
+          setSteps([...log]);
+          if (!stop.current) {
+            const got: { pages: number; saved: number; gara: string } = { pages: 0, saved: 0, gara: "" };
+            const base = label;
+            await syncStandings({
+              onProgress: (sp) => {
+                got.pages = sp.pages;
+                got.saved = sp.saved;
+                if (sp.done) got.gara = sp.gara ?? "";
+                setScan({ gara: garaN, label: `${base} · classifica per tutti`, pages: pages + extra + sp.pages });
+              },
+              stop: () => stop.current,
+              onlyGara: openedId,
+            }).catch(() => undefined);
+            extra += got.pages;
+            // si dice solo quello che è successo davvero: salvata per intero, oppure letta a metà e non salvata
+            if (got.gara === "saved") setBoard("Classifica di questa gara letta per intero e salvata per tutti: i risultati dei compagni sono nella scheda della gara.");
+            else if (got.gara === "partial" && !stop.current) setBoard("La classifica di questa gara è stata letta solo in parte (il portale non ha risposto): non è salvata, si rilegge alla prossima ricerca.");
+            // quello che è stato salvato (classifica, squadre) compare sulla scheda della gara
+            if (got.saved > 0) onSaved();
+            show();
+          }
+        }
+      }
+    }
+    await refreshNext();
+
+    // classifiche aperte passando dall'elenco delle gare, e gare di fila in cui non ci si è riusciti
+    let listOpened = 0;
+    let listFails = 0;
     for (const season of seasons) {
-      if (stop.current || pages >= MAX_PAGES) break;
+      if (stop.current || pages >= MAX_PAGES || listStuck(listFails, listOpened, oneSeason)) break;
       const choose: Record<string, string> = {};
       /** la pagina della stagione, riletta da capo prima di ogni gara (come tornare INDIETRO nel portale) */
       const seasonPage = async (): Promise<FitastPage | null> => {
@@ -675,6 +797,8 @@ export function FitastPanel({ comps, myName, userId, startCode, onSaved, onClose
       for (let gi = 0; gi < gare.length; gi++) {
         const g = gare[gi];
         if (stop.current || pages >= MAX_PAGES) break;
+        // l'elenco non apre le classifiche: inutile provare le gare una per una, si passa a leggerle per numero
+        if (listStuck(listFails, listOpened, oneSeason)) break;
         if (g.id && seenIds.has(g.id)) continue;
         // la stessa gara elencata in più stagioni si legge una volta sola
         const rowKey = g.id || `${g.date}|${norm(g.title)}`;
@@ -764,19 +888,25 @@ export function FitastPanel({ comps, myName, userId, startCode, onSaved, onClose
           step.note ||= "classifica non aperta";
           step.pages = pages - startPages;
           setSteps([...log]);
+          listFails++;
           continue;
         }
+        const classBefore = classN;
         await readOpened(opened, g, step, lbl, !opened.r.post);
+        if (classN > classBefore) {
+          listOpened++;
+          listFails = 0;
+        } else if (step.note !== "gara già letta") listFails++;
         step.pages = pages - startPages;
         setSteps([...log]);
       }
     }
     // l'elenco non ha aperto nessuna classifica: si leggono le gare per numero
     // (pagView-Class-Arcieri-Gara.awp?P1=…), dalle più nuove all'indietro fino a 360 giorni fa
-    if (!stop.current && classN === 0 && !oneSeason && pages < MAX_PAGES) {
+    if (!stop.current && listOpened === 0 && !oneSeason && pages < MAX_PAGES) {
       scanning = true;
       // le gare dell'elenco che non si sono aperte: le si rilegge per numero, non servono doppie
-      const kept = log.filter((x) => x.found);
+      const kept = log.filter((x) => x.found || (openedId !== "" && x.id === openedId));
       log.length = 0;
       log.push(...kept);
       setSteps([...log]);
@@ -787,10 +917,14 @@ export function FitastPanel({ comps, myName, userId, startCode, onSaved, onClose
       const doneHere = new Set(done[qKey] ?? []);
       const weekAgo = isoDay(new Date(Date.now() - 7 * 86_400_000));
       let skipped = 0;
-      const visit = async (n: number): Promise<"miss" | "future" | "old" | "ok"> => {
+      /** una gara appena aperta per numero, ancora da leggere per intero */
+      type Fresh = { id: string; date: string | null; p: Page; r: Req };
+      /** la gara con questo numero: c'è? di quando è? (una pagina; nessuna se la data è già nota e non serve) */
+      const probe = async (n: number): Promise<"miss" | "future" | "old" | "ok" | Fresh> => {
         const id = String(n);
         if (seenIds.has(id)) return "ok";
-        const known = learned[id];
+        // la data vista nelle ricerche di prima; per le gare ancora da fare basta il calendario dell'app
+        const known = knownDay(id, learned, calendar, todayIso);
         if (known && known > todayIso) return "future";
         if (known && known < from) return "old";
         // già letta in una ricerca di prima, senza il nome: la classifica di una gara chiusa non cambia
@@ -808,6 +942,11 @@ export function FitastPanel({ comps, myName, userId, startCode, onSaved, onClose
         learn(id, date);
         if (date && date > todayIso) return "future";
         if (date && date < from) return "old";
+        return { id, date, p, r };
+      };
+      /** la gara letta per intero: nome, categorie, piazzole e risultato della compagnia */
+      const readFresh = async ({ id, date, p, r }: Fresh) => {
+        if (seenIds.has(id) || stop.current) return;
         garaN++;
         const title = garaTitleOf(p);
         const g: Gara = { id, date, title, alts: [] };
@@ -819,16 +958,29 @@ export function FitastPanel({ comps, myName, userId, startCode, onSaved, onClose
         const got = await readOpened({ p, r: { ...r, label: lbl("") }, via: { page: p, choose: {} } }, g, step, lbl, true);
         step.pages = pages - startPages;
         setSteps([...log]);
-        if (!got && date && date <= weekAgo && complete(p)) doneHere.add(id);
+        // non si rilegge più solo se il nome non c'è di sicuro (non quando si sono guardate poche categorie)
+        if (!got && date && date <= weekAgo && complete(p) && step.sure) doneHere.add(id);
+      };
+      const visit = async (n: number): Promise<"miss" | "future" | "old" | "ok"> => {
+        const v = await probe(n);
+        if (typeof v === "string") return v;
+        await readFresh(v);
         return "ok";
       };
       // tre gare alla volta: il portale risponde a ognuna per conto suo
       const BATCH = 3;
-      // prima le gare più nuove dell'ultima nota (finché i numeri esistono), poi all'indietro
+      // prima le gare più nuove dell'ultima nota (finché i numeri esistono): si guarda solo quali sono, e si
+      // leggono dalla più recente; poi all'indietro
       let misses = 0;
+      const fresh: Fresh[] = [];
       for (let n = start + 1; misses < 6 && !stop.current && pages < MAX_PAGES; n += BATCH) {
-        for (const v of await Promise.all([n, n + 1, n + 2].map(visit))) misses = v === "miss" ? misses + 1 : 0;
+        for (const v of await Promise.all([n, n + 1, n + 2].map(probe))) {
+          misses = v === "miss" ? misses + 1 : 0;
+          if (typeof v !== "string") fresh.push(v);
+        }
       }
+      const newest = newestFirst(fresh);
+      for (let i = 0; i < newest.length && !stop.current && pages < MAX_PAGES; i += BATCH) await Promise.all(newest.slice(i, i + BATCH).map(readFresh));
       misses = 0;
       let old = 0;
       for (let n = start; n > 0 && misses < 12 && old < 40 && !stop.current && pages < MAX_PAGES; n -= BATCH) {
@@ -874,6 +1026,7 @@ export function FitastPanel({ comps, myName, userId, startCode, onSaved, onClose
       }
     }
     setTeamSaved(savedN);
+    setNext(up?.gare ?? []);
     if (pages >= MAX_PAGES) setErr(`Fermato dopo ${MAX_PAGES} pagine lette: riprova con il cognome o apri la gara qui sotto.`);
     setScan(null);
   }
@@ -925,8 +1078,11 @@ export function FitastPanel({ comps, myName, userId, startCode, onSaved, onClose
           {scan.gara ? `Gara ${scan.gara}${scan.label ? ` · ${scan.label}` : ""}` : scan.label || "Leggo l'elenco delle gare"} · {scan.pages} {scan.pages === 1 ? "pagina letta" : "pagine lette"}
         </p>
       ) : null}
+      {/* la classifica della gara aperta, appena salvata per tutti (o letta a metà): si dice subito, la ricerca continua */}
+      {board ? <p className="rounded-2xl bg-[#e0b15a]/10 p-3 text-sm">{board}</p> : null}
+      {past?.length ? <PastGare hits={past} skip={foundIds} onOpen={(id) => go({ url: classificaUrl(id, FITAST_HOME), referer: FITAST_HOME, label: `gara ${id}` })} /> : null}
       {next ? <NextGare gare={next} q={q} /> : null}
-      {found ? <Matches found={found} q={q} comps={comps} userId={userId} onSaved={onSaved} onOpen={(r) => go(r)} searching={Boolean(scan)} diag={diagText} onEditLanes={onEditLanes} /> : null}
+      {found ? <Matches found={found} q={q} comps={comps} userId={userId} onSaved={onSaved} onOpen={(r) => go(r)} searching={Boolean(scan)} diag={diagText} onEditLanes={onEditLanes} saved={past?.length ?? 0} /> : null}
       {teamSaved > 0 && !scan ? <p className="rounded-2xl bg-[#e0b15a]/10 p-3 text-sm">Risultato della compagnia salvato per tutti in {teamSaved} {teamSaved === 1 ? "gara" : "gare"}: lo vedete in Gare e nella bacheca della Compagnia.</p> : null}
       {champ && !scan ? <p className="rounded-2xl bg-[#e0b15a]/10 p-3 text-sm">Campionato della compagnia · {champ}</p> : null}
       {/* le gare lette servono solo quando il nome non si trova (per capire dove si ferma) */}
@@ -950,6 +1106,44 @@ export function FitastPanel({ comps, myName, userId, startCode, onSaved, onClose
 }
 
 type NextGara = { garaId: string; title: string; day: string; total: number; updatedAt: string; hits: NextHit[] };
+
+/** il nome nelle classifiche delle gare fatte già salvate per tutti: gara, categoria, posto e punti; si tocca per aprire la classifica */
+function PastGare({ hits, skip, onOpen }: { hits: PastHit[]; skip: Set<string>; onOpen: (garaId: string) => void }) {
+  const [all, setAll] = useState(false);
+  const list = hits.filter((h) => !skip.has(h.garaId));
+  if (!list.length) return null;
+  const day = (d: string) => (d ? d.split("-").reverse().join("/") : "");
+  const shown = all ? list : list.slice(0, 6);
+  return (
+    <div className="grid gap-2 rounded-2xl border border-line bg-white/[0.04] p-3">
+      <p className="text-[0.65rem] font-semibold uppercase tracking-wide text-[#f1cf8a]">Gare fatte · dalle classifiche già lette</p>
+      <ul className="grid gap-1.5">
+        {shown.map((h, i) => (
+          <li key={`${h.garaId}-${h.name}-${i}`}>
+            <button type="button" disabled={!h.garaId} onClick={() => onOpen(h.garaId)} className="flex w-full min-w-0 items-center gap-2.5 rounded-xl bg-white/[0.035] px-2.5 py-2 text-left">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[0.7rem] text-muted">{[day(h.day), titleName(h.title)].filter(Boolean).join(" · ")}</span>
+                <b className="block truncate text-sm">{titleName(h.name)}</b>
+                <span className="block truncate text-xs text-muted">{[h.place ? `${h.place}°` : "", titleName(cleanCategory(h.category)), titleName(h.team)].filter(Boolean).join(" · ")}</span>
+              </span>
+              {h.score != null ? (
+                <span className="shrink-0 text-right">
+                  <b className="block font-display text-xl leading-none tabular-nums">{h.score}</b>
+                  <span className="text-[0.56rem] uppercase tracking-wider text-muted">{h.camp != null ? `${h.camp} pt camp.` : "punti"}</span>
+                </span>
+              ) : null}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {list.length > shown.length ? (
+        <button type="button" className="aa-chip justify-self-start" onClick={() => setAll(true)}>
+          Tutte le {list.length} righe
+        </button>
+      ) : null}
+    </div>
+  );
+}
 
 /** il nome nelle piazzole delle prossime gare: in quale piazzola e con chi */
 function NextGare({ gare, q }: { gare: NextGara[]; q: string }) {
@@ -1224,11 +1418,19 @@ function Steps({ steps: raw, searching, skipped = 0 }: { steps: Step[]; searchin
 }
 
 /** dove compare il nome: riga, compagni di piazzola e il punteggio da portare nella gara */
-function Matches({ found, q, comps, userId, onSaved, onOpen, searching, diag = [], onEditLanes }: { found: Match[]; q: string; comps: Comp[]; userId: string; onSaved: () => void; onOpen: (r: Req) => void; searching: boolean; diag?: string[]; onEditLanes?: (compId: number) => void }) {
+function Matches({ found, q, comps, userId, onSaved, onOpen, searching, diag = [], onEditLanes, saved = 0 }: { found: Match[]; q: string; comps: Comp[]; userId: string; onSaved: () => void; onOpen: (r: Req) => void; searching: boolean; diag?: string[]; onEditLanes?: (compId: number) => void; /** righe già mostrate dalle classifiche salvate */ saved?: number }) {
   if (!found.length) {
     return (
       <div className="grid gap-2 rounded-2xl bg-white/[0.04] p-3">
-        <p className="text-sm text-muted">{searching ? "Ancora nessuna riga con questo nome…" : `Nessuna riga con «${q}». Prova solo il cognome, o apri la gara qui sotto.`}</p>
+        <p className="text-sm text-muted">
+          {saved
+            ? searching
+              ? "Sul portale cerco le altre righe con questo nome…"
+              : "Sul portale nessun'altra riga con questo nome."
+            : searching
+              ? "Ancora nessuna riga con questo nome…"
+              : `Nessuna riga con «${q}». Prova solo il cognome, o apri la gara qui sotto.`}
+        </p>
         {/* la classifica si apre ma le righe non arrivano: i dettagli dicono perché (conteggi e nomi, nessun dato degli arcieri) */}
         {diag.length && !searching ? (
           <div className="grid gap-1.5 rounded-xl bg-black/20 p-2.5">

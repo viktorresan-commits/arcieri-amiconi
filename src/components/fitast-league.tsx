@@ -15,11 +15,16 @@ import { nameKey } from "@/lib/arcieri/fitast-rank";
 import { setFitastLink } from "@/lib/arcieri/fitast-link.api";
 import { fitastGaraOurs, fitastGeneralOurs } from "@/lib/arcieri/fitast-general.api";
 import { stepsOf } from "@/lib/arcieri/fitast-ours";
+import { askAgain, leagueStale } from "@/lib/arcieri/fitast-fresh";
+import { savedBefore, WHOLE_SINCE } from "@/lib/arcieri/fitast-whole";
 
 export type Crest = { name: string; logoUrl: string | null; color: string; fitastName?: string };
 
 const GROUPS = ["Messeri", "Madonne", "Juniores", "Juvenis", "Pueri", "Tutti"];
 const STALE_MS = 12 * 3_600_000;
+/** l'aggiornamento automatico si riprova al più ogni tre ore (prima: una volta sola per apertura dell'app) */
+const RETRY_MS = 3 * 3_600_000;
+let lastAutoSync = 0;
 const fmtDay = (d: string) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "");
 const pts = (r: StandingRow) => r.camp ?? r.score;
 const num = (n: number | null) => (n == null ? "—" : n.toLocaleString("it-IT"));
@@ -294,18 +299,30 @@ export function useFitastLeague(companies: Crest[]) {
     }
     setNonce((n) => n + 1);
   }
-  // si aggiorna da solo quando le classifiche salvate sono vecchie (una volta per apertura dell'app)
+  // si aggiorna da solo quando le classifiche salvate sono vecchie. Contano le classifiche, non le piazzole delle
+  // prossime gare (rilette più spesso: facevano sembrare tutto aggiornato e i risultati dell'ultima gara non
+  // arrivavano); e si riprova ogni tre ore, non una volta sola finché l'app resta aperta
   useEffect(() => {
     if (!data) return;
-    const old = !data.updatedAt || Date.now() - new Date(data.updatedAt).getTime() > STALE_MS;
-    let asked = false;
+    const now = Date.now();
+    let old = leagueStale(data.items, now, STALE_MS);
+    let may = askAgain(lastAutoSync, now, RETRY_MS);
     try {
-      asked = sessionStorage.getItem("aa-fitast-league") === "1";
-      if (old && !asked) sessionStorage.setItem("aa-fitast-league", "1");
+      may = may && askAgain(sessionStorage.getItem("aa-fitast-league"), now, RETRY_MS);
+      // classifiche di gara salvate quando una lettura a metà passava per buona: una volta si rileggono subito,
+      // per intero, senza aspettare che invecchino
+      if (!old && may && savedBefore(data.items, WHOLE_SINCE) && !localStorage.getItem("aa-fitast-intere")) {
+        localStorage.setItem("aa-fitast-intere", "1");
+        old = true;
+      }
+      if (old && may) sessionStorage.setItem("aa-fitast-league", String(now));
     } catch {
-      asked = false;
+      /* senza memoria del browser vale quella di questa pagina */
     }
-    if (old && !asked) void refresh();
+    if (old && may) {
+      lastAutoSync = now;
+      void refresh();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
   useEffect(
@@ -535,7 +552,7 @@ export function FitastGare({ league }: { league: FitastLeagueState }) {
       <h3 className="px-1 font-display text-xl">Gare del campionato</h3>
       {!gare.length ? (
         <Card>
-          <p className="text-sm text-muted">{running ? "In lettura…" : "Nessuna gara ancora letta. Le gare si riconoscono dopo una ricerca del proprio nome in Gare: poi Aggiorna."}</p>
+          <p className="text-sm text-muted">{running ? "In lettura…" : "Nessuna gara ancora letta: tocca Aggiorna. Le gare si riconoscono dal calendario dell'app, o dopo una ricerca del proprio nome in Gare."}</p>
         </Card>
       ) : null}
       {gare.map((g) => (
