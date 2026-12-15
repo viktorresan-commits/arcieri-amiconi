@@ -12,6 +12,7 @@ import { LevelCrest } from "@/components/level-crest";
 import { RankBanner } from "@/components/rank-banner";
 import { Glyph } from "@/components/icons";
 import { AVATAR_DEFAULT, type AvatarLook } from "@/lib/arcieri/avatar";
+import { useStillAway } from "@/components/use-still-away";
 
 export type Board = Awaited<ReturnType<typeof archerBoard>>;
 
@@ -58,6 +59,7 @@ export function ArcherStage({ data, look: lookIn, avatar, onArcherTap, corner }:
   corner?: ReactNode;
 }) {
   const { sky } = useSky();
+  const stage = useStillAway<HTMLDivElement>();
   const gadgets = usePrizes(`gadgets-u${data.userId}`, { userId: data.userId });
   const { name, nick } = archerName(data);
   const badges = roleBadges(data.roles);
@@ -72,7 +74,7 @@ export function ArcherStage({ data, look: lookIn, avatar, onArcherTap, corner }:
   const figure = <ArcherFront look={look} fit className="h-full w-auto" />;
   return (
     // la scena va da bordo a bordo, parte subito sotto l'intestazione e in basso sfuma nella pagina (come in Casa)
-    <div className="aa-profile-stage relative -mx-4 -mt-6 h-[38rem] overflow-hidden">
+    <div ref={stage} className="aa-profile-stage relative -mx-4 -mt-6 h-[38rem] overflow-hidden">
       <div className="aa-stage-bleed pointer-events-none absolute inset-0" aria-hidden>
         <SceneBackdrop sky={sky} id={`pf${data.id}`} scene={look.scene} />
         <div className="absolute inset-x-0 bottom-0 h-[22%] bg-gradient-to-t from-black/35 to-transparent" />

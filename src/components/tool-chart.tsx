@@ -1,3 +1,4 @@
+import { tween01 } from "@/lib/arcieri/tween";
 import { useEffect, useId, useState, type PointerEvent as RPointerEvent } from "react";
 
 export type ChartSeries = { name: string; color: string; points: { x: number; y: number }[]; unit?: string; dashed?: boolean };
@@ -24,7 +25,7 @@ export function ToolChart({ title, series, xLabel, yLabel, marker, fmtX = (x) =>
     let raf = 0;
     const t0 = performance.now();
     const step = (now: number) => {
-      const k = Math.min(1, (now - t0) / 800);
+      const k = tween01(now, t0, 800);
       setDrawn(1 - (1 - k) ** 3);
       if (k < 1) raf = requestAnimationFrame(step);
     };

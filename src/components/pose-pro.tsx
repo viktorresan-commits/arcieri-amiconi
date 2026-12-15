@@ -1,3 +1,4 @@
+import { tween01 } from "@/lib/arcieri/tween";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { type Gear, type Hand, type Landmark, type Sample, type Shot, sides } from "@/lib/arcieri/pose-analysis";
@@ -197,7 +198,7 @@ function ProHead({ score, frames }: { score: number | null; frames: number }) {
     const t0 = performance.now();
     const from = shown;
     const step = (now: number) => {
-      const k = Math.min(1, (now - t0) / 900);
+      const k = tween01(now, t0, 900);
       setShown(Math.round(from + (score - from) * (1 - (1 - k) ** 3)));
       if (k < 1) raf = requestAnimationFrame(step);
     };

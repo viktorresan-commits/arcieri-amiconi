@@ -1,3 +1,4 @@
+import { romeToday, romeDayKey } from "@/lib/arcieri/time";
 import { useEffect, useRef, useState } from "react";
 import { ToolArt } from "@/components/tool-art";
 import { Link } from "@tanstack/react-router";
@@ -57,10 +58,10 @@ export function TempiBody({ embedded = false }: { embedded?: boolean }) {
     const laps = [{ at: new Date().toISOString(), s }, ...st.laps].slice(0, 120);
     setSt({ ...st, laps });
     if (navigator.vibrate) navigator.vibrate([10, 30, 10]);
-    if (laps.filter((l) => l.at.slice(0, 10) === new Date().toISOString().slice(0, 10)).length === 12) award(10, "Dodici tempi di allungo");
+    if (laps.filter((l) => romeDayKey(l.at) === romeToday()).length === 12) award(10, "Dodici tempi di allungo");
   };
 
-  const today = st.laps.filter((l) => l.at.slice(0, 10) === new Date().toISOString().slice(0, 10));
+  const today = st.laps.filter((l) => romeDayKey(l.at) === romeToday());
   const list = today.length ? today : st.laps.slice(0, 24);
   const stats = (xs: number[]) => {
     if (!xs.length) return null;

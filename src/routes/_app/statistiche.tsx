@@ -1,3 +1,4 @@
+import { romeToday } from "@/lib/arcieri/time";
 import { useEntryState } from "@/lib/arcieri/back-restore";
 import { Glyph, IconLabel } from "@/components/icons";
 import { useEffect, useState } from "react";
@@ -92,7 +93,7 @@ function Page() {
   const gara = mine.filter((e) => e.score != null).map((e) => ({ name: tick(e.day), score: e.score ?? 0 }));
   const spots = mine.filter((e) => e.spot != null).map((e) => ({ name: tick(e.day), score: e.spot ?? 0 }));
   // la somma dei punti campionato riparte a ogni stagione: qui quella in corso
-  const champ = champSeasonOf(new Date().toISOString().slice(0, 10));
+  const champ = champSeasonOf(romeToday());
   let running = 0;
   const season = mine.filter((e) => e.championshipPoints != null && e.day >= champ.from && e.day <= champ.to).map((e) => {
     running += e.championshipPoints ?? 0;

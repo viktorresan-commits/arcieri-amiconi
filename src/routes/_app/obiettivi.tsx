@@ -1,3 +1,4 @@
+import { ConfirmTap } from "@/components/confirm-tap";
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { deleteGoal, listGoals, saveGoal } from "@/lib/arcieri/club.api";
@@ -69,7 +70,7 @@ function Page() {
                 <p className="mt-1 font-semibold">{g.title}{g.collective ? " · gruppo" : ""}</p>
                 <p className="text-sm tabular-nums text-muted">{label} · {Math.round(pct)}%</p>
                 {done ? <p className="text-xs font-semibold text-amber-300">Raggiunto!</p> : null}
-                {g.mine || me.role === "admin" ? <button type="button" className="mt-1 text-xs text-danger" onClick={() => deleteGoal({ data: { id: g.id } }).then(() => setNonce((n) => n + 1))}>Elimina</button> : null}
+                {g.mine || me.role === "admin" ? <ConfirmTap label="Elimina l'obiettivo" className="mt-1 text-xs text-danger" armedClassName="mt-1 rounded-full bg-danger px-3 py-1.5 text-xs font-bold text-danger-fg" onConfirm={() => deleteGoal({ data: { id: g.id } }).then(() => setNonce((n) => n + 1))}>Elimina</ConfirmTap> : null}
               </div>
             </Card>
           );

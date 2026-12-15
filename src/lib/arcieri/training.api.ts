@@ -6,7 +6,7 @@ import { asBool, asIso, asNum, asNumOrNull, canScore, cleanPhoto, clip, db, ensu
 import { syncBadges } from "./badges";
 import { faceById, scoreAllowed, summarize, asAimAngle, asAimTarget, type TallyShot } from "./scoring";
 import { buildRanks, sortRanks, type DeclaredSession, type RankMetric, type RankShot } from "./rank";
-import { periodBounds, romeDayKey, type PeriodKind } from "./time";
+import { periodBounds, romeDayKey, type PeriodKind, romeToday } from "./time";
 import { weekStreak } from "./week-streak";
 import { publishNews } from "./news";
 import { divisionOf } from "./labels";
@@ -747,7 +747,7 @@ export const dashboard = createServerFn({ method: "GET" })
       const points = list.reduce((a, s) => a + s.points, 0);
       return { sessions: list.filter((s) => s.volume > 0).length, arrows, points, avg: arrows ? points / arrows : 0 };
     };
-    const today = new Date().toISOString().slice(0, 10);
+    const today = romeToday();
     const comps = await sql<{
       id: number;
       name: string;
@@ -759,7 +759,7 @@ export const dashboard = createServerFn({ method: "GET" })
       from competitions where starts_on >= ${today}::date
       order by starts_on limit 3`;
     if (me.notify_comps) {
-      const soon = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+      const soon = romeToday(new Date(Date.now() + 3 * 86_400_000));
       for (const comp of comps) {
         const deadline = comp.signup_deadline && comp.signup_deadline <= soon;
         const close = comp.starts_on <= soon;

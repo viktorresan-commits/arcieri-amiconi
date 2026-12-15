@@ -81,7 +81,8 @@ function quickDraft(recentProgram: string): Draft {
   } catch {
     last = {};
   }
-  const program = (last.program || recentProgram || "A") as DraftMeta["program"];
+  // solo un obiettivo che esiste: un allenamento vecchio può portarne uno che non c'è più (usciva «undefined»)
+  const program = ([last.program, recentProgram].find((id) => id && programById(id)) || "A") as DraftMeta["program"];
   const meta: DraftMeta = {
     place: last.place ?? "",
     distanceM: last.distanceM ?? 18,
@@ -802,7 +803,7 @@ export function LiveTraining({ sessionId, openHistory = false, start }: { sessio
       ) : (
         <Button onClick={() => setClosing(true)}>Termina allenamento</Button>
       )}
-      <p className="text-center text-xs text-muted">{meta.program ? `Istintivo · ${programById(meta.program)?.title} · ` : ""}{bowLabel(meta.bowType, meta.bowCustom)} · {meta.distanceM} m · {aimTargetLabel(meta.aimTarget)} · {aimAngleLabel(meta.aimAngle)}</p>
+      <p className="text-center text-xs text-muted">{programById(meta.program) ? `Istintivo · ${programById(meta.program)?.title} · ` : ""}{bowLabel(meta.bowType, meta.bowCustom)} · {meta.distanceM} m · {aimTargetLabel(meta.aimTarget)} · {aimAngleLabel(meta.aimAngle)}</p>
     </div>
   );
 }

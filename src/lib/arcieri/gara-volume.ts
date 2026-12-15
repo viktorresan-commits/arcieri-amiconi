@@ -1,3 +1,4 @@
+import { romeToday } from "./time";
 import type { db } from "./access";
 import { championshipName, oursInGara, type GaraTable, type PortalResult, type Who } from "./fitast-ours";
 import { namePattern, pastTables, trustedPast } from "./fitast-past";
@@ -123,7 +124,7 @@ async function portalResults(sql: Sql): Promise<Map<string, PortalHit>[]> {
  * 3. altrimenti dal numero di piazzole della gara (quelle scritte nell'iscrizione, quelle della gara, o 20) × 3 frecce.
  */
 export async function garaLoads(sql: Sql, userId: string | null = null): Promise<Map<string, GaraLoad[]>> {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = romeToday();
   const entryRows = await sql<EntryRow>`
     select e.user_id, e.competition_id, e.score, e.rank, e.championship_points, e.lane_count, c.starts_on::text as starts_on, c.lanes, c.name, c.notes, e.category, e.spot
     from competition_entries e

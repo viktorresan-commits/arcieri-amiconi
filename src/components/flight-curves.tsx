@@ -1,3 +1,4 @@
+import { tween01 } from "@/lib/arcieri/tween";
 import { useEffect, useId, useMemo, useState, type PointerEvent as RPointerEvent } from "react";
 import type { FlightHit } from "@/lib/arcieri/flight";
 
@@ -22,7 +23,7 @@ export function FlightCurves({ hit, distance, replay = 0 }: { hit: FlightHit; di
     let raf = 0;
     const t0 = performance.now();
     const step = (now: number) => {
-      const k = Math.min(1, (now - t0) / 900);
+      const k = tween01(now, t0, 900);
       setDrawn(k);
       if (k < 1) raf = requestAnimationFrame(step);
     };
@@ -123,7 +124,7 @@ export function FlightCurves({ hit, distance, replay = 0 }: { hit: FlightHit; di
           <path d={path} fill="none" stroke={meta.color} strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round" />
         </g>
         {drawn < 1 && pts.length ? (() => {
-          const p = pts[Math.min(pts.length - 1, Math.floor(drawn * (pts.length - 1)))];
+          const p = pts[Math.max(0, Math.min(pts.length - 1, Math.floor(drawn * (pts.length - 1))))];
           return (
             <g transform={`translate(${X(p.x)} ${Y(p.value)})`}>
               <circle r="5" fill={meta.color} opacity="0.25" />

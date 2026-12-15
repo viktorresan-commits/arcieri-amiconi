@@ -147,3 +147,9 @@ export function greet(hour: number) {
   if (hour < 18) return "Buon pomeriggio";
   return "Buonasera";
 }
+
+/** Oggi in Italia, come YYYY-MM-DD. `new Date().toISOString()` dà il giorno di Greenwich: da mezzanotte all'una (alle due d'estate) è ancora ieri. */
+export function romeToday(date = new Date()) {
+  const p = romeYmd(date);
+  return `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
+}

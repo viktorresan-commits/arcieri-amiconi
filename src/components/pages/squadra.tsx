@@ -481,8 +481,9 @@ export function CompagniaPage({ initial }: { initial?: Section } = {}) {
                       {[
                         ["Allenamenti", (row: Archer) => String(row.sessions)],
                         ["Frecce", (row: Archer) => String(row.arrows)],
-                        ["di cui allenamento", (row: Archer) => String(row.trainArrows)],
-                        ["di cui gare", (row: Archer) => String(row.garaArrows)],
+                        // in una copia tenuta sul telefono da una versione vecchia questi due possono mancare
+                        ["di cui allenamento", (row: Archer) => row.trainArrows == null ? "—" : String(row.trainArrows)],
+                        ["di cui gare", (row: Archer) => row.garaArrows == null ? "—" : String(row.garaArrows)],
                         ["Media tiro", (row: Archer) => row.avg == null ? "—" : fmtAvg(row.avg)],
                         ["Gare", (row: Archer) => String(row.gare)],
                         ["Distanza migliore", (row: Archer) => row.bestDistance == null ? "—" : `${row.bestDistance} m`],

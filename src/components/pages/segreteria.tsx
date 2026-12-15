@@ -1,3 +1,4 @@
+import { romeToday } from "@/lib/arcieri/time";
 import { useEffect, useState } from "react";
 import { Avatar, Button, Card, Empty, ErrorNote, HoldDelete, Loading, PageHead, Segmented, Select, TextInput, cx } from "@/components/kit";
 import { useLoad, messageOf } from "@/lib/arcieri/use-load";
@@ -12,7 +13,7 @@ type Tab = "quote" | "certificati" | "presenze";
 
 /** da novembre si raccolgono le quote dell'anno dopo (come sul server) */
 const currentSeason = (now = new Date()) => (now.getMonth() >= 10 ? now.getFullYear() + 1 : now.getFullYear());
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => romeToday();
 const itDate = (d: string) => (d ? d.split("-").reverse().join("/") : "");
 
 function certState(p: Person): { text: string; tone: string } {

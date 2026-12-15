@@ -1,3 +1,4 @@
+import { romeToday } from "./time";
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import type { Sql } from "@/lib/db";
@@ -37,7 +38,7 @@ export async function xpPartsAll(sql: Sql, opts: { userId?: string; loads?: Map<
   for (const r of s) bag(r.user_id).allenamenti += asNum(r.n) * XP_RULES.training + asNum(r.pts);
   // gare fatte e podi: le stesse gare del profilo
   const loads = opts.loads ?? (await garaLoads(sql, only).catch(() => new Map<string, GaraLoad[]>()));
-  const today = new Date().toISOString().slice(0, 10);
+  const today = romeToday();
   for (const [userId, list] of loads) {
     if (only && userId !== only) continue;
     const p = bag(userId);

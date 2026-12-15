@@ -1,3 +1,4 @@
+import { tween01 } from "@/lib/arcieri/tween";
 import { HOME_GROUPS, moveGroup, normalizeOpen, normalizeOrder, nowItems, type HomeGroupId } from "@/lib/arcieri/home-layout";
 import { useLocalState } from "@/lib/arcieri/local-store";
 import { useMainGear } from "@/lib/arcieri/main-gear";
@@ -65,7 +66,7 @@ function useCount(target: number) {
     const start = performance.now();
     let frame = 0;
     const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / 720);
+      const t = tween01(now, start, 720);
       setValue(target * (1 - (1 - t) ** 3));
       if (t < 1) frame = requestAnimationFrame(tick);
     };

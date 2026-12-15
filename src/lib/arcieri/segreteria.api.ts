@@ -2,6 +2,7 @@
  * Segreteria della compagnia: quote dell'anno, certificati medici (solo scadenza e tipo),
  * presenze ai corsi. La vedono e la cambiano solo lo staff e il presidente della compagnia.
  */
+import { romeToday } from "./time";
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import type { Sql } from "@/lib/db";
@@ -79,7 +80,7 @@ export const secretaryBoard = createServerFn({ method: "POST" })
     const certOf = new Map(certs.map((c) => [c.user_id, c]));
     const presentBy = new Map<number, string[]>();
     for (const p of presence) presentBy.set(asNum(p.day_id), [...(presentBy.get(asNum(p.day_id)) ?? []), p.user_id]);
-    const today = new Date(new Date().toISOString().slice(0, 10)).getTime();
+    const today = new Date(romeToday()).getTime();
     const rows = people.map((p) => {
       const d = dueOf.get(p.userId);
       const c = certOf.get(p.userId);
@@ -133,7 +134,7 @@ export const setDue = createServerFn({ method: "POST" })
     await checkPerson(sql, companyId, data.userId);
     await sql`
       insert into company_dues (company_id, user_id, season, paid, paid_on, amount_cents, updated_at)
-      values (${companyId}, ${data.userId}, ${data.season}, ${data.paid}, ${data.paid ? new Date().toISOString().slice(0, 10) : null}, ${data.amount}, now())
+      values (${companyId}, ${data.userId}, ${data.season}, ${data.paid}, ${data.paid ? romeToday() : null}, ${data.amount}, now())
       on conflict (company_id, user_id, season) do update set
         paid = excluded.paid,
         paid_on = case when excluded.paid and company_dues.paid then company_dues.paid_on else excluded.paid_on end,

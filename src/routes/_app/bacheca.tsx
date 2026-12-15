@@ -1,3 +1,4 @@
+import { ConfirmTap } from "@/components/confirm-tap";
 import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { clearReadNotifications, deleteMessage, listMessages, listNotifications, markNotificationsRead, postMessage } from "@/lib/arcieri/members.api";
@@ -74,7 +75,7 @@ function Page() {
           <Card key={m.id} className="p-3">
             <p className="text-xs text-muted">{memberLabel(m, posts.data ?? [])}</p>
             <p className="text-sm">{m.body}</p>
-            {m.mine ? <button type="button" className="mt-1 text-xs text-danger" onClick={() => deleteMessage({ data: { id: m.id } }).then(() => setNonce((n) => n + 1))}>Elimina</button> : null}
+            {m.mine ? <ConfirmTap label="Elimina il messaggio" className="mt-1 text-xs text-danger" armedClassName="mt-1 rounded-full bg-danger px-3 py-1.5 text-xs font-bold text-danger-fg" onConfirm={() => deleteMessage({ data: { id: m.id } }).then(() => setNonce((n) => n + 1))}>Elimina</ConfirmTap> : null}
           </Card>
         ))}
       </div>

@@ -1,3 +1,4 @@
+import { romeToday } from "@/lib/arcieri/time";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Button, Card, ErrorNote, Field, Select, TextArea, TextInput, cx } from "@/components/kit";
@@ -45,7 +46,7 @@ export function PlanEditor({ memberId, athleteName, plan, onSaved, onCancel }: {
   const [title, setTitle] = useState(plan?.title ?? "");
   const [goal, setGoal] = useState(plan?.goal ?? "");
   const [notes, setNotes] = useState(plan?.notes ?? "");
-  const [startsOn, setStartsOn] = useState(plan?.startsOn ?? new Date().toISOString().slice(0, 10));
+  const [startsOn, setStartsOn] = useState(plan?.startsOn ?? romeToday());
   const [endsOn, setEndsOn] = useState(plan?.endsOn ?? "");
   const [items, setItems] = useState<PlanItem[]>(plan?.items.length ? plan.items : [blank()]);
   const [busy, setBusy] = useState(false);

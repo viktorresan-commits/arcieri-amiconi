@@ -1,6 +1,6 @@
 import type { Sql } from "@/lib/db";
 import { BADGE_TITLES, asIso, asNum } from "./access";
-import { romeDayKey } from "./time";
+import { romeDayKey, romeToday } from "./time";
 import { weekStreak } from "./week-streak";
 import { garaLoads, sumLoads, type GaraLoad } from "./gara-volume";
 import { codesFor, prizeList } from "./prize-ladders";
@@ -89,7 +89,7 @@ export async function syncBadges(sql: Sql, userId: string, loadsIn?: GaraLoad[])
   const prior = weigh(now - 60 * 86_400_000, now - 30 * 86_400_000);
   const improved = recent.arrows >= 30 && prior.arrows >= 30 && prior.avg > 0 && (recent.avg - prior.avg) / prior.avg >= 0.05;
   // le gare come sul profilo: app, classifiche del portale e archivio FITAST dal 2019
-  const today = new Date().toISOString().slice(0, 10);
+  const today = romeToday();
   const loads = (loadsIn ?? ((await garaLoads(sql, userId).catch(() => new Map<string, GaraLoad[]>())).get(userId) ?? [])).filter((l) => l.day <= today);
   const vol = sumLoads(loads);
   const ranks = loads.map((l) => l.rank).filter((r): r is number => r != null);

@@ -1,3 +1,5 @@
+import { ConfirmTap } from "@/components/confirm-tap";
+import { romeToday } from "@/lib/arcieri/time";
 import { useRef, useState } from "react";
 import { listEquipment, saveEquipment } from "@/lib/arcieri/club.api";
 import { GearSpecSheet, type GearItem } from "@/components/gear-spec-sheet";
@@ -13,7 +15,7 @@ type Row = Omit<ReceiptItem, "priceCents"> & { price: string };
 
 const cents = (raw: string) => (raw.trim() ? parseEuro(raw) : null);
 const toPrice = (c: number | null | undefined) => (c == null ? "" : (c / 100).toFixed(2).replace(".", ","));
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => romeToday();
 /** sconto scritto in euro («5,00») o in percentuale («10%») sulla somma delle tue righe */
 export function discountOf(raw: string, sum: number): number {
   const t = raw.trim();
@@ -299,7 +301,7 @@ export function ReceiptsCard({ onSaved }: { onSaved: () => void }) {
                 <p className="truncate text-xs text-muted">{r.day ? r.day.split("-").reverse().join("/") : "senza data"} · {r.items} {r.items === 1 ? "riga" : "righe"}{r.discountCents ? ` · sconto ${euro(r.discountCents)}` : ""}</p>
               </div>
               <b className="shrink-0 font-display text-lg tabular-nums">{r.totalCents != null ? euro(r.totalCents) : "—"}</b>
-              <button type="button" aria-label="Elimina lo scontrino e le sue righe" onClick={() => deleteReceipt({ data: { id: r.id } }).then(() => { setNonce((n) => n + 1); onSaved(); })} className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-danger"><Glyph name="trash" size={16} /></button>
+              <ConfirmTap label="Elimina lo scontrino e le sue righe" onConfirm={() => deleteReceipt({ data: { id: r.id } }).then(() => { setNonce((n) => n + 1); onSaved(); })} className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-danger"><Glyph name="trash" size={16} /></ConfirmTap>
             </div>
           ))}
         </div>

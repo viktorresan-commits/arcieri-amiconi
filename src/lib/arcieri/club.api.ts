@@ -7,7 +7,7 @@ import { companyPeers, isCompanyAdmin, myMembership } from "./compagnie.api";
 import { teamResultsOf } from "./palmares.api";
 import { challengeScores, gameScores, garaScores, metricInfo, ruleKind, rulesFair, teamMeans, type Metric, type Rule } from "./challenge";
 import { kindOf } from "./kinds";
-import { romeDayKey, romeMidnightUtc, ymdAdd } from "./time";
+import { romeDayKey, romeMidnightUtc, ymdAdd, romeToday } from "./time";
 import { divisionOf } from "./labels";
 import { accountWriter, writerFor } from "./acting.api";
 import { activityXp, allActivityXp } from "./xp.api";
@@ -1149,7 +1149,7 @@ async function seasonsOf(sql: Awaited<ReturnType<typeof db>>, done: GaraLoad[], 
 async function archerStats(sql: Awaited<ReturnType<typeof db>>, userId: string, who: { fullName: string; givenName: string; nickname: string; fitastName: string; fitastTeam: string; team: string }, xp: number, gen: GenTable[]) {
   // le gare fatte: risultati segnati nell'app, classifiche del portale FITAST e gare con «Ho partecipato»
   const loads = ((await garaLoads(sql, userId)).get(userId) ?? []).sort((a, b) => a.day.localeCompare(b.day));
-  const today = new Date().toISOString().slice(0, 10);
+  const today = romeToday();
   const season = champSeasonOf(today);
   const gare = loads.map((g) => ({
     name: g.name,
@@ -1617,7 +1617,7 @@ export const squadBoard = createServerFn({ method: "GET" })
       bowOf.set(row.user_id, bowIdOf(tip) || row.bow_type);
     }
     // livello di ognuno: punti del telefono più allenamenti e gare registrati
-    const today = new Date().toISOString().slice(0, 10);
+    const today = romeToday();
     const season = champSeasonOf(today);
     const act = await allActivityXp(sql, loadsOf).catch(() => new Map<string, number>());
     const xpOf = new Map<string, number>(people.map((row) => [row.user_id, asNum(row.xp) + (act.get(row.user_id) ?? 0)]));

@@ -1,3 +1,4 @@
+import { ConfirmTap } from "@/components/confirm-tap";
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { deleteShopping, listEquipment, listShopping, saveEquipment, saveShopping } from "@/lib/arcieri/club.api";
@@ -189,7 +190,7 @@ function Page() {
                   {item.priceCents ? <span className="font-display text-base tabular-nums">{euro(item.priceCents * (item.qty || 1))}</span> : null}
                 </div>
               </div>
-              {item.mine ? <button type="button" aria-label="Elimina" onClick={() => deleteShopping({ data: { id: item.id } }).then(reload)} className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-danger"><Glyph name="trash" size={17} /></button> : null}
+              {item.mine ? <ConfirmTap label={`Elimina ${item.name}`} onConfirm={() => deleteShopping({ data: { id: item.id } }).then(reload)} className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-danger"><Glyph name="trash" size={17} /></ConfirmTap> : null}
             </div>
             <div className="grid grid-cols-3 gap-1 rounded-xl bg-white/[0.04] p-1">
               {STATUS.map((s) => (

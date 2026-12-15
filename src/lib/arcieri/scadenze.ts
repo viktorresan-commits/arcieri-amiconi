@@ -2,6 +2,7 @@
  * Scadenze di un arciere (tessera della compagnia, tessera FITAST e certificato medico) e gli avvisi in Bacheca
  * 15 giorni prima e a scadenza passata. Solo lato server.
  */
+import { romeToday } from "./time";
 import type { Sql } from "@/lib/db";
 import { asNum } from "./access";
 import { myMembership } from "./compagnie.api";
@@ -19,7 +20,7 @@ export function dayOf(value: unknown) {
 /** giorni che mancano alla data (negativi se è passata); null senza data */
 export function daysTo(until: string) {
   if (!until) return null;
-  const today = new Date(new Date().toISOString().slice(0, 10)).getTime();
+  const today = new Date(romeToday()).getTime();
   return Math.round((new Date(until).getTime() - today) / DAY);
 }
 
