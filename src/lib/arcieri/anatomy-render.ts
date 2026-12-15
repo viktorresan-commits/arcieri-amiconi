@@ -4,7 +4,7 @@
  */
 import { v3, type GearMesh, type Model, type Part, type V3 } from "./anatomy-model";
 import { LEAN_CAP, STRING_AIR, leanWeight } from "./string-lean";
-import { armPlausible, bodyMatrices, curlFrame, gripHole, groupValues, type BodyBatch, type BodyData, type BodyLevel, type BodyMeta } from "./anatomy-body";
+import { armPlausible, bodyMatrices, curlFrame, gripHole, groupValues, type BodyBatch, type BodyData, type BodyLevel, type BodyMeta, type ElbowMemo } from "./anatomy-body";
 import { flexInfo, flexValues, skinWithMuscles, type FlexInfo } from "./anatomy-flex";
 import { loadGlb } from "./glb-geo";
 import { sides } from "./pose-analysis";
@@ -2256,8 +2256,17 @@ function rigHands(meta: BodyMeta, model: Model, mats: Float32Array, rig: HandRig
   return out;
 }
 
-export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new Float32Array(32), fing: Float32Array = new Float32Array(16), sample?: SkinSample | null, rig?: HandRig | null, /** spostamento del busto del fotogramma prima (per non farlo saltare) */ memo?: { t?: number; shift?: V3 } | null, time?: number) {
+export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new Float32Array(32), fing: Float32Array = new Float32Array(16), sample?: SkinSample | null, rig?: HandRig | null, /** spostamento del busto del fotogramma prima (per non farlo saltare) */ memo?: { t?: number; shift?: V3; elbow?: ElbowMemo["next"] | null; elbowPrev?: ElbowMemo["next"] | null } | null, time?: number) {
   if (!model.J || !model.hand) return null;
+  // il gomito ricorda dove stava nel fotogramma prima (solo fra fotogrammi vicini; ridisegnando lo stesso
+  // fotogramma vale la memoria di prima, così il disegno non cambia)
+  let em: ElbowMemo | null = null;
+  if (memo) {
+    const dt = time != null && memo.t != null ? time - memo.t : NaN;
+    if (dt > 0 && dt < 0.5) memo.elbowPrev = memo.elbow ?? null;
+    else if (dt !== 0) memo.elbowPrev = null;
+    em = { prev: memo.elbowPrev, next: {} };
+  }
   const sd = sides(model.hand);
   const side = (i: number): "L" | "R" => (i === 15 ? "L" : "R");
   const pts = model.hud.pts;
@@ -2274,7 +2283,7 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
   const look: V3 | undefined = model.headF ? [model.headF[0] * Math.cos(pitch), -Math.sin(pitch), model.headF[2] * Math.cos(pitch)] : undefined;
   let J = model.J;
   if (grips) {
-    const first = bodyMatrices(meta, J, look, grips, curl, fing, undefined, model.palms, undefined, model.bones);
+    const first = bodyMatrices(meta, J, look, grips, curl, fing, undefined, model.palms, undefined, model.bones, em);
     J = seatHands(meta, J, first, [
       grips.wrap.k > 0.3 ? { side: grips.wrap.side, base: grips.wrap.side === "L" ? 33 : 54, at: pts.grip, hole: "wrap" as const } : null,
       grips.hook.k > 0.3 ? { side: grips.hook.side, base: grips.hook.side === "L" ? 33 : 54, at: pts.nock, hole: "hook" as const } : null,
@@ -2284,7 +2293,7 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
   // che si staccava dai muscoli: collo e spalle grossi, testa piccola)
   // verso dei palmi: quello del video, poi quello delle mani vere dove ci sono
   let palms = model.palms;
-  let mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms, undefined, model.bones);
+  let mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms, undefined, model.bones, em);
   let skinMats = mats;
   // mani vere: il polso della sagoma va al polso della mano che tiene arco o corda
   let hands: RigPose[] = [];
@@ -2316,7 +2325,7 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
       moved = true;
     }
     if (moved) {
-      mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms, undefined, model.bones);
+      mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms, undefined, model.bones, em);
       skinMats = mats;
     }
   }
@@ -2375,7 +2384,7 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
       shift = v3.add(shift, v3.mul(away, push));
       moved += push;
       J = leanBy(shift);
-      mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms, neck0, model.bones);
+      mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms, neck0, model.bones, em);
       skinMats = mats;
     }
     // entrando e uscendo dalla trazione lo spostamento cresce e cala piano (niente corpo che salta)
@@ -2398,13 +2407,14 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
   }
   if (v3.len(shift) > 1e-4) {
     J = leanBy(shift);
-    mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms, neck0, model.bones);
+    mats = bodyMatrices(meta, J, look, grips, curl, fing, undefined, palms, neck0, model.bones, em);
     skinMats = mats;
   } else if (J !== J0) {
     J = J0;
     mats = mats0;
     skinMats = mats0;
   }
+  if (memo && em) memo.elbow = em.next;
   return { J, mats, skinMats, grips, look, hands };
 }
 

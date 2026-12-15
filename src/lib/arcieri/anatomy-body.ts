@@ -6,6 +6,7 @@
  * che lo porta dalla posa di riposo alla posa del video (osso per osso, con la torsione presa dalla
  * mano, dal gomito e dai piedi). La deformazione la fa la scheda grafica.
  */
+import { drawLineWeight } from "./draw-line-weight";
 import { v3, type Build, type V3 } from "./anatomy-model";
 import type { Hand } from "./pose-analysis";
 import { sides } from "./pose-analysis";
@@ -346,7 +347,7 @@ export type ArmBones = { ua: number; fa: number };
 const DEG = Math.PI / 180;
 
 /** busto per i controlli delle pose: centro delle spalle e del bacino, su, davanti */
-function torsoOf(J: Record<number, V3>) {
+export function torsoOf(J: Record<number, V3>) {
   const shM = lerp(J[11], J[12], 0.5);
   const hipM = lerp(J[23], J[24], 0.5);
   const up = norm(sub(shM, hipM));
@@ -366,7 +367,7 @@ function segDist(p: V3, a: V3, b: V3) {
  * del corpo vero: il gomito non passa davanti al petto oltre 140° dal fianco (la spalla non si chiude di più),
  * non entra nel busto, e l'avambraccio non attraversa la testa.
  */
-function elbowStrain(J: Record<number, V3>, T: ReturnType<typeof torsoOf>, S: V3, E: V3, W: V3, lat: V3) {
+export function elbowStrain(J: Record<number, V3>, T: ReturnType<typeof torsoOf>, S: V3, E: V3, W: V3, lat: V3) {
   let k = 0;
   const u = sub(E, S);
   const uh = sub(u, mul(T.up, dot(u, T.up)));
@@ -431,7 +432,13 @@ export function armPlausible(meta: BodyMeta, J: Record<number, V3>, side: "L" | 
  * del video non tornano con le lunghezze vere (in ancoraggio il punto del polso cade sulla mano) è lì che va,
  * invece di salire sopra la testa con l'avambraccio davanti al viso.
  */
-function armLengths(meta: BodyMeta, J: Record<number, V3>, drawLine?: { side: 11 | 12; nock: V3; dir: V3; w: number } | null, /** lunghezze vere di omero e avambraccio dell'arciere (m), uguali per tutto il video */ bones?: ArmBones | null): Record<number, V3> {
+/** quanto costa al gomito disegnato cambiare posto rispetto al fotogramma prima */
+const ELBOW_KEEP = 2;
+
+/** il gomito disegnato nel fotogramma prima (prev) e in questo (next), per spalla: dove sta e di quanto si scosta da quello letto */
+export type ElbowMemo = { prev?: Record<number, { off: V3; at: V3 }> | null; next: Record<number, { off: V3; at: V3 }> };
+
+function armLengths(meta: BodyMeta, J: Record<number, V3>, drawLine?: { side: 11 | 12; nock: V3; dir: V3; w: number } | null, /** lunghezze vere di omero e avambraccio dell'arciere (m), uguali per tutto il video */ bones?: ArmBones | null, em?: ElbowMemo | null): Record<number, V3> {
   const rest = (i: number) => meta.rest[String(i)];
   const r11 = rest(11), r12 = rest(12), r23 = rest(23), r24 = rest(24);
   if (!r11 || !r12 || !r23 || !r24 || !J[11] || !J[12] || !J[23] || !J[24]) return J;
@@ -484,10 +491,18 @@ function armLengths(meta: BodyMeta, J: Record<number, V3>, drawLine?: { side: 11
       const hl = len(hd);
       const Et = hl > 1e-4 ? add(S, mul(hd, a / hl)) : E0;
       const line = drawLine && drawLine.side === sh && drawLine.w > 0 ? drawLine : null;
+      const keep = em?.prev?.[sh]?.off ?? null;
       const cost = (th: number) => {
         const E1 = at(th);
         const q = sub(E1, Et);
         let c = q[0] * q[0] + q[1] * q[1] + 0.3 * q[2] * q[2] + 0.02 * elbowStrain(J, T, S, E1, W, lat);
+        // non si stacca dal posto del fotogramma prima senza motivo: conta di quanto cambia lo scarto dal gomito
+        // letto (non il movimento del braccio). Senza, fra due posti quasi alla pari (quello del video e quello sul
+        // prolungamento della freccia) il gomito saltava di 17-19 cm e tornava indietro pochi fotogrammi dopo
+        if (keep) {
+          const dq = sub(q, keep);
+          c += ELBOW_KEEP * dot(dq, dq);
+        }
         if (line) {
           const v = sub(E1, line.nock);
           const t = Math.max(0, dot(v, line.dir));
@@ -516,6 +531,7 @@ function armLengths(meta: BodyMeta, J: Record<number, V3>, drawLine?: { side: 11
         }
       }
       E = at(best);
+      if (em) em.next[sh] = { off: sub(E, Et), at: E };
     }
     if (len(sub(E, E0)) < 1e-4) continue;
     if (out === J) out = { ...J };
@@ -524,12 +540,12 @@ function armLengths(meta: BodyMeta, J: Record<number, V3>, drawLine?: { side: 11
   return out;
 }
 
-export function bodyMatrices(meta: BodyMeta, J0: Record<number, V3>, look?: V3, grips?: Grips, /** 32 numeri: la piega delle dita in presa per la scheda grafica (mano S, poi D) */ curl?: Float32Array, /** 16 numeri: piega di ogni dito dai punti della mano (nocca e falangi; mano S, poi D) */ fing?: Float32Array, /** corporatura dall'aura dell'arciere: spessore di busto, braccia, gambe e testa */ build?: Build, /** verso del palmo per mano, filtrato sull'intero video */ palms?: { L?: V3; R?: V3 } | null, /** base del collo della testa quando il busto è stato spostato senza la testa */ neck?: V3 | null, /** lunghezze vere di omero e avambraccio dell'arciere: le ossa del braccio restano di quella misura */ bones?: ArmBones | null): Float32Array {
+export function bodyMatrices(meta: BodyMeta, J0: Record<number, V3>, look?: V3, grips?: Grips, /** 32 numeri: la piega delle dita in presa per la scheda grafica (mano S, poi D) */ curl?: Float32Array, /** 16 numeri: piega di ogni dito dai punti della mano (nocca e falangi; mano S, poi D) */ fing?: Float32Array, /** corporatura dall'aura dell'arciere: spessore di busto, braccia, gambe e testa */ build?: Build, /** verso del palmo per mano, filtrato sull'intero video */ palms?: { L?: V3; R?: V3 } | null, /** base del collo della testa quando il busto è stato spostato senza la testa */ neck?: V3 | null, /** lunghezze vere di omero e avambraccio dell'arciere: le ossa del braccio restano di quella misura */ bones?: ArmBones | null, /** memoria del gomito fra un fotogramma e il successivo */ elbowMemo?: ElbowMemo | null): Float32Array {
   // in trazione: il prolungamento della freccia (dall'impugnatura alla cocca, oltre la cocca) per il gomito della corda
   const hk = grips?.hook;
   const wr = grips?.wrap;
-  const drawLine = hk && wr && hk.k > 0.3 && len(sub(hk.toward, wr.toward)) > 0.2 ? { side: (hk.side === "L" ? 11 : 12) as 11 | 12, nock: hk.toward, dir: norm(sub(hk.toward, wr.toward)), w: Math.min(1, (hk.k - 0.3) / 0.4) } : null;
-  const J = armLengths(meta, J0, drawLine, bones);
+  const drawLine = hk && wr && hk.k > 0.3 && len(sub(hk.toward, wr.toward)) > 0.2 ? { side: (hk.side === "L" ? 11 : 12) as 11 | 12, nock: hk.toward, dir: norm(sub(hk.toward, wr.toward)), w: drawLineWeight(hk.k, len(sub(hk.toward, wr.toward))) } : null;
+  const J = armLengths(meta, J0, drawLine, bones, elbowMemo);
   const rest = (i: number | string) => meta.rest[String(i)];
   const hasHand = (base: number) => Boolean(J[base] && J[base + 5] && J[base + 17]);
   // le mani da 21 punti hanno nocche vere: con quelle si usano le teste dei metacarpi del modello

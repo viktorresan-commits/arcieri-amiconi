@@ -13,7 +13,11 @@
 //    che il video non mostra si decide con le regole del tiro; quello che il video mostra resta com'è);
 //  - braccia e mani fuori da busto e testa;
 //  - arco come corpo rigido: asse, direzione e lunghezza filtrati, freccia incoccata senza sfarfallio.
-import { armBonesOf } from "./arm-bones";
+import { armBonesSeen } from "./arm-bones";
+import { minReach, reachPushes, spreadPush } from "./elbow-reach";
+import { trackElbow } from "./elbow-track";
+import { elbowStrain, torsoOf } from "./anatomy-body";
+import { rigidShoulders, shoulderWidthOf } from "./shoulder-rigid";
 import { shotGate } from "./shot-gate";
 import { smoothDepth } from "./depth-smooth";
 import { boneLen, bodyPoints, buildModel, imageFrame, keepArmsOut, planarScale, torsoSpan, v3, type BoneCal, type BowPose, type PlanarFix, type PrePose, type V3 } from "./anatomy-model";
@@ -525,6 +529,18 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
       if (id <= 10 || id >= 75) Jf[id] = turn(Jf[id]);
     }
   }
+  // Spalle sempre della stessa larghezza (vedi shoulder-rigid): quella dell'arciere, la mediana sul video
+  {
+    const width = shoulderWidthOf(J);
+    if (width != null) {
+      for (const Jf of J) {
+        const r = rigidShoulders(Jf, width);
+        if (!r) continue;
+        Jf[11] = r[11];
+        Jf[12] = r[12];
+      }
+    }
+  }
   dbg?.("smooth", J);
   // ---- braccia con la lunghezza vera: profondità di gomito e polso con il verso scelto sull'intera sequenza ----
   // Omero e avambraccio con le proporzioni del corpo anatomico disegnato, scalate sul busto dell'arciere:
@@ -538,8 +554,11 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
     v.sort((x, y) => x - y);
     return v.length ? v[Math.floor(v.length / 2)] : 0;
   })();
-  const UA = torsoL > 0.25 ? torsoL * MESH_UA : boneLen(cal, "omeroS");
-  const FA = torsoL > 0.25 ? torsoL * MESH_FA : boneLen(cal, "avambraccioS");
+  // … ma lunghe quanto si vedono nel video (vedi armBonesSeen): la proporzione fissa del busto dava ossa fino al
+  // 18% più lunghe del vero, e allora il gomito doveva stare 20 cm davanti o dietro anche col braccio nel piano
+  const seenBones = armBonesSeen(J, { ua: torsoL > 0.25 ? torsoL * MESH_UA : boneLen(cal, "omeroS"), fa: torsoL > 0.25 ? torsoL * MESH_FA : boneLen(cal, "avambraccioS") });
+  const UA = seenBones.ua;
+  const FA = seenBones.fa;
   const arms = [
     { sh: 11, el: 13, wr: 15, ua: UA, fa: FA, hand: [17, 19, 21], hb: 33 },
     { sh: 12, el: 14, wr: 16, ua: UA, fa: FA, hand: [18, 20, 22], hb: 54 },
@@ -1259,6 +1278,52 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
       }
     }
   }
+  // Il gomito non si chiude oltre il suo limite (vedi elbow-reach): il polso, con la mano, si allontana dalla
+  // spalla in profondità di quel che serve. Il polso è quello che usa il disegno: la base della mano da 21 punti
+  {
+    const dMin = minReach(UA, FA, 30);
+    const R = Math.max(2, Math.round(fs * 0.13));
+    for (const a of arms) {
+      const wristOf = (Jf: Record<number, V3>) => (Jf[a.hb] && Jf[a.hb + 5] && Jf[a.hb + 17] ? Jf[a.hb] : Jf[a.wr]);
+      const front = (i: number) => {
+        const Jf = J[i];
+        if (!Jf[11] || !Jf[12] || !Jf[23] || !Jf[24]) return 1;
+        const up = v3.sub(v3.lerp(Jf[11], Jf[12], 0.5), v3.lerp(Jf[23], Jf[24], 0.5));
+        return v3.cross(v3.sub(Jf[11], Jf[12]), up)[2] < 0 ? -1 : 1;
+      };
+      // due passate: la seconda, senza rampa, solo dove la rampa della prima ha avvicinato un polso che stava dall'altra parte
+      for (const spread of [true, false]) {
+        const need = reachPushes(J.map((Jf) => { const W = wristOf(Jf); return Jf[a.sh] && W ? { S: Jf[a.sh], W } : null; }), dMin, front);
+        const push = spread ? spreadPush(need, R) : need;
+        for (let i = 0; i < n; i++) {
+          const dz = push[i];
+          const Jf = J[i];
+          if (!dz || !Jf[a.wr]) continue;
+          Jf[a.wr] = [Jf[a.wr][0], Jf[a.wr][1], Jf[a.wr][2] + dz];
+          moveHand(Jf, a, dz);
+        }
+      }
+    }
+  }
+  // Il gomito sul cerchio delle due ossa, scelto sull'intero video (vedi elbow-track): il disegno lo ritrova lì e
+  // non salta più fra davanti e dietro. Solo a braccio piegato: quasi teso (dal 90% in su) la piega la decide il
+  // disegno da quello che si vede (vedi nearStraightRadius)
+  for (const a of arms) {
+    const E = trackElbow(J.map((Jf) => {
+      const W = Jf[a.hb] && Jf[a.hb + 5] && Jf[a.hb + 17] ? Jf[a.hb] : Jf[a.wr];
+      if (!Jf[a.sh] || !Jf[a.el] || !W) return null;
+      return v3.len(v3.sub(W, Jf[a.sh])) < 0.9 * (UA + FA) ? { S: Jf[a.sh], E: Jf[a.el], W } : null;
+    }), UA, FA, (i, e) => {
+      // gli stessi limiti del corpo che usa il disegno (gomito non dentro il busto né oltre il petto, avambraccio
+      // non attraverso la testa), con lo stesso peso: così il disegno non ha motivo di scegliere un altro posto
+      const Jf = J[i];
+      if (!Jf[11] || !Jf[12] || !Jf[23] || !Jf[24]) return 0;
+      const T = torsoOf(Jf);
+      const W = Jf[a.hb] && Jf[a.hb + 5] && Jf[a.hb + 17] ? Jf[a.hb] : Jf[a.wr];
+      return 0.02 * elbowStrain(Jf, T, Jf[a.sh], e, W, a.sh === 11 ? T.lrS : v3.mul(T.lrS, -1));
+    });
+    for (let i = 0; i < n; i++) if (E[i]) J[i][a.el] = E[i]!;
+  }
   dbg?.("final", J);
   // ---- verso del palmo: continuo (una mano non si ribalta in un trentesimo di secondo) e liscio ----
   const palms: { L?: V3; R?: V3 }[] = frames.map(() => ({}));
@@ -1433,8 +1498,8 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
   // una freccia sola per tutto il video: lunga quanto la trazione più lunga (tolti i salti) più la punta oltre il rest.
   // Senza un tetto basso: se la trazione del modello è più lunga della freccia, la freccia si allungherebbe in tenuta
   const draws = okB.filter((b) => b.nocked && b.draw != null).map((b) => b.draw as number).sort((a, b) => a - b);
-  // omero e avambraccio dell'arciere: la mediana sull'intero video (vedi arm-bones)
-  const bones = armBonesOf(J);
+  // omero e avambraccio dell'arciere: gli stessi con cui sono state risolte le braccia (vedi armBonesSeen)
+  const bones = { ua: UA, fa: FA };
   const arrowLen = draws.length >= 5 ? Math.max(0.66, Math.min(1.1, draws[Math.floor(draws.length * 0.95)] + 0.05)) : undefined;
   // freccia sulla corda: dentro un tiro sempre; fuori solo se lo stato dura (niente sfarfallio)
   const nockRaw = bows.map((b, i) => Boolean(frames[i].armed) || Boolean(b?.nocked));
