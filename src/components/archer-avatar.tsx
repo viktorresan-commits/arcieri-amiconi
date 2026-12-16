@@ -8,7 +8,7 @@ import { SpecialSideCloth, SpecialSideTorso } from "./special-details";
 import { GOWN_LEN } from "@/lib/arcieri/special-looks";
 import { DemonFaceSvg, DemonSideBack, DemonSideHead, DemonSideLeg, DemonStaffSide, demonHand, demonOf } from "./demon-costume";
 import { cloneElement, isValidElement, useEffect, useId, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { auraColor, tune, type AvatarLook, type Pose, nearSide, sideOf } from "@/lib/arcieri/avatar";
+import { auraColor, cartoonEyes, cartoonHead, tune, type AvatarLook, type Pose, nearSide, sideOf } from "@/lib/arcieri/avatar";
 import { zigQ, BowDeco, Buckle, ChestEmblem, Clasp, ClothPattern, Earring, FaceFrame, FacePaintFront, FacePaintProfile, Fletching, HairOrnament, PaintStroke, Pouch, QuiverBody } from "./avatar-extras";
 import { sceneById } from "@/lib/arcieri/scenes";
 import { SideShoe } from "./avatar-shoes";
@@ -439,6 +439,8 @@ function Figure({ look, def, t, flying, blink, uid, wind = -1.4, cssBlink = fals
   const SB = p(170 + 4 * (W - 1) * 10, 129 + breath * 0.3);
   const neck = p(148, 118);
   const H = p(150, 86 + breath * 0.25);
+  // grandezza della testa: quella di sempre, più grande nel disegno cartoon
+  const headK = Number(((look.body === "ragazzo" || look.body === "ragazza" ? 1.06 : 0.92) * cartoonHead(look)).toFixed(3));
   const g = bowGeom(look.bowType, def.pull);
   // corda: punto d'incocco a riposo e all'ancoraggio
   const restLocal = p(g.cams ? -16 : g.tipX + 4 + (g.recurve ? 0 : -2), -3);
@@ -879,9 +881,11 @@ function Figure({ look, def, t, flying, blink, uid, wind = -1.4, cssBlink = fals
 
       {demon ? <DemonStaffSide kind={demon} uid={uid} /> : null}
       {demon ? (
-        <g transform={`translate(${f(H.x)} ${f(H.y)}) scale(${kid ? 1.06 : 0.92}) translate(${f(-H.x)} ${f(-H.y)})`}>
+        <g transform={`translate(${f(H.x)} ${f(H.y)}) scale(${headK}) translate(${f(-H.x)} ${f(-H.y)})`}>
           <DemonSideBack kind={demon} dy={H.y - 86} />
         </g>
+      ) : cartoonHead(look) !== 1 ? (
+        <g transform={`translate(${f(H.x)} ${f(H.y)}) scale(${cartoonHead(look)}) translate(${f(-H.x)} ${f(-H.y)})`}><HairBack look={look} uid={uid} t={t} /></g>
       ) : <HairBack look={look} uid={uid} t={t} />}
       {look.quiverPlace === "schiena" ? quiver("schiena") : null}
 
@@ -1063,7 +1067,7 @@ function Figure({ look, def, t, flying, blink, uid, wind = -1.4, cssBlink = fals
         </g>
       ) : null}
       {/* testa in proporzione con il corpo, come nella vista di fronte (un po' più piccola che nel vecchio stile) */}
-      <g transform={`translate(${f(H.x)} ${f(H.y)}) scale(${kid ? 1.06 : 0.92}) translate(${f(-H.x)} ${f(-H.y)})`}>
+      <g transform={`translate(${f(H.x)} ${f(H.y)}) scale(${headK}) translate(${f(-H.x)} ${f(-H.y)})`}>
         {demon ? <DemonSideHead kind={demon} uid={uid} dy={H.y - 86} /> : <Head look={look} H={H} face={face} blink={blink} uid={uid} t={t} cssBlink={cssBlink} />}
       </g>
 
@@ -1749,7 +1753,7 @@ function Head({ look, H, face, blink, uid, t, cssBlink = false }: { look: Avatar
         </g>
       ) : null}
       {!blink ? (
-        <g transform={`translate(163 82) scale(${(eyeShapeK(look)[0] * (0.8 + (tune(look.eyeSize, 50, 0, 100) / 100) * 0.4)).toFixed(3)} ${(eyeShapeK(look)[1] * (0.8 + (tune(look.eyeSize, 50, 0, 100) / 100) * 0.4)).toFixed(3)}) translate(-163 -82)`}>
+        <g transform={`translate(163 82) scale(${(eyeShapeK(look)[0] * (0.8 + (tune(look.eyeSize, 50, 0, 100) / 100) * 0.4) * cartoonEyes(look)).toFixed(3)} ${(eyeShapeK(look)[1] * (0.8 + (tune(look.eyeSize, 50, 0, 100) / 100) * 0.4) * cartoonEyes(look)).toFixed(3)}) translate(-163 -82)`}>
           <clipPath id={`${uid}pe`}><path d="M157.4 83 C159.6 79.6 164.6 78.2 168.4 81.4 C165.6 84.6 160.8 85.2 157.4 83 Z" /></clipPath>
           <path d="M157.4 83 C159.6 79.6 164.6 78.2 168.4 81.4 C165.6 84.6 160.8 85.2 157.4 83 Z" fill="#f3ece2" />
           <g clipPath={`url(#${uid}pe)`}>
@@ -2758,7 +2762,7 @@ export function AvatarFace({ look, className = "h-10 w-10", bare = false, part }
     );
   };
   // occhi in proporzione reale (prima erano da fumetto): un po' più piccoli, la taglia scelta resta
-  const es = (0.8 + (tune(look.eyeSize, 50, 0, 100) / 100) * 0.4) * 0.82;
+  const es = (0.8 + (tune(look.eyeSize, 50, 0, 100) / 100) * 0.4) * 0.82 * cartoonEyes(look);
   const eye = (x: number) => {
     // occhio a mandorla: angolo interno più basso, esterno leggermente sollevato, palpebra superiore piena
     const o = x < 50 ? -1 : 1;

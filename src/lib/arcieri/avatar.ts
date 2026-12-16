@@ -160,6 +160,8 @@ export type AvatarLook = {
   eyepatch: string;
   pendant: string;
   browShape: string;
+  /** stile del disegno: "classico" (proporzioni di sempre) o "cartoon" (testa e occhi più grandi); "" = classico */
+  art: string;
   palette: string;
   /** abito su misura (vedi special-looks): dettagli disegnati solo per lui */
   special: string;
@@ -350,6 +352,7 @@ export const AVATAR_DEFAULT: AvatarLook = {
   eyepatch: "nessuna",
   pendant: "nessuno",
   browShape: "naturali",
+  art: "classico",
   palette: "",
   special: "",
   pouchSide: "",
@@ -377,6 +380,12 @@ export const BOOTS_TALL = ["stivali", "stivali-risvolto", "stivali-alti", "stiva
  * Le scelte in più dell'avatar: ogni voce è una novità disegnata. Si mostrano come
  * file di miniature da scorrere nell'editor.
  */
+/** disegno "cartoon": testa e occhi più grandi, come nei film d'animazione. Chi non lo sceglie resta com'è */
+export const isCartoon = (look: Pick<AvatarLook, "art">) => look.art === "cartoon";
+/** di quanto cresce la testa nel disegno cartoon (i ragazzi l'hanno già grande) e di quanto crescono gli occhi */
+export const cartoonHead = (look: Pick<AvatarLook, "art" | "body">) => (isCartoon(look) ? (look.body === "ragazzo" || look.body === "ragazza" ? 1.12 : 1.22) : 1);
+export const cartoonEyes = (look: Pick<AvatarLook, "art">) => (isCartoon(look) ? 1.2 : 1);
+
 export const EXTRA_OPTIONS = {
   pattern: { label: "Fantasia della veste", tab: "abiti", items: [["nessuno", "Tinta unita"], ["righe", "A righe"], ["righe-verticali", "Righe verticali"], ["quadri", "A quadri"], ["scozzese", "Scozzese"], ["pois", "A pois"], ["rombi", "A rombi"], ["chevron", "A spina"], ["mimetico", "Mimetico"], ["ricamo", "Ricamata"], ["bordure", "Con bordure"], ["fasce", "A fasce"], ["sfumata", "Sfumata"], ["zigzag", "A zig-zag"], ["stelline", "Stelline"], ["foglie", "Foglie"], ["onde", "Onde"], ["diagonali", "Righe oblique"], ["nido", "Nido d'ape"], ["gigli", "Gigli"], ["croci", "Crocette"], ["losanghe", "A losanghe"], ["puntini", "A puntini"], ["tartan", "Tartan"], ["fiamme", "Fiamme in fondo"], ["scaglie", "Scaglie di drago"], ...PATTERNS2.map((q) => [q[0], q[1]] as const)] },
   emblem: { label: "Stemma sul petto", tab: "abiti", items: [["nessuno", "Nessuno"], ["compagnia", "Stemma della compagnia"], ["cervo", "Cervo"], ["lupo", "Lupo"], ["drago", "Drago"], ["freccia", "Freccia"], ["bersaglio", "Bersaglio"], ["giglio", "Giglio"], ["stella", "Stella"], ["scudo", "Scudo"], ["quercia", "Quercia"], ["aquila", "Aquila"], ["falco", "Falco"], ["leone", "Leone"], ["croce", "Croce"], ["sole", "Sole"], ["luna", "Luna"], ["corona", "Corona"], ["orso", "Orso"], ["cinghiale", "Cinghiale"], ["volpe", "Volpe"], ["civetta", "Civetta"], ["spade", "Spade incrociate"], ["torre", "Torre"], ["chiave", "Chiave"], ["ancora", "Ancora"], ["fiore", "Fiore"], ["trifoglio", "Trifoglio"], ["fiamma", "Fiamma"], ["cuore", "Cuore"], ["spiga", "Spiga"], ["ascia", "Ascia"], ["cavallo", "Cavallo"], ["pesce", "Pesce"], ["gatto", "Gatto"], ["albero", "Albero"], ...EMBLEMS2.map((q) => [q[0], q[1]] as const)] },
@@ -606,7 +615,7 @@ function pick<T>(list: readonly T[], r: number) {
 
 /** Un arciere a caso, per chi non sa da dove partire. */
 /** tratti della persona: uno stile pronto li cambia solo se li indica lui */
-const PERSONAL: (keyof AvatarLook)[] = ["body", "build", "skin", "face", "eyes", "brows", "nose", "noseSize", "hair", "hairColor", "hairLength", "hairVolume", "beard", "beardColor", "beardLength", "stache", "expression", "eyeSize", "browSize", "eyeShape", "mouth", "ears", "freckles", "buildW", "stature", "age", "lefty"];
+const PERSONAL: (keyof AvatarLook)[] = ["art", "body", "build", "skin", "face", "eyes", "brows", "nose", "noseSize", "hair", "hairColor", "hairLength", "hairVolume", "beard", "beardColor", "beardLength", "stache", "expression", "eyeSize", "browSize", "eyeShape", "mouth", "ears", "freckles", "buildW", "stature", "age", "lefty"];
 
 /**
  * Stile pronto: abiti e accessori ripartono da zero, così non restano pezzi del modello

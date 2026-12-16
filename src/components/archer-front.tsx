@@ -1,6 +1,6 @@
 import { FantasyFx } from "@/components/avatar-fantasy";
 import { useId } from "react";
-import { tune, type AvatarLook, nearSide, sideOf } from "@/lib/arcieri/avatar";
+import { cartoonHead, tune, type AvatarLook, nearSide, sideOf } from "@/lib/arcieri/avatar";
 import { Aura, AvatarFace, blend, bodyWidth, CAPE_CLOTH, shade } from "./archer-avatar";
 import { PATTERN2_IDS } from "@/lib/arcieri/avatar-more";
 import { Pendant } from "./avatar-more";
@@ -86,7 +86,8 @@ export function ArcherFront({ look, className = "h-96 w-auto", crop, fit = false
   const legW = (tight ? 15 : wide ? 22 : 18) * W;
   const legK = W * (look.body === "ragazzo" || look.body === "ragazza" ? 0.94 : 1);
   // proporzioni vere: la testa un poco più piccola rispetto al corpo (i ragazzi la tengono più grande), ancorata al mento
-  const headK = look.body === "ragazzo" || look.body === "ragazza" ? 0.92 : 0.84;
+  // nel disegno cartoon la testa è più grande
+  const headK = Number(((look.body === "ragazzo" || look.body === "ragazza" ? 0.92 : 0.84) * cartoonHead(look)).toFixed(3));
   const headT = `translate(${cx} 86) scale(${headK}) translate(${-cx} -86)`;
   // gambe più lunghe, come in una persona vera: il busto sale di LIFT e le gambe si allungano fino a lui,
   // con i piedi fermi a terra (y 356)
