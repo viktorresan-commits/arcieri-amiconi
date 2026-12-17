@@ -1,22 +1,25 @@
 import { cx } from "@/components/kit";
-import { PAINT_HEADS, PAINT_HUES, PAINT_TUNICS, paintFilter, type AvatarLook } from "@/lib/arcieri/avatar";
+import { PAINT_HEADS, PAINT_HUES, PAINT_TUNICS, paintFilter, paintHeadOf, type AvatarLook } from "@/lib/arcieri/avatar";
 
-const DIR = "/avatar-dipinto";
+// la cartella cambia numero quando le immagini cambiano: così nessun telefono mescola pezzi vecchi e nuovi
+const DIR = "/avatar-dipinto/2";
 const layer = "absolute inset-0 h-full w-full select-none";
 
 /**
  * L'arciere "dipinto": immagini sovrapposte nate dalla stessa figura base, così i pezzi combaciano.
- * Sotto il corpo, poi la tunica (bordi e colletto fermi, stoffa colorabile), in cima il viso scelto.
+ * Sotto il corpo (calvo), poi la tunica (bordi e colletto fermi, stoffa colorabile), in cima i capelli scelti.
  */
 export function PaintedAvatar({ look, className = "h-96 w-auto" }: { look: Pick<AvatarLook, "paintHead" | "paintTunic" | "paintHue">; className?: string }) {
   const tunic = PAINT_TUNICS.some((t) => t.id === look.paintTunic) ? look.paintTunic : "rossa";
   const filter = paintFilter(look.paintHue);
+  // il corpo è la figura calva: i capelli (o il viso dell'arciera) sono un pezzo sopra
+  const head = paintHeadOf(look);
   return (
     <div className={cx("relative", className)} style={{ aspectRatio: "640 / 1090" }} role="img" aria-label="L'arciere dipinto">
       <img src={`${DIR}/base.webp`} alt="" draggable={false} decoding="async" className={layer} />
       <img src={`${DIR}/tunica-${tunic}.webp`} alt="" draggable={false} decoding="async" className={layer} />
       <img src={`${DIR}/tunica-${tunic}-stoffa.webp`} alt="" draggable={false} decoding="async" className={layer} style={filter === "none" ? undefined : { filter }} />
-      {look.paintHead === "arciera" ? <img src={`${DIR}/testa-arciera.webp`} alt="" draggable={false} decoding="async" className={layer} /> : null}
+      {head === "calvo" ? null : <img src={`${DIR}/testa-${head}.webp`} alt="" draggable={false} decoding="async" className={layer} />}
     </div>
   );
 }
@@ -27,7 +30,7 @@ const chipOn = "border-[#e0b15a]/60 bg-[#e0b15a]/15 text-[#f1cf8a]";
 /** le scelte dello stile dipinto: viso, modello della tunica, colore della stoffa */
 export function PaintControls({ look, set }: { look: AvatarLook; set: <K extends keyof AvatarLook>(k: K, v: AvatarLook[K]) => void }) {
   const tunic = PAINT_TUNICS.find((t) => t.id === look.paintTunic) ?? PAINT_TUNICS[0];
-  const head = PAINT_HEADS.some((h) => h.id === look.paintHead) ? look.paintHead : "arciere";
+  const head = paintHeadOf(look);
   const hue = (PAINT_HUES as readonly string[]).includes(look.paintHue) ? look.paintHue : "0";
   return (
     <div className="grid gap-3 rounded-2xl border border-line bg-white/[0.03] p-3">
@@ -53,7 +56,7 @@ export function PaintControls({ look, set }: { look: AvatarLook; set: <K extends
           ))}
         </div>
       </div>
-      <p className="text-xs text-muted">Lo stile dipinto si vede qui di fronte e nel Profilo. Per ora ha due visi e due tuniche, con il colore a scelta: gli altri pezzi arrivano man mano. Il tiro animato, il gioco e le miniature restano col disegno di sempre, con tutte le tue scelte.</p>
+      <p className="text-xs text-muted">Lo stile dipinto si vede qui di fronte e nel Profilo. Per ora ha nove teste e due tuniche, con il colore a scelta: gli altri pezzi arrivano man mano. Il tiro animato, il gioco e le miniature restano col disegno di sempre, con tutte le tue scelte.</p>
     </div>
   );
 }

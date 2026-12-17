@@ -51,6 +51,11 @@ test("dipinto: è una scelta in più; il disegno a tratti usato altrove (tiro, g
   for (const v of Object.values(artShape({ art: "dipinto", body: "uomo" }))) assert.equal(v, 1);
   // le scelte di partenza esistono tra i pezzi dipinti
   assert.ok(PAINT_HEADS.some((h) => h.id === AVATAR_DEFAULT.paintHead));
+  // chi aveva salvato la prima versione ("arciere") ritrova gli stessi capelli; valori sconosciuti non rompono la figura
+  const { paintHeadOf } = await import("./avatar");
+  assert.equal(paintHeadOf({ paintHead: "arciere" }), "intrecciati");
+  assert.equal(paintHeadOf({ paintHead: "boh" }), "intrecciati");
+  assert.equal(paintHeadOf({ paintHead: "calvo" }), "calvo");
   assert.ok(PAINT_TUNICS.some((t) => t.id === AVATAR_DEFAULT.paintTunic));
   assert.ok((PAINT_HUES as readonly string[]).includes(AVATAR_DEFAULT.paintHue));
   // colore di partenza: nessun filtro; valori strani o salvati male: nessun filtro (mai una figura rotta)

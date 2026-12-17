@@ -357,7 +357,7 @@ export const AVATAR_DEFAULT: AvatarLook = {
   pendant: "nessuno",
   browShape: "naturali",
   art: "classico",
-  paintHead: "arciere",
+  paintHead: "intrecciati",
   paintTunic: "rossa",
   paintHue: "0",
   palette: "",
@@ -393,7 +393,12 @@ export const isCartoon = (look: Pick<AvatarLook, "art">) => look.art === "cartoo
 /** stile "dipinto": la figura è fatta di immagini dipinte sovrapposte (viso, tunica), non del disegno a tratti */
 export const isPainted = (look: Pick<AvatarLook, "art">) => look.art === "dipinto";
 /** i pezzi dipinti che esistono oggi: ogni voce è un'immagine in /avatar-dipinto; se ne aggiungono man mano */
-export const PAINT_HEADS = [{ id: "arciere", label: "Arciere" }, { id: "arciera", label: "Arciera" }] as const;
+export const PAINT_HEADS = [
+  { id: "intrecciati", label: "Intrecciati" }, { id: "corti", label: "Corti" }, { id: "lunghi", label: "Lunghi" }, { id: "chignon", label: "Chignon" },
+  { id: "rasati", label: "Rasati con treccia" }, { id: "coda", label: "Coda" }, { id: "ricci", label: "Ricci" }, { id: "calvo", label: "Calvo" }, { id: "arciera", label: "Arciera" },
+] as const;
+/** il viso scelto tra quelli che esistono ("arciere" era il nome della prima versione: sono i capelli intrecciati) */
+export const paintHeadOf = (look: Pick<AvatarLook, "paintHead">) => (look.paintHead === "arciere" ? "intrecciati" : PAINT_HEADS.some((h) => h.id === look.paintHead) ? look.paintHead : "intrecciati");
 export const PAINT_TUNICS = [{ id: "rossa", label: "Bordata", base: "#8f2433" }, { id: "verde", label: "Allacciata", base: "#2f6a3a" }] as const;
 /** colori della stoffa: giri di tinta sulla tunica scelta (0 = il suo colore), più il grigio */
 export const PAINT_HUES = ["0", "40", "90", "150", "200", "250", "300", "grigio"] as const;
