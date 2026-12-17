@@ -2,7 +2,7 @@
 //   esbuild src/lib/arcieri/avatar-art.test.ts --bundle --platform=node --format=esm --outfile=/tmp/avatar-art.mjs && node --test /tmp/avatar-art.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AVATAR_DEFAULT, AVATAR_PRESETS, cartoonEyes, cartoonHead, isCartoon } from "./avatar";
+import { AVATAR_DEFAULT, AVATAR_PRESETS, artShape, cartoonEyes, cartoonHead, isCartoon } from "./avatar";
 
 test("stile del disegno: chi non sceglie il cartoon resta esattamente com'è (testa e occhi in scala 1)", () => {
   assert.equal(AVATAR_DEFAULT.art, "classico");
@@ -18,6 +18,20 @@ test("stile del disegno: chi non sceglie il cartoon resta esattamente com'è (te
 
 test("nessun abito pronto impone il cartoon: è una scelta della persona, che resta quando si cambia abito", () => {
   for (const pr of AVATAR_PRESETS) assert.equal((pr.look as { art?: string }).art, undefined, pr.id);
+});
+
+test("classico: ogni proporzione resta a 1, così chi non sceglie il cartoon non cambia di un pixel", () => {
+  for (const art of ["classico", "", undefined, "eroico", "compatto"] as unknown as string[]) {
+    for (const v of Object.values(artShape({ art, body: "uomo" }))) assert.equal(v, 1);
+  }
+});
+
+test("cartoon: non cresce solo la testa. Spalle, braccia, mani e scarpe la seguono e le gambe si accorciano appena", () => {
+  const s = artShape({ art: "cartoon", body: "donna" });
+  assert.ok(s.w > 1 && s.sh > 1 && s.arm > 1 && s.hand > 1.1 && s.foot > 1.05 && s.gear > 1);
+  assert.ok(s.leg < 1 && s.leg > 0.88, "gambe appena più corte, non da pupazzo");
+  // mani e scarpe crescono più del corpo: è quello che tiene in equilibrio la testa grande
+  assert.ok(s.hand > s.w && s.foot > s.w);
 });
 
 test("cartoon: testa e occhi più grandi; i ragazzi, che hanno già la testa grande, crescono meno", () => {

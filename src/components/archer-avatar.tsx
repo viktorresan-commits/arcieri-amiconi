@@ -8,7 +8,7 @@ import { SpecialSideCloth, SpecialSideTorso } from "./special-details";
 import { GOWN_LEN } from "@/lib/arcieri/special-looks";
 import { DemonFaceSvg, DemonSideBack, DemonSideHead, DemonSideLeg, DemonStaffSide, demonHand, demonOf } from "./demon-costume";
 import { cloneElement, isValidElement, useEffect, useId, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { auraColor, cartoonEyes, cartoonHead, tune, type AvatarLook, type Pose, nearSide, sideOf } from "@/lib/arcieri/avatar";
+import { artShape, auraColor, cartoonEyes, cartoonHead, tune, type AvatarLook, type Pose, nearSide, sideOf } from "@/lib/arcieri/avatar";
 import { zigQ, BowDeco, Buckle, ChestEmblem, Clasp, ClothPattern, Earring, FaceFrame, FacePaintFront, FacePaintProfile, Fletching, HairOrnament, PaintStroke, Pouch, QuiverBody } from "./avatar-extras";
 import { sceneById } from "@/lib/arcieri/scenes";
 import { SideShoe } from "./avatar-shoes";
@@ -423,6 +423,9 @@ function Figure({ look, def, t, flying, blink, uid, wind = -1.4, cssBlink = fals
   const woman = look.body === "donna" || look.body === "ragazza";
   const kid = look.body === "ragazzo" || look.body === "ragazza";
   const W = bodyWidth(look);
+  const shape = artShape(look);
+  // gambe più corte nelle proporzioni da cartone: tutta la figura scende di `drop` e le caviglie restano a terra
+  const drop = sideDrop(look);
   const skin = look.skin;
   const skinD = shade(skin, -0.2);
   const breath = look.idle === "fermo" ? 0 : Math.sin(t * 1.7) * 0.9;
@@ -448,9 +451,14 @@ function Figure({ look, def, t, flying, blink, uid, wind = -1.4, cssBlink = fals
   const grip = bowArm.hand;
   const restW = rot(restLocal, def.bowAngle, grip);
   const tremble = def.pull > 0.95 ? Math.sin(t * 23) * 0.35 : 0;
-  const stringHand = lerpP(restW, p(ANCHOR.x, ANCHOR.y + tremble), def.pull);
+  // l'ancoraggio segue il mento: con la testa più grande si sposta con lei
+  const anchor = p(150 + (ANCHOR.x - 150) * shape.head, 86 + (ANCHOR.y - 86) * shape.head);
+  const stringHand = lerpP(restW, p(anchor.x, anchor.y + tremble), def.pull);
   const hookW = def.hookW ?? (def.hooked ? 1 : 0);
-  const handTarget = def.hand ? lerpP(def.hand, stringHand, hookW) : stringHand;
+  // le pose del rilascio sono scritte attorno all'ancoraggio di sempre: vicino al viso seguono quello spostato (niente scatto allo sgancio)
+  const nearAnchor = def.hand ? Math.max(0, 1 - Math.hypot(def.hand.x - ANCHOR.x, def.hand.y - ANCHOR.y) / 40) : 0;
+  const poseHand = def.hand ? p(def.hand.x + (anchor.x - ANCHOR.x) * nearAnchor, def.hand.y + (anchor.y - ANCHOR.y) * nearAnchor) : undefined;
+  const handTarget = poseHand ? lerpP(poseHand, stringHand, hookW) : stringHand;
   const drawArm = ik(SD, handTarget, 40, def.fore, def.bend ?? -1);
   const drawHand = drawArm.hand;
   const tipTop = rot(p(g.tipX, -g.tipY), def.bowAngle, grip);
@@ -471,15 +479,15 @@ function Figure({ look, def, t, flying, blink, uid, wind = -1.4, cssBlink = fals
   const TUNIC: Record<string, number> = { tunica: 252, "tunica-lunga": 266, ranger: 262, incrociata: 250, cappotto: 258, "cappotto-lungo": 292, giubba: 230, cotta: 240, giubbetto: 234 };
   // la barra "lunghezza" allunga o accorcia la veste; anche una maglia può scendere sui fianchi
   const stretch = (tune(look.topLength, 50, 0, 100) - 50) * 1.3;
-  const tunicLen = GOWN_LEN[look.special] ?? Math.round(Math.max(206, Math.min(312, (TUNIC[look.top] ?? 200) + stretch)));
+  const tunicLen = GOWN_LEN[look.special] ?? Math.round(Math.max(206, Math.min(312 - drop, (TUNIC[look.top] ?? 200) + stretch - drop * 0.5)));
   const tunicD = `M${f(hipL + 1)} 200 L${f(hipR - 1)} 200 C${f(hipR + 4)} 224 ${f(hipR + 10)} ${tunicLen - 18} ${f(hipR + 12)} ${tunicLen} Q${f(cx)} ${tunicLen + 5} ${f(hipL - 12)} ${tunicLen} C${f(hipL - 10)} ${tunicLen - 18} ${f(hipL - 4)} 224 ${f(hipL + 1)} 200 Z`;
   const longTunic = tunicLen > 216;
 
   // gambe
   const kneeB = 2 + Math.sin(t * 1.7) * 0.6;
   const legs = {
-    back: { hip: p(cx - 12 * W, 208), knee: p(cx - 18 * W, 270 - kneeB), ankle: p(cx - 24, 328) },
-    front: { hip: p(cx + 12 * W, 208), knee: p(cx + 19 * W, 270 - kneeB), ankle: p(cx + 26, 328) },
+    back: { hip: p(cx - 12 * W, 208), knee: p(cx - 18 * W, 270 - kneeB - drop * 0.52), ankle: p(cx - 24, 328 - drop) },
+    front: { hip: p(cx + 12 * W, 208), knee: p(cx + 19 * W, 270 - kneeB - drop * 0.52), ankle: p(cx + 26, 328 - drop) },
   };
   const legW = 19 * W;
 
@@ -494,7 +502,10 @@ function Figure({ look, def, t, flying, blink, uid, wind = -1.4, cssBlink = fals
     </g>
   );
 
-  const shoe = (ankle: P) => <SideShoe look={look} a={ankle} uid={uid} skin={skin} />;
+  // scarpe più grandi nelle proporzioni da cartone: crescono attorno alla suola
+  const shoe = (ankle: P) => (shape.foot !== 1
+    ? <g transform={`translate(${f(ankle.x)} ${f(ankle.y + 12)}) scale(${shape.foot}) translate(${f(-ankle.x)} ${f(-ankle.y - 12)})`}><SideShoe look={look} a={ankle} uid={uid} skin={skin} /></g>
+    : <SideShoe look={look} a={ankle} uid={uid} skin={skin} />);
 
   const leg = (L: typeof legs.back, key: string) => {
     const tight = look.bottom === "calzamaglia";
@@ -564,8 +575,8 @@ function Figure({ look, def, t, flying, blink, uid, wind = -1.4, cssBlink = fals
     const sleeveLong = longSleeves || look.top === "corpetto" || look.top === "gilet";
     const sleeveless = look.top === "canotta";
     const sleeve = sleeveless ? skin : look.top === "gilet" || look.top === "corpetto" ? look.sleeves || look.trim : look.top === "giubba" ? look.sleeves || "#c9b48a" : look.top === "giubbetto" ? look.sleeves || "#f1ece0" : look.top === "cotta" ? look.sleeves || "#8d949b" : look.sleeves || shirt;
-    const upW = 15 * W;
-    const foreW = 11 * W;
+    const upW = 15 * W * shape.arm;
+    const foreW = 11 * W * shape.arm;
     return (
       <g>
         {limb(s, e, upW, sleeve, true, sleeveless ? undefined : `${uid}linen`)}
@@ -623,7 +634,7 @@ function Figure({ look, def, t, flying, blink, uid, wind = -1.4, cssBlink = fals
             <BracerLacing a={lerpP(e, h, 0.42)} b={lerpP(e, h, 0.74)} w={foreW + 4} color={shade(look.bracers, 0.6)} />
           </g>
         ) : null}
-        <SideHand h={h} e={e} r={7.4 * W} skin={demonHand(look) ?? skin} gloves={Boolean(look.gloves)} kind={which === "bow" ? "bow" : hook > 0.5 ? "draw" : "free"} />
+        <SideHand h={h} e={e} r={7.4 * W * shape.hand} skin={demonHand(look) ?? skin} gloves={Boolean(look.gloves)} kind={which === "bow" ? "bow" : hook > 0.5 ? "draw" : "free"} />
         {which === "draw" ? (
           <g>
             <rect x={f(h.x + 1)} y={f(h.y - 6.5)} width="8" height="13" rx="2.5" fill={look.tab} stroke={OUT} strokeOpacity="0.43" strokeWidth="0.24" />
@@ -820,7 +831,7 @@ function Figure({ look, def, t, flying, blink, uid, wind = -1.4, cssBlink = fals
   };
 
   return (
-    <g>
+    <g transform={drop ? `translate(0 ${f(drop)})` : undefined}>
       {/* mantello dietro */}
       {look.cape ? (() => {
         const short = look.capeStyle === "corto";
@@ -830,7 +841,7 @@ function Figure({ look, def, t, flying, blink, uid, wind = -1.4, cssBlink = fals
         const push = Math.max(-34, Math.min(12, w * 5.4 * gust)) + Math.sin(t * 1.3) * 2.2;
         const dx = (u: number) => push * Math.pow(u, 1.35) + Math.sin(t * 2.1 + u * 3) * (1 + strength * 0.35) * u;
         const lift = Math.min(26, strength * 3.4);
-        const bottom = (short ? 222 : 298) - lift;
+        const bottom = (short ? 222 : 298 - drop * 0.6) - lift;
         const k = short ? 0.5 : 1;
         const top = 120;
         const yAt = (u: number) => top + (bottom - top) * u;
@@ -1073,7 +1084,7 @@ function Figure({ look, def, t, flying, blink, uid, wind = -1.4, cssBlink = fals
 
       {bow}
       {def.arrow ? arrowNode(nockPt ?? drawHand, restW, 124) : null}
-      {flying != null && flying < 0.9 ? <g transform={`translate(${f(flying * 900)} ${f(-flying * 20)})`}>{arrowNode(ANCHOR, rot(restLocal, 0, relGrip), 124)}</g> : null}
+      {flying != null && flying < 0.9 ? <g transform={`translate(${f(flying * 900)} ${f(-flying * 20)})`}>{arrowNode(anchor, rot(restLocal, 0, relGrip), 124)}</g> : null}
       <path d={nockPt ? `M${f(tipTop.x)} ${f(tipTop.y)} L${f(nockPt.x)} ${f(nockPt.y)} L${f(tipBot.x)} ${f(tipBot.y)}` : `M${f(tipTop.x)} ${f(tipTop.y)} L${f(tipBot.x)} ${f(tipBot.y)}`} stroke={look.string || "#f4f1ea"} strokeWidth="1.1" fill="none" opacity="0.9" />
       {(() => {
         // serving centrale più spesso e scuro, con il punto d'incocco in ottone
@@ -1126,7 +1137,9 @@ function Outfit({ look, cx, shoulderL, shoulderR, hipL, hipR, tunicLen, W, woman
       <BeltDetail uid={uid} x={hipL - 2} y={wide ? 196 : 200} w={hipR - hipL + 4} h={wide ? 13 : 8} cx={cx} />
       <rect x={f(hipL - 2)} y={wide ? 197 : 200.6} width={f(hipR - hipL + 4)} height="1.6" fill="#fff" opacity="0.15" />
       {wide ? [hipL + 6, hipR - 6].map((x) => <circle key={x} cx={f(x)} cy="202.5" r="1.3" fill="#d9b45a" />) : null}
-      {look.buckle && look.buckle !== "semplice" ? <Buckle kind={look.buckle} x={cx} y={wide ? 202.5 : 204} s={wide ? 1 : 0.75} /> : <PlainBuckle x={cx} y={wide ? 202.5 : 204} w={wide ? 12 : 7} h={wide ? 12 : 7} sw={wide ? 2 : 1.3} />}
+      <g transform={artShape(look).gear !== 1 ? `translate(${f(cx)} 203) scale(${artShape(look).gear}) translate(${f(-cx)} -203)` : undefined}>
+        {look.buckle && look.buckle !== "semplice" ? <Buckle kind={look.buckle} x={cx} y={wide ? 202.5 : 204} s={wide ? 1 : 0.75} /> : <PlainBuckle x={cx} y={wide ? 202.5 : 204} w={wide ? 12 : 7} h={wide ? 12 : 7} sw={wide ? 2 : 1.3} />}
+      </g>
       {wide ? <path d={`M${f(cx + 2)} 209 l4 10 l3 -1 l-4 -9 z`} fill={bc} /> : null}
       {pouchNear ? <Pouch kind={look.pouchType} x={hipR - 8} y={206} /> : null}
     </g>
@@ -1866,10 +1879,26 @@ function turnHat(look: AvatarLook, cx: number) {
   return `translate(${cx} 0) scale(${sx.toFixed(3)} 1) translate(${-cx} 0)`;
 }
 
+/** di quanto scende la figura di profilo quando lo stile del disegno accorcia le gambe (anca-caviglia: 120) */
+export function sideDrop(look: AvatarLook) {
+  return Number((120 * (1 - artShape(look).leg)).toFixed(2));
+}
+/** ingrandimento che tiene la figura di profilo alta uguale quando testa e gambe cambiano proporzione */
+export function sideZoom(look: AvatarLook) {
+  const sh = artShape(look);
+  if (sh.head === 1 && sh.leg === 1) return 1;
+  const base = look.body === "ragazzo" || look.body === "ragazza" ? 1.06 : 0.92;
+  // misura sulla cima del cappello più alto (85 sopra il centro della testa): niente esce dal riquadro in alto
+  const top = (drop: number, hk: number) => 86 + drop - hk * 85;
+  return (342 - top(0, base)) / (342 - top(sideDrop(look), base * sh.head));
+}
+
 /** larghezza del corpo: dalla barra continua, o dalla scelta snello/normale/robusto */
 export function bodyWidth(look: AvatarLook) {
-  if (look.buildW !== "" && look.buildW != null) return 0.84 + (tune(look.buildW, 50, 0, 100) / 100) * 0.36;
-  return look.build === "robusto" ? 1.14 : look.build === "snello" ? 0.9 : 1;
+  // lo stile del disegno può allargare tutta la figura (busto, braccia, gambe)
+  const k = artShape(look).w;
+  if (look.buildW !== "" && look.buildW != null) return (0.84 + (tune(look.buildW, 50, 0, 100) / 100) * 0.36) * k;
+  return (look.build === "robusto" ? 1.14 : look.build === "snello" ? 0.9 : 1) * k;
 }
 
 /** colore di barba e baffi */
@@ -2539,7 +2568,7 @@ export function ArcherAvatar({ look, className = "h-72 w-auto", interactive = tr
         <ellipse cx="150" cy="340" rx="86" ry="8.5" fill={`url(#${uid}rimg)`} />
         <ellipse cx="150" cy="339.5" rx="40" ry="3.6" fill="#000" opacity="0.26" />
         {/* luce di contorno (calda davanti, fredda dietro); nel gioco no, la figura si muove di continuo */}
-        <g transform={`translate(150 342) scale(${((kid ? 0.8 : 1) * (0.9 + (tune(look.stature, 50, 0, 100) / 100) * 0.2)).toFixed(3)}) translate(-150 -342)`}>
+        <g transform={`translate(150 342) scale(${((kid ? 0.8 : 1) * (0.9 + (tune(look.stature, 50, 0, 100) / 100) * 0.2) * sideZoom(look)).toFixed(3)}) translate(-150 -342)`}>
           <FantasyFx look={look} view="side" layer="back" uid={uid} />
           <Figure look={look} def={def} t={t} flying={hideFlight ? null : flying} blink={blink} uid={uid} wind={wind} cssBlink={cssBlink} />
           <FantasyFx look={look} view="side" layer="front" uid={uid} />
@@ -3320,7 +3349,8 @@ export function AvatarFace({ look, className = "h-10 w-10", bare = false, part }
       <g>
         <clipPath id={`${uid}hoodc`}><path d={outer} /></clipPath>
         <path d={`${outer} ${side(3.2)} Z`} fill={shade(hc, -0.06)} fillRule="evenodd" clipPath={`url(#${uid}hoodc)`} />
-        <path d={outer} fill="none" stroke={ink(hc)} strokeWidth="1" strokeLinejoin="round" />
+        {/* il contorno resta aperto in basso: chiuso, nella figura intera tracciava una riga scura sul petto */}
+        <path d={outer.replace(/( Q50 [\d.]+ [\d.]+ [\d.]+)? Z$/, "")} fill="none" stroke={ink(hc)} strokeWidth="1" strokeLinejoin="round" />
         {/* pieghe della stoffa ai lati e cucitura in cima (dentro la sagoma del cappuccio) */}
         <g clipPath={`url(#${uid}hoodc)`}>
         <path d={`M${50 - w - 9} ${fy + 26} Q${50 - w - 11} ${fy} ${50 - w - 5} ${fy - ry - 6} M${50 + w + 9} ${fy + 26} Q${50 + w + 11} ${fy} ${50 + w + 5} ${fy - ry - 6} M${50 - w - 6} 100 Q${50 - w - 7} ${fy + 30} ${50 - w - 3} ${fy + ry} M${50 + w + 6} 100 Q${50 + w + 7} ${fy + 30} ${50 + w + 3} ${fy + ry}`} stroke={shade(hc, -0.4)} strokeOpacity="0.55" strokeWidth="1.2" fill="none" strokeLinecap="round" />

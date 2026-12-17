@@ -380,11 +380,25 @@ export const BOOTS_TALL = ["stivali", "stivali-risvolto", "stivali-alti", "stiva
  * Le scelte in più dell'avatar: ogni voce è una novità disegnata. Si mostrano come
  * file di miniature da scorrere nell'editor.
  */
-/** disegno "cartoon": testa e occhi più grandi, come nei film d'animazione. Chi non lo sceglie resta com'è */
+/** disegno "cartoon": tutta la figura prende proporzioni da film d'animazione. Chi non lo sceglie resta com'è */
 export const isCartoon = (look: Pick<AvatarLook, "art">) => look.art === "cartoon";
+
+/**
+ * Proporzioni della figura secondo lo stile del disegno. Tutto a 1 = la figura di sempre.
+ * head: testa · eyes: occhi · w: larghezza di tutto il corpo (busto, braccia, gambe) · sh: spalle in più ·
+ * arm: braccia in più · hand: mani · leg: lunghezza delle gambe · foot: scarpe · gear: cintura, fibbia, bracciali, faretra
+ */
+export type ArtShape = { head: number; eyes: number; w: number; sh: number; arm: number; hand: number; leg: number; foot: number; gear: number };
+const SHAPE_1: ArtShape = { head: 1, eyes: 1, w: 1, sh: 1, arm: 1, hand: 1, leg: 1, foot: 1, gear: 1 };
+export function artShape(look: Pick<AvatarLook, "art" | "body">): ArtShape {
+  const kid = look.body === "ragazzo" || look.body === "ragazza";
+  // cartoon: proporzioni da film d'animazione ma ancora atletiche (non cresce solo la testa: spalle, braccia, mani e scarpe la seguono)
+  if (look.art === "cartoon") return { head: kid ? 1.1 : 1.18, eyes: 1.2, w: 1.08, sh: 1.07, arm: 1.1, hand: 1.24, leg: 0.93, foot: 1.14, gear: 1.15 };
+  return SHAPE_1;
+}
 /** di quanto cresce la testa nel disegno cartoon (i ragazzi l'hanno già grande) e di quanto crescono gli occhi */
-export const cartoonHead = (look: Pick<AvatarLook, "art" | "body">) => (isCartoon(look) ? (look.body === "ragazzo" || look.body === "ragazza" ? 1.12 : 1.22) : 1);
-export const cartoonEyes = (look: Pick<AvatarLook, "art">) => (isCartoon(look) ? 1.2 : 1);
+export const cartoonHead = (look: Pick<AvatarLook, "art" | "body">) => artShape(look).head;
+export const cartoonEyes = (look: Pick<AvatarLook, "art">) => artShape({ art: look.art, body: "uomo" }).eyes;
 
 export const EXTRA_OPTIONS = {
   pattern: { label: "Fantasia della veste", tab: "abiti", items: [["nessuno", "Tinta unita"], ["righe", "A righe"], ["righe-verticali", "Righe verticali"], ["quadri", "A quadri"], ["scozzese", "Scozzese"], ["pois", "A pois"], ["rombi", "A rombi"], ["chevron", "A spina"], ["mimetico", "Mimetico"], ["ricamo", "Ricamata"], ["bordure", "Con bordure"], ["fasce", "A fasce"], ["sfumata", "Sfumata"], ["zigzag", "A zig-zag"], ["stelline", "Stelline"], ["foglie", "Foglie"], ["onde", "Onde"], ["diagonali", "Righe oblique"], ["nido", "Nido d'ape"], ["gigli", "Gigli"], ["croci", "Crocette"], ["losanghe", "A losanghe"], ["puntini", "A puntini"], ["tartan", "Tartan"], ["fiamme", "Fiamme in fondo"], ["scaglie", "Scaglie di drago"], ...PATTERNS2.map((q) => [q[0], q[1]] as const)] },

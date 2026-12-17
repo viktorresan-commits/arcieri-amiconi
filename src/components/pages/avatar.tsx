@@ -757,7 +757,7 @@ export function AvatarEditor() {
               <p className="text-xs text-muted">Il mancino tiene l'arco con la destra e tende con la sinistra: in Home tira verso sinistra.</p>
             </Row>
             <Row label="Stile del disegno">
-              <Chips value={look.art === "cartoon" ? "cartoon" : "classico"} onChange={(v) => set("art", v)} options={[{ id: "classico", label: "Classico" }, { id: "cartoon", label: "Cartoon (in prova)" }]} />
+              <Chips value={look.art === "cartoon" ? "cartoon" : "classico"} onChange={(v) => set("art", v)} options={[{ id: "classico", label: "Classico" }, { id: "cartoon", label: "Cartoon" }]} />
               <p className="text-xs text-muted">Cartoon: testa e occhi più grandi, come nei film d'animazione. Vale di fronte, di profilo e nel gioco; puoi tornare a Classico quando vuoi.</p>
             </Row>
             </>
@@ -873,7 +873,7 @@ export function AvatarEditor() {
               <p className="text-xs text-muted">Il mancino tiene l'arco con la destra e tende con la sinistra: in Home tira verso sinistra.</p>
             </Row>
             <Row label="Stile del disegno">
-              <Chips value={look.art === "cartoon" ? "cartoon" : "classico"} onChange={(v) => set("art", v)} options={[{ id: "classico", label: "Classico" }, { id: "cartoon", label: "Cartoon (in prova)" }]} />
+              <Chips value={look.art === "cartoon" ? "cartoon" : "classico"} onChange={(v) => set("art", v)} options={[{ id: "classico", label: "Classico" }, { id: "cartoon", label: "Cartoon" }]} />
               <p className="text-xs text-muted">Cartoon: testa e occhi più grandi, come nei film d'animazione. Vale di fronte, di profilo e nel gioco; puoi tornare a Classico quando vuoi.</p>
             </Row>
           </>

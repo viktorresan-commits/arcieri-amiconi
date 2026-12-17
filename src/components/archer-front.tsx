@@ -1,6 +1,6 @@
 import { FantasyFx } from "@/components/avatar-fantasy";
 import { useId } from "react";
-import { cartoonHead, tune, type AvatarLook, nearSide, sideOf } from "@/lib/arcieri/avatar";
+import { artShape, cartoonHead, tune, type AvatarLook, nearSide, sideOf } from "@/lib/arcieri/avatar";
 import { Aura, AvatarFace, blend, bodyWidth, CAPE_CLOTH, shade } from "./archer-avatar";
 import { PATTERN2_IDS } from "@/lib/arcieri/avatar-more";
 import { Pendant } from "./avatar-more";
@@ -32,10 +32,11 @@ export function ArcherFront({ look, className = "h-96 w-auto", crop, fit = false
   const demon = demonOf(look);
   const woman = look.body === "donna" || look.body === "ragazza";
   const W = bodyWidth(look);
+  const shape = artShape(look);
   const tw = (woman ? 0.9 : 1) * W;
   const cx = 100;
   // spalle larghe quanto basta a reggere la testa: lui più largo, lei un po' meno
-  const shW = (woman ? 38.5 : 42) * tw;
+  const shW = (woman ? 38.5 : 42) * tw * shape.sh;
   const sh = { l: cx - shW, r: cx + shW };
   const waist = { l: cx - (woman ? 24 : 27.5) * W, r: cx + (woman ? 24 : 27.5) * W };
   const hip = { l: cx - (woman ? 33 : 30) * W, r: cx + (woman ? 33 : 30) * W };
@@ -89,10 +90,24 @@ export function ArcherFront({ look, className = "h-96 w-auto", crop, fit = false
   // nel disegno cartoon la testa è più grande
   const headK = Number(((look.body === "ragazzo" || look.body === "ragazza" ? 0.92 : 0.84) * cartoonHead(look)).toFixed(3));
   const headT = `translate(${cx} 86) scale(${headK}) translate(${-cx} -86)`;
+
   // gambe più lunghe, come in una persona vera: il busto sale di LIFT e le gambe si allungano fino a lui,
   // con i piedi fermi a terra (y 356)
-  const LIFT = FRONT_LIFT;
+  // gambe più corte nelle proporzioni da cartone: il busto scende e le gambe si accorciano fino a lui
+  const LIFT = (150 + FRONT_LIFT) * shape.leg - 150;
+  // la figura resta dentro lo stesso riquadro: la misura è la cima del cappello più alto (90 sopra il mento),
+  // così con la testa più grande niente esce in alto; senza cappello la figura risulta appena più bassa
+  const topOf = (lift: number, hk: number) => 86 - lift - hk * 90;
+  const zoomK = (360 - topOf(FRONT_LIFT, headK / shape.head)) / (360 - topOf(LIFT, headK));
   const upT = `translate(0 ${-LIFT})`;
+  // miniature di un dettaglio (collana, fibbia, cintura…): il riquadro segue il busto quando lo stile del disegno lo abbassa.
+  // I riquadri che arrivano a terra o partono dalla testa restano dove sono
+  const view = (() => {
+    if (!crop || LIFT === FRONT_LIFT) return crop;
+    const [x, y, w, h] = crop.split(" ").map(Number);
+    if (![x, y, w, h].every(Number.isFinite) || y < 40 || y + h > 330) return crop;
+    return `${x} ${Number((y + (FRONT_LIFT - LIFT)).toFixed(1))} ${w} ${h}`;
+  })();
   const legT = `translate(0 356) scale(1 ${((150 + LIFT) / 150).toFixed(4)}) translate(0 -356)`;
   const deepSkin = blend(shade(skin, -0.45), "#4a1c12", 0.25);
   /** rotondità: il bordo di ogni forma scurisce piano verso l'interno, come un volume illuminato (niente sfocature) */
@@ -134,10 +149,13 @@ export function ArcherFront({ look, className = "h-96 w-auto", crop, fit = false
     : `M4 ${-rs * sg} C8 ${-(rs + 40) * sg} 20 ${-(half - 60) * sg} 6 ${-(half - 14) * sg} C2 ${-(half - 6) * sg} ${tipX} ${-(half - 2) * sg} ${tipX - 2} ${-(half + 4) * sg}`;
   const tip = (sg: 1 | -1) => ({ x: recurve ? tipX - 2 : asian ? tipX + 8 : tipX, y: -(recurve ? half + 4 : half) * sg });
   const strX = recurve ? tipX - 2 : asian ? tipX + 8 : tipX;
+  // con le gambe più corte l'arco si accorcia quanto basta a non toccare terra
+  const bowK = Math.min(1, (350 - 206 + LIFT) / (half + 4));
+  const f2 = (n: number) => n.toFixed(3);
   const quiverBack = look.quiverPlace === "schiena";
   const spin = tune(look.quiverRot, 0, -180, 180);
   const medievalTop = ["tunica", "tunica-lunga", "farsetto", "ranger", "incrociata", "cappotto", "giubba", "cappotto-lungo", "cotta"].includes(look.top);
-  const handR = 7.4 * W;
+  const handR = 7.4 * W * shape.hand;
   const arm = (side: -1 | 1) => {
     const open = armsOut != null;
     const bowArm = side === bowSide && !open;
@@ -145,8 +163,8 @@ export function ArcherFront({ look, className = "h-96 w-auto", crop, fit = false
     // braccia aperte: la punta del dito medio a armsOut dal centro, la mano finisce lì
     const hand = open ? { x: cx + side * (armsOut - handR * 0.9), y: 110 } : bowArm ? { x: grip.x - bowSide * 1, y: grip.y } : { x: s0.x + side * 1.5, y: 214 };
     const elbow = open ? { x: lerp(s0.x, hand.x, 0.47), y: 109 } : bowArm ? { x: s0.x + side * 11, y: 158 } : { x: s0.x + side * 6, y: 160 };
-    const upW = 16.5 * W;
-    const foreW = 13 * W;
+    const upW = 16.5 * W * shape.arm;
+    const foreW = 13 * W * shape.arm;
     const cuff = lerpP(elbow, hand, 0.84);
     const brA = lerpP(elbow, hand, 0.34);
     const brB = lerpP(elbow, hand, 0.84);
@@ -154,7 +172,7 @@ export function ArcherFront({ look, className = "h-96 w-auto", crop, fit = false
     const foreLen = Math.hypot(hand.x - elbow.x, hand.y - elbow.y) || 1;
     const wrist = lerpP(elbow, hand, Math.max(0.6, 1 - (handR * 0.8) / foreLen));
     const axis = armAxis(s0, elbow, wrist);
-    const aw = armWidths(woman, W * (look.body === "ragazzo" || look.body === "ragazza" ? 0.92 : 1));
+    const aw = armWidths(woman, W * shape.arm * (look.body === "ragazzo" || look.body === "ragazza" ? 0.92 : 1));
     const LR = (o: number[], i: number[]) => (side < 0 ? { l: o, r: i } : { l: i, r: o });
     const bare = LR(aw.o, aw.i);
     // la cupola del deltoide parte dalla linea del trapezio, un poco verso il collo
@@ -304,7 +322,7 @@ export function ArcherFront({ look, className = "h-96 w-auto", crop, fit = false
   );
   const splay = 4;
   return (
-    <svg viewBox={crop ?? "0 0 200 370"} className={className} style={crop ? undefined : { aspectRatio: "200 / 370" }} overflow={look.fxHead && look.fxHead !== "nessuno" ? "visible" : undefined} role="img" aria-label="L'arciere di fronte">
+    <svg viewBox={view ?? "0 0 200 370"} className={className} style={crop ? undefined : { aspectRatio: "200 / 370" }} overflow={look.fxHead && look.fxHead !== "nessuno" ? "visible" : undefined} role="img" aria-label="L'arciere di fronte">
       <defs>
         {/* volume dipinto sopra gli abiti: luce da sinistra, ombra sul fianco destro, ombra sotto il petto e sotto la cintura */}
         <linearGradient id={`${uid}vol`} x1="0" x2="1">
@@ -409,7 +427,7 @@ export function ArcherFront({ look, className = "h-96 w-auto", crop, fit = false
         <RimLightDefs id={`${uid}rim`} />
       </defs>
       <Aura look={look} uid={uid} cx={100} cy={196} rx={96} ry={186} />
-      <g transform={`translate(100 360) scale(${(fit ? 1 : frontScale(look)).toFixed(3)}) translate(-100 -360)`}>
+      <g transform={`translate(100 360) scale(${(fit ? 1 : frontScale(look) * zoomK).toFixed(3)}) translate(-100 -360)`}>
         {/* ombra a terra morbida, più scura sotto i piedi */}
         <ellipse cx="100" cy="356" rx="70" ry="8.5" fill={`url(#${uid}rimg)`} />
         <FantasyFx look={look} view="front" layer="back" uid={uid} />
@@ -419,7 +437,8 @@ export function ArcherFront({ look, className = "h-96 w-auto", crop, fit = false
         {/* dietro: mantello e faretra sulla schiena (salgono con il busto) */}
         <g transform={upT}>
         {look.cape ? (() => {
-          const hemY = look.capeStyle === "corto" ? 232 : 340;
+          // l'orlo resta sopra i piedi anche quando le gambe sono più corte
+          const hemY = look.capeStyle === "corto" ? 232 : 330 + LIFT;
           const frayed = look.capeStyle === "frastagliato";
           // due lembi, uno per lato: si allargano verso il basso, con l'orlo mosso, la fodera scura sul bordo e le pieghe
           const flap = (side: -1 | 1) => {
@@ -509,12 +528,14 @@ export function ArcherFront({ look, className = "h-96 w-auto", crop, fit = false
           const breakOver = !shorts && !tight && bootTop >= 300;
           const pants = !shorts;
           const knee = 270;
+          // scarpe più grandi nelle proporzioni da cartone: crescono attorno alla suola
+          const footT = shape.foot !== 1 ? `translate(${f(lx(340))} 356) scale(${shape.foot}) translate(${f(-lx(340))} -356)` : undefined;
           return (
             <g key={x}>
               <clipPath id={`${uid}lg${i}`}><path d={legShape.d} /></clipPath>
               {breakOver ? (
                 <g>
-                  <FrontShoe look={look} L={L} legW={shoeW} i={i} uid={uid} skin={skin} />
+                  <g transform={footT}><FrontShoe look={look} L={L} legW={shoeW} i={i} uid={uid} skin={skin} /></g>
                   {/* ombra dell'orlo sulla scarpa */}
                   <path d={`M${f(clothLeg.L[9].x + 0.5)} 337.6 Q${L(342, 0)} 342 ${f(clothLeg.R[9].x - 0.5)} 337.6`} stroke="#000" strokeOpacity="0.22" strokeWidth="2.2" fill="none" />
                 </g>
@@ -568,7 +589,7 @@ export function ArcherFront({ look, className = "h-96 w-auto", crop, fit = false
                 );
               })() : null}
               {/* calzatura (sotto l'orlo dei pantaloni lunghi, se la scarpa è bassa) */}
-              {breakOver ? null : <FrontShoe look={look} L={L} legW={shoeW} i={i} uid={uid} skin={skin} />}
+              {breakOver ? null : <g transform={footT}><FrontShoe look={look} L={L} legW={shoeW} i={i} uid={uid} skin={skin} /></g>}
               {look.special && (!shorts || demon) ? <SpecialFrontLeg look={look} L={L} legW={legW} i={i} bootTop={bootTop} /> : null}
               {look.bottom === "cargo" ? <rect x={L(244, i ? 2 : -legW / 2 - 2)} y="244" width={legW / 2 + 1} height="16" rx="2" fill={shade(look.pants, -0.15)} stroke={shade(look.pants, -0.45)} strokeWidth="0.8" /> : null}
             </g>
@@ -724,7 +745,9 @@ export function ArcherFront({ look, className = "h-96 w-auto", crop, fit = false
                 <circle cx={cx + dx * W - 0.35} cy={(look.belt === "larga" ? 189 : 190.5) - 0.4} r="0.4" fill="#fff6d0" opacity="0.8" />
               </g>
             ))}
-            {look.buckle && look.buckle !== "semplice" ? <Buckle kind={look.buckle} x={cx} y={190} /> : <PlainBuckle x={cx} y={look.belt === "larga" ? 189 : 190.5} w={10} h={look.belt === "larga" ? 12 : 9} sw={1.8} />}
+            <g transform={shape.gear !== 1 ? `translate(${cx} 190) scale(${shape.gear}) translate(${-cx} -190)` : undefined}>
+              {look.buckle && look.buckle !== "semplice" ? <Buckle kind={look.buckle} x={cx} y={190} /> : <PlainBuckle x={cx} y={look.belt === "larga" ? 189 : 190.5} w={10} h={look.belt === "larga" ? 12 : 9} sw={1.8} />}
+            </g>
           </g>
         ) : null}
         {/* borsello sul fianco scelto (destro dell'arciere = a sinistra di chi guarda) */}
@@ -772,7 +795,7 @@ export function ArcherFront({ look, className = "h-96 w-auto", crop, fit = false
         {look.special && armsOut == null ? <SpecialFrontTorso look={look} cx={cx} sh={sh} hip={hip} layer="over" uid={uid} /> : null}
         {/* arco nella mano: flettenti, riser con impugnatura, corda con serving e punto d'incocco, pugno chiuso */}
         {armsOut != null ? null : (
-        <g transform={`translate(${f(grip.x)} ${f(grip.y)}) scale(${bowSide} 1) rotate(5)`}>
+        <g transform={`translate(${f(grip.x)} ${f(grip.y)}) scale(${f2(bowSide * bowK)} ${f2(bowK)}) rotate(5)`}>
           <g className={live ? "aa-front-bow" : undefined}>
             {([1, -1] as const).map((sg) => (
               <g key={sg}>
