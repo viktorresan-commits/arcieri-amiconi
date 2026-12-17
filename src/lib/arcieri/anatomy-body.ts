@@ -240,7 +240,7 @@ function segMatrix(r: Frame, c: Frame, thick: number, out: Float32Array, at: num
 type Pts = (i: number | string) => V3 | undefined;
 
 /** i 17 segmenti (stesso ordine del file) costruiti con gli stessi gesti per riposo e video */
-function frames(P: Pts, hands: { L: [number, number, number] | null; R: [number, number, number] | null }, look?: V3, palms?: { L?: V3; R?: V3 } | null, /** base del collo per la testa, se le spalle si sono spostate da sole */ neck?: V3) {
+function frames(P: Pts, hands: { L: [number, number, number] | null; R: [number, number, number] | null }, look?: V3, palms?: { L?: V3; R?: V3 } | null, /** base del collo per la testa, se le spalle si sono spostate da sole */ neck?: V3, /** quanto il naso sta davanti alle orecchie nel modello a riposo (m) e la lunghezza del busto a riposo, per la scala */ noseRest?: { d: number; torso: number }) {
   const get = (i: number | string) => P(i) ?? [0, 0, 0];
   const shL = get(11), shR = get(12), hipL = get(23), hipR = get(24);
   const shM = lerp(shL, shR, 0.5), hipM = lerp(hipL, hipR, 0.5);
@@ -248,7 +248,21 @@ function frames(P: Pts, hands: { L: [number, number, number] | null; R: [number,
   const lrS = sub(shL, shR), lrH = sub(hipL, hipR);
   const fwd = norm(cross(norm(lrS), up));
   const fwdH = norm(cross(norm(lrH), up));
-  const earM = lerp(get(7), get(8), 0.5);
+  let earM = lerp(get(7), get(8), 0.5);
+  // Di profilo l'orecchio nascosto è inventato dal riconoscimento e finisce dalla parte del naso: il punto tra le
+  // orecchie risultava 5-6 cm troppo avanti e con lui tutta la testa (la mano all'ancoraggio, giusta rispetto a
+  // naso e bocca del video, nel modello stava verso l'orecchio). Il naso invece si vede sempre: la testa si mette
+  // dove il naso sta davanti alle orecchie quanto nel modello
+  if (look && noseRest && P(0)) {
+    const lv0 = dot(look, up);
+    const lh = sub(look, mul(up, lv0));
+    if (len(lh) > 0.3) {
+      const lhn = norm(lh);
+      const k = Math.max(0.7, Math.min(1.4, len(sub(shM, hipM)) / noseRest.torso));
+      const shift = Math.max(-0.07, Math.min(0.07, dot(sub(get(0), earM), lhn) - noseRest.d * k));
+      earM = add(earM, mul(lhn, shift));
+    }
+  }
   const F: Record<string, Frame> = {};
   F.bacino = frame(hipM, shM, lrH, lrS);
   F.torace = frame(hipM, shM, lrS, lrH);
@@ -551,7 +565,10 @@ export function bodyMatrices(meta: BodyMeta, J0: Record<number, V3>, look?: V3, 
   // le mani da 21 punti hanno nocche vere: con quelle si usano le teste dei metacarpi del modello
   const handsCur = { L: hasHand(33) ? ([33, 38, 50] as [number, number, number]) : null, R: hasHand(54) ? ([54, 59, 71] as [number, number, number]) : null };
   const Fr = frames(rest, { L: null, R: null });
-  const Fc = frames((i) => (typeof i === "number" ? J[i] : undefined), handsCur, look, palms, neck ?? undefined);
+  // naso davanti alle orecchie, a riposo: il modello guarda verso +z
+  const rN = rest(0), rE7 = rest(7), rE8 = rest(8), rS11 = rest(11), rS12 = rest(12), rH23 = rest(23), rH24 = rest(24);
+  const noseRest = rN && rE7 && rE8 && rS11 && rS12 && rH23 && rH24 ? { d: rN[2] - (rE7[2] + rE8[2]) / 2, torso: len(sub(lerp(rS11, rS12, 0.5), lerp(rH23, rH24, 0.5))) } : undefined;
+  const Fc = frames((i) => (typeof i === "number" ? J[i] : undefined), handsCur, look, palms, neck ?? undefined, noseRest);
   // vita: il bacino gira con le anche e il busto con le spalle; oltre 25° di torsione tra i due
   // la pelle e i muscoli della vita si strozzavano (due segmenti che girano in versi diversi).
   // Il bacino segue il busto per la parte che avanza

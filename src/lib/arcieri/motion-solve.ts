@@ -1341,7 +1341,16 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
       const W = Jf[a.hb] && Jf[a.hb + 5] && Jf[a.hb + 17] ? Jf[a.hb] : Jf[a.wr];
       return 0.02 * elbowStrain(Jf, T, Jf[a.sh], e, W, a.sh === 11 ? T.lrS : v3.mul(T.lrS, -1));
     });
-    for (let i = 0; i < n; i++) if (E[i]) J[i][a.el] = E[i]!;
+    // Sfumato verso il 90%: proprio sotto la soglia il cerchio ha ancora 12 cm di raggio e il gomito del braccio
+    // dell'arco, quasi teso, scattava di 12 cm in profondità per quattro fotogrammi all'arrivo in ancoraggio
+    // (il braccio passava dall'89 al 90% dell'allungo). Sotto l'82% vale tutto il cerchio, al 90% niente
+    for (let i = 0; i < n; i++) {
+      if (!E[i]) continue;
+      const Jf = J[i];
+      const W = Jf[a.hb] && Jf[a.hb + 5] && Jf[a.hb + 17] ? Jf[a.hb] : Jf[a.wr];
+      const w = clamp01((0.9 - v3.len(v3.sub(W, Jf[a.sh])) / (UA + FA)) / 0.08);
+      Jf[a.el] = v3.lerp(Jf[a.el], E[i]!, w * w * (3 - 2 * w));
+    }
   }
   dbg?.("final", J);
   // ---- verso del palmo: continuo (una mano non si ribalta in un trentesimo di secondo) e liscio ----
