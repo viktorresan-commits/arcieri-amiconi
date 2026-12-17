@@ -160,8 +160,12 @@ export type AvatarLook = {
   eyepatch: string;
   pendant: string;
   browShape: string;
-  /** stile del disegno: "classico" (proporzioni di sempre) o "cartoon" (testa e occhi più grandi); "" = classico */
+  /** stile del disegno: "classico" (proporzioni di sempre), "cartoon" (proporzioni da film d'animazione) o "dipinto" (figura dipinta a pezzi); "" = classico */
   art: string;
+  /** stile dipinto: viso e capelli, modello della tunica e colore della stoffa (vedi PAINT_*) */
+  paintHead: string;
+  paintTunic: string;
+  paintHue: string;
   palette: string;
   /** abito su misura (vedi special-looks): dettagli disegnati solo per lui */
   special: string;
@@ -353,6 +357,9 @@ export const AVATAR_DEFAULT: AvatarLook = {
   pendant: "nessuno",
   browShape: "naturali",
   art: "classico",
+  paintHead: "arciere",
+  paintTunic: "rossa",
+  paintHue: "0",
   palette: "",
   special: "",
   pouchSide: "",
@@ -382,6 +389,20 @@ export const BOOTS_TALL = ["stivali", "stivali-risvolto", "stivali-alti", "stiva
  */
 /** disegno "cartoon": tutta la figura prende proporzioni da film d'animazione. Chi non lo sceglie resta com'è */
 export const isCartoon = (look: Pick<AvatarLook, "art">) => look.art === "cartoon";
+
+/** stile "dipinto": la figura è fatta di immagini dipinte sovrapposte (viso, tunica), non del disegno a tratti */
+export const isPainted = (look: Pick<AvatarLook, "art">) => look.art === "dipinto";
+/** i pezzi dipinti che esistono oggi: ogni voce è un'immagine in /avatar-dipinto; se ne aggiungono man mano */
+export const PAINT_HEADS = [{ id: "arciere", label: "Arciere" }, { id: "arciera", label: "Arciera" }] as const;
+export const PAINT_TUNICS = [{ id: "rossa", label: "Bordata", base: "#8f2433" }, { id: "verde", label: "Allacciata", base: "#2f6a3a" }] as const;
+/** colori della stoffa: giri di tinta sulla tunica scelta (0 = il suo colore), più il grigio */
+export const PAINT_HUES = ["0", "40", "90", "150", "200", "250", "300", "grigio"] as const;
+/** filtro che colora la stoffa: lo stesso per la figura e per il pallino della scelta */
+export function paintFilter(hue: string | undefined) {
+  if (hue === "grigio") return "saturate(0.12) brightness(1.2)";
+  const deg = Number(hue);
+  return Number.isFinite(deg) && deg > 0 && deg < 360 ? `hue-rotate(${deg}deg)` : "none";
+}
 
 /**
  * Proporzioni della figura secondo lo stile del disegno. Tutto a 1 = la figura di sempre.
@@ -629,7 +650,7 @@ function pick<T>(list: readonly T[], r: number) {
 
 /** Un arciere a caso, per chi non sa da dove partire. */
 /** tratti della persona: uno stile pronto li cambia solo se li indica lui */
-const PERSONAL: (keyof AvatarLook)[] = ["art", "body", "build", "skin", "face", "eyes", "brows", "nose", "noseSize", "hair", "hairColor", "hairLength", "hairVolume", "beard", "beardColor", "beardLength", "stache", "expression", "eyeSize", "browSize", "eyeShape", "mouth", "ears", "freckles", "buildW", "stature", "age", "lefty"];
+const PERSONAL: (keyof AvatarLook)[] = ["art", "paintHead", "paintTunic", "paintHue", "body", "build", "skin", "face", "eyes", "brows", "nose", "noseSize", "hair", "hairColor", "hairLength", "hairVolume", "beard", "beardColor", "beardLength", "stache", "expression", "eyeSize", "browSize", "eyeShape", "mouth", "ears", "freckles", "buildW", "stature", "age", "lefty"];
 
 /**
  * Stile pronto: abiti e accessori ripartono da zero, così non restano pezzi del modello

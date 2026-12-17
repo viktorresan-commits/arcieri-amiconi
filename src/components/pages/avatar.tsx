@@ -11,6 +11,7 @@ import { ArcherAvatar, AvatarFace } from "@/components/archer-avatar";
 import { AvatarPhotoButton } from "@/components/avatar-photo";
 import { BOW_TYPES, MAIN_BOW_TYPES, bowTypesShown } from "@/components/gear-icons";
 import { Button, Card, Chips, Segmented } from "@/components/kit";
+import { PaintControls, PaintedAvatar } from "@/components/painted-avatar";
 import { Glyph } from "@/components/icons";
 import { SceneBackdrop, SceneThumb } from "@/components/scene-2d";
 import { ArcherFront } from "@/components/archer-front";
@@ -40,6 +41,7 @@ import {
   sideOf,
   type AvatarLook,
   type ExtraKey,
+  isPainted,
 } from "@/lib/arcieri/avatar";
 import { bootHeightOf } from "@/components/avatar-shoes";
 
@@ -653,7 +655,7 @@ export function AvatarEditor() {
             <div className="aa-avatar-stage relative h-72 overflow-hidden">
               <SceneBackdrop sky={sky} id="edfront" scene={shown.scene} />
               <div className="absolute inset-x-0 bottom-[2%] top-[3%] flex justify-center">
-                <ArcherFront look={shown} className="h-full w-auto" />
+                {isPainted(shown) ? <PaintedAvatar look={shown} className="h-full w-auto" /> : <ArcherFront look={shown} className="h-full w-auto" />}
               </div>
             </div>
           ) : (
@@ -757,9 +759,10 @@ export function AvatarEditor() {
               <p className="text-xs text-muted">Il mancino tiene l'arco con la destra e tende con la sinistra: in Home tira verso sinistra.</p>
             </Row>
             <Row label="Stile del disegno">
-              <Chips value={look.art === "cartoon" ? "cartoon" : "classico"} onChange={(v) => set("art", v)} options={[{ id: "classico", label: "Classico" }, { id: "cartoon", label: "Cartoon" }]} />
-              <p className="text-xs text-muted">Cartoon: testa e occhi più grandi, come nei film d'animazione. Vale di fronte, di profilo e nel gioco; puoi tornare a Classico quando vuoi.</p>
+              <Chips value={look.art === "cartoon" || look.art === "dipinto" ? look.art : "classico"} onChange={(v) => set("art", v)} options={[{ id: "classico", label: "Classico" }, { id: "cartoon", label: "Cartoon" }, { id: "dipinto", label: "Dipinto (novità)" }]} />
+              {isPainted(look) ? null : <p className="text-xs text-muted">Cartoon: proporzioni da film d'animazione (testa, occhi, mani e stivali più grandi). Vale di fronte, di profilo e nel gioco; puoi tornare a Classico quando vuoi.</p>}
             </Row>
+            {isPainted(look) ? <PaintControls look={look} set={set} /> : null}
             </>
           ) : null}
           {sec === "viso" ? (
@@ -873,9 +876,10 @@ export function AvatarEditor() {
               <p className="text-xs text-muted">Il mancino tiene l'arco con la destra e tende con la sinistra: in Home tira verso sinistra.</p>
             </Row>
             <Row label="Stile del disegno">
-              <Chips value={look.art === "cartoon" ? "cartoon" : "classico"} onChange={(v) => set("art", v)} options={[{ id: "classico", label: "Classico" }, { id: "cartoon", label: "Cartoon" }]} />
-              <p className="text-xs text-muted">Cartoon: testa e occhi più grandi, come nei film d'animazione. Vale di fronte, di profilo e nel gioco; puoi tornare a Classico quando vuoi.</p>
+              <Chips value={look.art === "cartoon" || look.art === "dipinto" ? look.art : "classico"} onChange={(v) => set("art", v)} options={[{ id: "classico", label: "Classico" }, { id: "cartoon", label: "Cartoon" }, { id: "dipinto", label: "Dipinto (novità)" }]} />
+              {isPainted(look) ? null : <p className="text-xs text-muted">Cartoon: proporzioni da film d'animazione (testa, occhi, mani e stivali più grandi). Vale di fronte, di profilo e nel gioco; puoi tornare a Classico quando vuoi.</p>}
             </Row>
+            {isPainted(look) ? <PaintControls look={look} set={set} /> : null}
           </>
         ) : null}
         {tab === "viso" ? (

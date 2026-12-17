@@ -43,3 +43,18 @@ test("cartoon: testa e occhi più grandi; i ragazzi, che hanno già la testa gra
   assert.equal(cartoonHead({ art: "cartoon", body: "donna" }), adult);
   assert.ok(cartoonEyes({ art: "cartoon" }) > 1.1 && cartoonEyes({ art: "cartoon" }) < 1.3);
 });
+
+test("dipinto: è una scelta in più; il disegno a tratti usato altrove (tiro, gioco, miniature) resta in scala 1", async () => {
+  const { isPainted, paintFilter, PAINT_HEADS, PAINT_TUNICS, PAINT_HUES } = await import("./avatar");
+  assert.equal(isPainted(AVATAR_DEFAULT), false);
+  assert.equal(isPainted({ art: "dipinto" }), true);
+  for (const v of Object.values(artShape({ art: "dipinto", body: "uomo" }))) assert.equal(v, 1);
+  // le scelte di partenza esistono tra i pezzi dipinti
+  assert.ok(PAINT_HEADS.some((h) => h.id === AVATAR_DEFAULT.paintHead));
+  assert.ok(PAINT_TUNICS.some((t) => t.id === AVATAR_DEFAULT.paintTunic));
+  assert.ok((PAINT_HUES as readonly string[]).includes(AVATAR_DEFAULT.paintHue));
+  // colore di partenza: nessun filtro; valori strani o salvati male: nessun filtro (mai una figura rotta)
+  for (const h of ["0", "", undefined, "abc", "360", "-20"] as unknown as string[]) assert.equal(paintFilter(h), "none");
+  assert.equal(paintFilter("200"), "hue-rotate(200deg)");
+  assert.match(paintFilter("grigio"), /saturate/);
+});

@@ -11,7 +11,8 @@ import { PiazzoleMark } from "@/components/piazzole-mark";
 import { LevelCrest } from "@/components/level-crest";
 import { RankBanner } from "@/components/rank-banner";
 import { Glyph } from "@/components/icons";
-import { AVATAR_DEFAULT, type AvatarLook } from "@/lib/arcieri/avatar";
+import { AVATAR_DEFAULT, isPainted, type AvatarLook } from "@/lib/arcieri/avatar";
+import { PaintedAvatar } from "./painted-avatar";
 import { useStillAway } from "@/components/use-still-away";
 
 export type Board = Awaited<ReturnType<typeof archerBoard>>;
@@ -71,7 +72,7 @@ export function ArcherStage({ data, look: lookIn, avatar, onArcherTap, corner }:
     .slice(0, 3);
   const look = lookIn ?? AVATAR_DEFAULT;
   const rank = data.stats.fitast;
-  const figure = <ArcherFront look={look} fit className="h-full w-auto" />;
+  const figure = isPainted(look) ? <PaintedAvatar look={look} className="h-full w-auto" /> : <ArcherFront look={look} fit className="h-full w-auto" />;
   return (
     // la scena va da bordo a bordo, parte subito sotto l'intestazione e in basso sfuma nella pagina (come in Casa)
     <div ref={stage} className="aa-profile-stage relative -mx-4 -mt-6 h-[38rem] overflow-hidden">
