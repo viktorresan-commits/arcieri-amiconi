@@ -1,8 +1,23 @@
 // Si prova impacchettato (importa senza estensione, come il resto dell'app):
 //   esbuild src/lib/arcieri/avatar-art.test.ts --bundle --platform=node --format=esm --outfile=/tmp/avatar-art.mjs && node --test /tmp/avatar-art.mjs
-import { test } from "node:test";
+import { test as nodeTest } from "node:test";
 import assert from "node:assert/strict";
-import { AVATAR_DEFAULT, AVATAR_PRESETS, artShape, cartoonEyes, cartoonHead, isCartoon } from "./avatar";
+import { ART_STYLES_ON, AVATAR_DEFAULT, AVATAR_PRESETS, artShape, cartoonEyes, cartoonHead, isCartoon, isPainted } from "./avatar";
+
+// le prove che descrivono Cartoon e Dipinto girano solo con gli stili accesi
+const STYLE_TESTS = /^(cartoon:|dipinto: è una scelta)/;
+const test = (name: string, fn: () => void | Promise<void>) => (STYLE_TESTS.test(name) && !ART_STYLES_ON ? nodeTest.skip(name, fn) : nodeTest(name, fn));
+
+nodeTest("stili spenti: chiunque, anche chi aveva scelto Cartoon o Dipinto, è disegnato classico", () => {
+  if (ART_STYLES_ON) return;
+  for (const art of ["cartoon", "dipinto", "classico", ""]) {
+    assert.equal(isCartoon({ art }), false);
+    assert.equal(isPainted({ art }), false);
+    for (const body of ["uomo", "donna", "ragazzo", "ragazza"] as const) for (const v of Object.values(artShape({ art, body }))) assert.equal(v, 1);
+    assert.equal(cartoonHead({ art, body: "uomo" }), 1);
+    assert.equal(cartoonEyes({ art }), 1);
+  }
+});
 
 test("stile del disegno: chi non sceglie il cartoon resta esattamente com'è (testa e occhi in scala 1)", () => {
   assert.equal(AVATAR_DEFAULT.art, "classico");

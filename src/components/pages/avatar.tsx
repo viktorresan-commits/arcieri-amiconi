@@ -42,6 +42,7 @@ import {
   type AvatarLook,
   type ExtraKey,
   isPainted,
+  ART_STYLES_ON,
 } from "@/lib/arcieri/avatar";
 import { bootHeightOf } from "@/components/avatar-shoes";
 
@@ -758,10 +759,10 @@ export function AvatarEditor() {
               <Chips value={look.lefty ? "mancino" : "destro"} onChange={(v) => set("lefty", v === "mancino")} options={[{ id: "destro", label: "Destrorso" }, { id: "mancino", label: "Mancino" }]} />
               <p className="text-xs text-muted">Il mancino tiene l'arco con la destra e tende con la sinistra: in Home tira verso sinistra.</p>
             </Row>
-            <Row label="Stile del disegno">
+            {ART_STYLES_ON ? <Row label="Stile del disegno">
               <Chips value={look.art === "cartoon" || look.art === "dipinto" ? look.art : "classico"} onChange={(v) => set("art", v)} options={[{ id: "classico", label: "Classico" }, { id: "cartoon", label: "Cartoon" }, { id: "dipinto", label: "Dipinto (novità)" }]} />
               {isPainted(look) ? null : <p className="text-xs text-muted">Cartoon: proporzioni da film d'animazione (testa, occhi, mani e stivali più grandi). Vale di fronte, di profilo e nel gioco; puoi tornare a Classico quando vuoi.</p>}
-            </Row>
+            </Row> : null}
             {isPainted(look) ? <PaintControls look={look} set={set} /> : null}
             </>
           ) : null}
@@ -875,10 +876,10 @@ export function AvatarEditor() {
               <Chips value={look.lefty ? "mancino" : "destro"} onChange={(v) => set("lefty", v === "mancino")} options={[{ id: "destro", label: "Destrorso" }, { id: "mancino", label: "Mancino" }]} />
               <p className="text-xs text-muted">Il mancino tiene l'arco con la destra e tende con la sinistra: in Home tira verso sinistra.</p>
             </Row>
-            <Row label="Stile del disegno">
+            {ART_STYLES_ON ? <Row label="Stile del disegno">
               <Chips value={look.art === "cartoon" || look.art === "dipinto" ? look.art : "classico"} onChange={(v) => set("art", v)} options={[{ id: "classico", label: "Classico" }, { id: "cartoon", label: "Cartoon" }, { id: "dipinto", label: "Dipinto (novità)" }]} />
               {isPainted(look) ? null : <p className="text-xs text-muted">Cartoon: proporzioni da film d'animazione (testa, occhi, mani e stivali più grandi). Vale di fronte, di profilo e nel gioco; puoi tornare a Classico quando vuoi.</p>}
-            </Row>
+            </Row> : null}
             {isPainted(look) ? <PaintControls look={look} set={set} /> : null}
           </>
         ) : null}

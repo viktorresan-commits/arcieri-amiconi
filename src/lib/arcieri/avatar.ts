@@ -394,10 +394,15 @@ export const BOOTS_TALL = ["stivali", "stivali-risvolto", "stivali-alti", "stiva
  * file di miniature da scorrere nell'editor.
  */
 /** disegno "cartoon": tutta la figura prende proporzioni da film d'animazione. Chi non lo sceglie resta com'è */
-export const isCartoon = (look: Pick<AvatarLook, "art">) => look.art === "cartoon";
+/**
+ * Gli stili «Cartoon» e «Dipinto» sono spenti (richiesta del fondatore, dicembre 2026): tutti tornano al disegno classico
+ * e la scelta non compare nell'editor. Codice, immagini e scelte salvate restano: per riaccenderli basta questo interruttore.
+ */
+export const ART_STYLES_ON: boolean = false;
+export const isCartoon = (look: Pick<AvatarLook, "art">) => ART_STYLES_ON && look.art === "cartoon";
 
 /** stile "dipinto": la figura è fatta di immagini dipinte sovrapposte (viso, tunica), non del disegno a tratti */
-export const isPainted = (look: Pick<AvatarLook, "art">) => look.art === "dipinto";
+export const isPainted = (look: Pick<AvatarLook, "art">) => ART_STYLES_ON && look.art === "dipinto";
 /** i pezzi dipinti che esistono oggi: ogni voce è un'immagine in /avatar-dipinto; se ne aggiungono man mano */
 export const PAINT_HEADS = [
   { id: "intrecciati", label: "Intrecciati" }, { id: "corti", label: "Corti" }, { id: "lunghi", label: "Lunghi" }, { id: "chignon", label: "Chignon" },
@@ -453,7 +458,7 @@ const SHAPE_1: ArtShape = { head: 1, eyes: 1, w: 1, sh: 1, arm: 1, hand: 1, leg:
 export function artShape(look: Pick<AvatarLook, "art" | "body">): ArtShape {
   const kid = look.body === "ragazzo" || look.body === "ragazza";
   // cartoon: proporzioni da film d'animazione ma ancora atletiche (non cresce solo la testa: spalle, braccia, mani e scarpe la seguono)
-  if (look.art === "cartoon") return { head: kid ? 1.1 : 1.18, eyes: 1.2, w: 1.08, sh: 1.07, arm: 1.1, hand: 1.24, leg: 0.93, foot: 1.14, gear: 1.15 };
+  if (ART_STYLES_ON && look.art === "cartoon") return { head: kid ? 1.1 : 1.18, eyes: 1.2, w: 1.08, sh: 1.07, arm: 1.1, hand: 1.24, leg: 0.93, foot: 1.14, gear: 1.15 };
   return SHAPE_1;
 }
 /** di quanto cresce la testa nel disegno cartoon (i ragazzi l'hanno già grande) e di quanto crescono gli occhi */
