@@ -741,8 +741,11 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
         const bw = Jf[(a === drawArm ? bowArm : drawArm).wr];
         if (bw) {
           const d2 = Math.hypot(Jf[a.wr][0] - bw[0], Jf[a.wr][1] - bw[1]);
-          const tw = clamp01((0.35 - d2) / 0.15) * (1 - 2 * raisedW[i]);
-          if (tw > 0) c += 30 * tw * Math.max(0, Math.abs(st.w - bw[2]) - 0.08) ** 2;
+          // fino a 42 cm tra i polsi: con le dita sulla cocca e l'arco basso i polsi distano 25-30 cm nel video
+          // (dita e presa sono più vicine dei polsi), e a 28 cm la regola valeva già meno della metà: la mano
+          // dell'arco restava 23 cm più indietro e la cocca non era più tra le dita
+          const tw = clamp01((0.42 - d2) / 0.12) * (1 - 2 * raisedW[i]);
+          if (tw > 0) c += 80 * tw * Math.max(0, Math.abs(st.w - bw[2]) - 0.05) ** 2;
         }
       }
       // braccio della corda giù (dopo il tiro, a riposo): la mano pende di fianco, non 30-40 cm davanti al petto.

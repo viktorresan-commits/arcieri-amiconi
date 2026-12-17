@@ -272,6 +272,9 @@ export function bodyPoints(lm: Landmark[], aspect: number, cal: BoneCal | null =
  * [z davanti, z dietro] che il busto occupa sulla sua linea di vista, o null se la linea non lo tocca.
  * Il busto è un cilindro ellittico tra anche e spalle, largo come le spalle e profondo come un torace.
  */
+/** mezza profondità del busto del modello all'altezza delle anche (m) e quanto i fianchi sporgono oltre le articolazioni */
+export const TORSO_HALF_DEPTH = 0.125;
+export const TORSO_SKIN_W = 0;
 export function torsoSpan(out: Record<number, V3>, cal: BoneCal | null): ((p: V3, r: number) => [number, number] | null) | null {
   const shL = out[11];
   const shR = out[12];
@@ -295,8 +298,12 @@ export function torsoSpan(out: Record<number, V3>, cal: BoneCal | null): ((p: V3
     // sopra le spalle c'è il collo, sotto le anche le gambe: lì il busto non c'è
     if (h < -0.05 || h > 0.97) return null;
     const t = Math.max(0, Math.min(1, h));
-    const A = (hipW * 0.62 + (shW * 0.4 - hipW * 0.62) * t) * Math.max(1, g * 0.95) + r;
-    const B = (0.1 + 0.025 * Math.sin(Math.PI * Math.min(1, t * 1.1))) * g + r;
+    // Il busto che si VEDE è quello del modello (muscoli compresi), più spesso del cilindro tra le articolazioni:
+    // misurato di fianco, addome e petto arrivano a 16 cm davanti alla linea anca-spalla. In larghezza resta com'era:
+    // allargando anche i fianchi il gomito dell'arco, che pende di fianco, veniva spinto dietro la schiena.
+    // Con le misure di prima (11,5 cm) l'avambraccio che attraversa la pancia, a inizio trazione, ci passava dentro
+    const A = (hipW * 0.62 + (shW * 0.4 - hipW * 0.62) * t) * Math.max(1, g * 0.95) + TORSO_SKIN_W + r;
+    const B = (TORSO_HALF_DEPTH + 0.025 * Math.sin(Math.PI * Math.min(1, t * 1.1))) * g + r;
     const u = dot(v, rgt);
     const w = dot(v, fwd);
     // ellisse lungo la direzione di profondità (0,0,1): ((u + k du)/A)^2 + ((w + k dw)/B)^2 = 1

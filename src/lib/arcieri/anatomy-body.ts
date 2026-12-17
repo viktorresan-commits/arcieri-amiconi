@@ -782,7 +782,16 @@ export function bodyMatrices(meta: BodyMeta, J0: Record<number, V3>, look?: V3, 
     const hi = name === "torace" || name === "bacino" ? 99 : kT * 1.22;
     // spessore di traverso: la corporatura che copre la silhouette dell'arciere (aura); mani e piedi restano
     const th = !build ? 1 : name === "torace" || name === "bacino" ? build.torso : name.startsWith("omero") || name.startsWith("avambr") ? build.arm : name.startsWith("coscia") || name.startsWith("gamba") ? build.leg : name === "testa" ? build.head : 1;
-    segMatrix(r, c, th, out, i * 16, lo, hi);
+    // La testa si aggancia alle orecchie, non alla base del collo. Con le spalle alzate (trazione piena) il collo
+    // del video è più corto di quanto la testa del modello possa accorciarsi: partendo dal basso le orecchie
+    // finivano 3 cm sopra quelle vere, e la mano all'ancoraggio, giusta rispetto al viso del video, nel modello
+    // stava sotto il mento invece che all'angolo della bocca. Quello che avanza lo assorbe il collo
+    let cc = c;
+    if (name === "testa") {
+      const over = c.L - Math.max(lo, Math.min(hi, c.L / r.L)) * r.L;
+      if (Math.abs(over) > 1e-4) cc = { ...c, o: add(c.o, mul(c.e1, over)) };
+    }
+    segMatrix(r, cc, th, out, i * 16, lo, hi);
   });
   // dita senza punti della mano: stessa trasformazione della mano
   for (const s of ["L", "R"] as const) {
