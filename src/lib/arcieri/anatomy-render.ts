@@ -365,12 +365,14 @@ void main(){
       vec3 sx = dFdx(sp); vec3 sy = dFdy(sp);
       vec3 r1 = cross(sy, N); vec3 r2 = cross(N, sx);
       float det = dot(sx, r1);
-      vec3 grad = sign(det) * (hx * r1 + hy * r2) * (0.09 * near * (1.0 - td));
+      vec3 grad = sign(det) * (hx * r1 + hy * r2) * (0.24 * near * (1.0 - td));
       N = normalize(abs(det) * N - grad);
       // il chiaroscuro del tessuto appena accennato (la trama a celle, forte, sembrava una rete);
       // restano le righe sottili delle fibre e il rilievo dei fasci
-      fib *= mix(1.0, 0.9 + 0.2 * tx.g, 0.35 * near) * (1.0 - 0.06 * near * (0.5 - tx.r));
-      fascia = tx.b * 0.05 * near * (1.0 - td);
+      // con la trama vera del muscolo (fasci e fibre da una fotografia di tessuto) il chiaroscuro può contare di
+      // più: con quella a celle, forte, sembrava una rete. Le fasce tra i fasci si schiariscono davvero
+      fib *= mix(1.0, 0.72 + 0.56 * tx.g, 0.8 * near) * (1.0 - 0.14 * near * (0.5 - tx.r));
+      fascia = tx.b * 0.3 * near * (1.0 - td);
     }
 #endif
     float act = clamp(vAct, 0.0, 1.0);
@@ -1554,7 +1556,7 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
       fibDone();
     };
     im.onerror = () => fibDone();
-    im.src = "/anatomia/fibre.jpg";
+    im.src = "/anatomia/fibre-2.jpg";
   }
   type GpuBody = { meta: BodyMeta; flex: FlexInfo; sample: SkinSample; batches: { layer: BodyBatch["layer"]; vb: WebGLBuffer; ob: WebGLBuffer; ib: WebGLBuffer; count: number; pube: boolean }[]; eyes: ReturnType<typeof irisInfo>; /** gruppo del retto dell'addome (-1: nessuno) */ abs: number };
   const bodies: Partial<Record<BodyLevel, GpuBody>> = {};
