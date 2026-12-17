@@ -63,3 +63,19 @@ test("dipinto: è una scelta in più; il disegno a tratti usato altrove (tiro, g
   assert.equal(paintFilter("200"), "hue-rotate(200deg)");
   assert.match(paintFilter("grigio"), /saturate/);
 });
+
+test("dipinto, colori: il primo di ogni lista è il colore del pezzo (nessun filtro) e un valore strano non rompe la figura", async () => {
+  const { PAINT_HAIR_COLORS, PAINT_PANTS_COLORS, PAINT_BOW_COLORS, paintTint } = await import("./avatar");
+  for (const list of [PAINT_HAIR_COLORS, PAINT_PANTS_COLORS, PAINT_BOW_COLORS]) {
+    assert.equal(list[0].id, "");
+    assert.equal(paintTint(list, ""), "none");
+    assert.equal(paintTint(list, undefined), "none");
+    assert.equal(paintTint(list, "boh"), "none");
+    assert.equal(new Set(list.map((c) => c.id)).size, list.length, "niente doppioni");
+    // solo filtri che il browser capisce e che non possono contenere altro
+    for (const c of list.slice(1)) assert.match(c.filter, /^((brightness|saturate|hue-rotate)\(-?[\d.]+(deg)?\) ?)+$/);
+  }
+  assert.equal(AVATAR_DEFAULT.paintHair, "");
+  assert.equal(AVATAR_DEFAULT.paintPants, "");
+  assert.equal(AVATAR_DEFAULT.paintBow, "");
+});

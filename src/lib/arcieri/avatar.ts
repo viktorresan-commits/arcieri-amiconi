@@ -166,6 +166,9 @@ export type AvatarLook = {
   paintHead: string;
   paintTunic: string;
   paintHue: string;
+  paintHair: string;
+  paintPants: string;
+  paintBow: string;
   palette: string;
   /** abito su misura (vedi special-looks): dettagli disegnati solo per lui */
   special: string;
@@ -360,6 +363,9 @@ export const AVATAR_DEFAULT: AvatarLook = {
   paintHead: "intrecciati",
   paintTunic: "rossa",
   paintHue: "0",
+  paintHair: "",
+  paintPants: "",
+  paintBow: "",
   palette: "",
   special: "",
   pouchSide: "",
@@ -402,6 +408,34 @@ export const paintHeadOf = (look: Pick<AvatarLook, "paintHead">) => (look.paintH
 export const PAINT_TUNICS = [{ id: "rossa", label: "Bordata", base: "#8f2433" }, { id: "verde", label: "Allacciata", base: "#2f6a3a" }] as const;
 /** colori della stoffa: giri di tinta sulla tunica scelta (0 = il suo colore), più il grigio */
 export const PAINT_HUES = ["0", "40", "90", "150", "200", "250", "300", "grigio"] as const;
+/** colori di capelli, pantaloni e arco: filtri sul pezzo dipinto ("" = il suo colore); `dot` è il pallino della scelta */
+export const PAINT_HAIR_COLORS = [
+  { id: "", label: "Castano", dot: "#5a4030", filter: "none" },
+  { id: "biondo", label: "Biondo", dot: "#c9a45a", filter: "brightness(1.9) saturate(1.2) hue-rotate(8deg)" },
+  { id: "rosso", label: "Rosso", dot: "#b5482a", filter: "hue-rotate(-14deg) saturate(2.2) brightness(1.2)" },
+  { id: "nero", label: "Nero", dot: "#241f1c", filter: "brightness(0.5) saturate(0.5)" },
+  { id: "grigio", label: "Grigio", dot: "#8f8f8f", filter: "saturate(0) brightness(1.6)" },
+  { id: "bianco", label: "Bianco", dot: "#d6d6d6", filter: "saturate(0) brightness(2.2)" },
+] as const;
+export const PAINT_PANTS_COLORS = [
+  { id: "", label: "Cuoio", dot: "#4a3526", filter: "none" },
+  { id: "verde", label: "Verde", dot: "#2f6a2a", filter: "hue-rotate(70deg) saturate(1.5) brightness(1.1)" },
+  { id: "blu", label: "Blu", dot: "#2f5f8a", filter: "hue-rotate(190deg) saturate(1.4) brightness(1.1)" },
+  { id: "rosso", label: "Rosso", dot: "#8a2a2a", filter: "hue-rotate(-22deg) saturate(2.2) brightness(1.1)" },
+  { id: "grigio", label: "Grigio", dot: "#5f6166", filter: "saturate(0) brightness(1.3)" },
+  { id: "nero", label: "Nero", dot: "#1f1b19", filter: "brightness(0.5) saturate(0.5)" },
+  { id: "chiaro", label: "Chiaro", dot: "#7a6a5a", filter: "saturate(0.6) brightness(1.7)" },
+] as const;
+export const PAINT_BOW_COLORS = [
+  { id: "", label: "Legno", dot: "#b5762f", filter: "none" },
+  { id: "scuro", label: "Scuro", dot: "#6a4420", filter: "brightness(0.55)" },
+  { id: "chiaro", label: "Chiaro", dot: "#d9b47a", filter: "brightness(1.35) saturate(0.7)" },
+  { id: "nero", label: "Nero", dot: "#2a2a2a", filter: "saturate(0) brightness(0.4)" },
+  { id: "rosso", label: "Rosso", dot: "#c0452a", filter: "hue-rotate(-25deg) saturate(1.6)" },
+  { id: "verde", label: "Verde", dot: "#6a9a2f", filter: "hue-rotate(60deg) saturate(0.9)" },
+] as const;
+/** il filtro di un colore scelto; valori sconosciuti o salvati male: nessun filtro */
+export const paintTint = (list: readonly { id: string; filter: string }[], id: string | undefined) => list.find((c) => c.id === id)?.filter ?? "none";
 /** filtro che colora la stoffa: lo stesso per la figura e per il pallino della scelta */
 export function paintFilter(hue: string | undefined) {
   if (hue === "grigio") return "saturate(0.12) brightness(1.2)";
@@ -655,7 +689,7 @@ function pick<T>(list: readonly T[], r: number) {
 
 /** Un arciere a caso, per chi non sa da dove partire. */
 /** tratti della persona: uno stile pronto li cambia solo se li indica lui */
-const PERSONAL: (keyof AvatarLook)[] = ["art", "paintHead", "paintTunic", "paintHue", "body", "build", "skin", "face", "eyes", "brows", "nose", "noseSize", "hair", "hairColor", "hairLength", "hairVolume", "beard", "beardColor", "beardLength", "stache", "expression", "eyeSize", "browSize", "eyeShape", "mouth", "ears", "freckles", "buildW", "stature", "age", "lefty"];
+const PERSONAL: (keyof AvatarLook)[] = ["art", "paintHead", "paintTunic", "paintHue", "paintHair", "paintPants", "paintBow", "body", "build", "skin", "face", "eyes", "brows", "nose", "noseSize", "hair", "hairColor", "hairLength", "hairVolume", "beard", "beardColor", "beardLength", "stache", "expression", "eyeSize", "browSize", "eyeShape", "mouth", "ears", "freckles", "buildW", "stature", "age", "lefty"];
 
 /**
  * Stile pronto: abiti e accessori ripartono da zero, così non restano pezzi del modello
