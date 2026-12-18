@@ -40,3 +40,21 @@ test("scatto: zona ferma che cambia di colpo e resta mossa; un movimento lento n
   // senza misura (video non leggibile) non inventa
   assert.equal(motionSnaps(quiet.map((_, i) => ({ t: i / 30 }))).length, 0);
 });
+
+test("dopo il rilascio la freccia vista sull'arco si toglie, fino al prossimo incocco", async () => {
+  const { clearFlownArrows } = await import("./pose-analysis.ts");
+  const arrow = { x1: 0, y1: 0, x2: 1, y2: 0, tilt: 0 };
+  const bow = { x1: 0, y1: 0, x2: 0, y2: 1, cant: 0 };
+  const mk = (t: number, spread: number) => ({ t, lm: null, m: { spread } as never, g: { arrow, bow } });
+  const s = [mk(0, 2), mk(1, 2), mk(1.2, 2.2), mk(2, 2), mk(3, 0.4), mk(4, 2)];
+  const out = clearFlownArrows(s, [{ release: 1 }]);
+  assert.ok(out[0].g?.arrow, "prima del rilascio resta");
+  assert.equal(out[1].g?.arrow, null);
+  assert.equal(out[2].g?.arrow, null);
+  assert.ok(out[2].g?.bow, "l'arco resta");
+  assert.equal(out[3].g?.arrow, null);
+  assert.ok(out[4].g?.arrow, "mani di nuovo vicine: nuova freccia");
+  assert.ok(out[5].g?.arrow);
+  // senza rilascio non tocca niente
+  assert.equal(clearFlownArrows(s, [{ release: null }])[2].g?.arrow, arrow);
+});

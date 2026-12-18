@@ -26,6 +26,7 @@ import {
   PHASE_COLORS,
   PHASE_LABEL,
   analyzeShots,
+  clearFlownArrows,
   cameraDistance,
   detectGear,
   cleanSequence,
@@ -1128,9 +1129,11 @@ export function PoseRead() {
         // il suono si legge mentre il modello lavora; al massimo pochi secondi in più
         const heard = await Promise.race([sound, new Promise<Cues>((ok) => setTimeout(() => ok({}), 6000))]);
         setCues(heard);
-        setSamples(out);
+        // la freccia «vista» dopo il rilascio è un abbaglio: via dalle linee sul video
+        const shown = clearFlownArrows(out, analyzeShots(out, handRef.current, heard).shots);
+        setSamples(shown);
         setShotIndex(0);
-        const found = analyzeShots(out, handRef.current, heard).shots[0];
+        const found = analyzeShots(shown, handRef.current, heard).shots[0];
         if (found) await seekTo(video, (found.anchorFrom + (found.release ?? found.anchorTo)) / 2);
         else if (!out.some((s) => s.m)) setError("Non vedo l'arciere nel video. Inquadralo con il riquadro «Inquadra l'arciere» e riprova.");
         else setError("Non trovo un tiro completo (mano della corda al viso e braccio dell'arco alzato). Controlla destro/mancino o inquadra l'arciere con il riquadro.");

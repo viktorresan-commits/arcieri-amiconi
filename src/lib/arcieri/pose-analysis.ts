@@ -203,6 +203,25 @@ const ramp = (v: number, bad: number, good: number) => Math.max(0, Math.min(1, (
 export type Cues = { audio?: { t: number; z: number }[] | null; /** per le prove: i segnali di ogni campione */ debug?: (t: number, parts: Record<string, number>) => void };
 
 /**
+ * Dopo il rilascio sull'arco non c'è più la freccia: quella «vista» lì (il bordo della manica, la linea tra le
+ * mani) è un abbaglio e si toglie, fino a quando le mani tornano vicine per incoccare la prossima.
+ */
+export function clearFlownArrows(samples: Sample[], shots: { release: number | null }[]): Sample[] {
+  const out = samples.slice();
+  for (const sh of shots) {
+    if (sh.release == null) continue;
+    for (let i = 0; i < out.length; i++) {
+      const s = out[i];
+      if (s.t < sh.release - 1e-6) continue;
+      // mani di nuovo vicine: si incocca un'altra freccia
+      if (s.t > sh.release + 0.5 && s.m && s.m.spread < 0.6) break;
+      if (s.g?.arrow) out[i] = { ...s, g: s.g.bow ? { ...s.g, arrow: null } : null };
+    }
+  }
+  return out;
+}
+
+/**
  * Trova i tiri. L'ancoraggio è la mano della corda vicina alla bocca, mani lontane, braccio
  * dell'arco su, mano quasi ferma. Il rilascio si cerca dentro tutta la tenuta (anche quando la
  * mano resta al viso dopo il rilascio, come con l'arco storico): è il momento in cui più segnali
@@ -362,7 +381,17 @@ export function analyzeShots(samples: Sample[], hand: Hand, cues: Cues = {}): An
     const m = samples[k].m;
     return Boolean(m && m.bowUp && m.spread > 1 && m.spread >= 0.6 * fullDraw);
   });
-  const sounds = heard || snaps.length ? [...(heard ?? []), ...snaps] : null;
+  // In una tenuta dove lo scatto si è visto, è lui a dire qual è il suono del rilascio: gli altri rumori di quella
+  // tenuta (un altro arciere, una voce, un colpo) non contano, e lo scatto vale almeno quanto il più forte di loro
+  const holdOf = (t: number) => kept.find((r) => t >= valid[r[0]].t - 0.5 && t <= valid[r[1]].t + 1.2);
+  const heardOk = (heard ?? []).filter((o) => {
+    const h = holdOf(o.t);
+    if (!h) return true;
+    const inHold = snaps.filter((p) => holdOf(p.t) === h);
+    return !inHold.length || inHold.some((p) => Math.abs(p.t - o.t) <= 0.25);
+  });
+  const loud = heardOk.reduce((m, o) => Math.max(m, o.z), 0);
+  const sounds = heard || snaps.length ? [...heardOk, ...snaps.map((o) => ({ t: o.t, z: Math.max(o.z, 12, loud) }))] : null;
   const hfAt = (t0: number, t1: number) => {
     const list: number[] = [];
     for (let k = idxAt(t0); k < n && valid[k].t <= t1; k++) list.push(valid[k].m.handFace);
