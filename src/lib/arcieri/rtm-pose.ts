@@ -361,6 +361,8 @@ function makeEngine(ort: Ort, det: Session, pose: Session, ep: string, PW: numbe
     return decodeSimcc(sx.data, sy.data, sx.dims[2] ?? PW * 2, sy.dims[2] ?? PH * 2, f, sz?.data, sz?.dims[2], PW, PH);
   }
 
+  // tempo di una lettura dei punti (media mobile): decide se il dispositivo regge la seconda, sulle mani
+  let poseMs = 0;
   return {
     ep,
     depth: PW === POSE_W,
@@ -368,9 +370,67 @@ function makeEngine(ort: Ort, det: Session, pose: Session, ep: string, PW: numbe
       const found = await detect(source, W, H);
       const box = pickBox(found, hint);
       if (!box || box.w < 0.02 || box.h < 0.02) return null;
-      return { read: await keypoints(source, W, H, box), box };
+      const t0 = performance.now();
+      const read = await keypoints(source, W, H, box);
+      const ms = performance.now() - t0;
+      poseMs = poseMs ? poseMs * 0.7 + ms * 0.3 : ms;
+      // Dita: seconda lettura sul solo busto con le braccia, dove le mani sono grandi il doppio. Solo dove una
+      // lettura è svelta (scheda grafica): sui telefoni lenti raddoppierebbe l'attesa
+      if (poseMs <= FINE_MS) {
+        const ub = upperBox(read, box);
+        if (ub) mergeHands(read, await keypoints(source, W, H, ub));
+      }
+      return { read, box };
     },
   };
+}
+
+/** sopra questo tempo per lettura (ms) niente seconda lettura sulle mani */
+export const FINE_MS = 220;
+const HAND_L = 91;
+const HAND_R = 112;
+
+/**
+ * Riquadro di testa, busto alto, braccia e mani (punti 0-10 e le due mani), per rileggerli più grandi.
+ * null se i punti non si vedono o se il riquadro non stringe abbastanza (meno di un quarto in meno di quello
+ * della persona: non ci sarebbe guadagno).
+ */
+export function upperBox(r: RtmRead, person: Box): Box | null {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  let seen = 0;
+  for (let k = 0; k < 133; k++) {
+    if (k > 10 && k < HAND_L) continue;
+    if (r.s[k] < 0.3) continue;
+    seen++;
+    x0 = Math.min(x0, r.x[k]);
+    x1 = Math.max(x1, r.x[k]);
+    y0 = Math.min(y0, r.y[k]);
+    y1 = Math.max(y1, r.y[k]);
+  }
+  if (seen < 20) return null;
+  const w = x1 - x0;
+  const h = y1 - y0;
+  if (!(w > 0.01 && h > 0.01)) return null;
+  // le mani abbassate lungo i fianchi allungano il riquadro quasi quanto la persona: niente guadagno
+  if (h > person.h * 0.75) return null;
+  return { x: x0, y: y0, w, h };
+}
+
+/** le mani della seconda lettura (più grandi nel ritaglio) al posto di quelle della prima, mano per mano, se viste */
+export function mergeHands(into: RtmRead, fine: RtmRead): void {
+  for (const base of [HAND_L, HAND_R]) {
+    let s = 0;
+    for (let k = 0; k < 21; k++) s += fine.s[base + k];
+    if (s / 21 < 0.35) continue;
+    for (let k = base; k < base + 21; k++) {
+      into.x[k] = fine.x[k];
+      into.y[k] = fine.y[k];
+      into.s[k] = fine.s[k];
+    }
+  }
 }
 
 /** fotogramma ridotto a 320×320 con i bordi grigi (114), canali BGR normalizzati come mmdet; torna la scala */

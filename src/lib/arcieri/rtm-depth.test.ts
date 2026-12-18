@@ -49,3 +49,32 @@ test("tra due letture la profondità del modello 3D va in linea retta", () => {
   const f = fillRtm(mp, [read(0), null, read(0.4)]);
   assert.ok(Math.abs(f[1]!.z![7] - 0.2) < 1e-6);
 });
+
+test("seconda lettura sulle mani: riquadro del busto e mani sostituite solo se viste", async () => {
+  const { upperBox, mergeHands } = await import("./rtm-pose.ts");
+  const r = read(0);
+  // testa e braccia in alto, mani ai lati
+  for (let k = 0; k <= 10; k++) {
+    r.x[k] = 0.4 + 0.02 * k;
+    r.y[k] = 0.2 + 0.01 * k;
+  }
+  for (let k = 91; k < 133; k++) {
+    r.x[k] = k < 112 ? 0.3 : 0.7;
+    r.y[k] = 0.3;
+  }
+  const person = { x: 0.25, y: 0.15, w: 0.5, h: 0.8 };
+  const ub = upperBox(r, person)!;
+  assert.ok(Math.abs(ub.x - 0.3) < 1e-6 && Math.abs(ub.x + ub.w - 0.7) < 1e-6);
+  assert.ok(ub.h < person.h * 0.75);
+  // mani lungo i fianchi: il riquadro non stringe, niente seconda lettura
+  for (let k = 91; k < 133; k++) r.y[k] = 0.85;
+  assert.equal(upperBox(r, person), null);
+  // unione: la mano vista nella seconda lettura sostituisce, quella non vista resta
+  const fine = read(0);
+  fine.x.fill(0.9);
+  for (let k = 112; k < 133; k++) fine.s[k] = 0.1;
+  mergeHands(r, fine);
+  assert.ok(Math.abs(r.x[95] - 0.9) < 1e-6);
+  assert.ok(Math.abs(r.x[120] - 0.7) < 1e-6);
+  assert.ok(Math.abs(r.x[5] - 0.5) < 1e-6, "il corpo non si tocca");
+});
