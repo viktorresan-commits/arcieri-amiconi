@@ -1,5 +1,6 @@
 /**
- * RTMW-l (OpenMMLab, Apache-2.0: 133 punti di corpo, piedi, viso e mani) e RTMDet-nano (la persona) nel browser con
+ * RTMW3D-l (OpenMMLab, Apache-2.0: 133 punti di corpo, piedi, viso e mani, ciascuno con la sua profondità) e
+ * RTMDet-nano (la persona) nel browser con
  * onnxruntime-web (WebGPU se c'è, altrimenti WebAssembly). I modelli stanno in /modelli in un formato compatto
  * (pesi int8 a blocchi, vedi scripts/rtm/pack.py): qui si ricostruisce il file ONNX originale e si apre.
  * Pre e post-elaborazione come rtmlib (Tau-J/rtmlib), provate contro la versione Python sugli stessi fotogrammi.
@@ -7,11 +8,20 @@
 import type { RtmRead } from "./rtm-fuse";
 
 const ORT_DIST = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.24.3/dist/";
-const POSE_PARTS = ["/modelli/rtmw-l-v1.rtm.1", "/modelli/rtmw-l-v1.rtm.2"];
+const POSE_PARTS = ["/modelli/rtmw3d-l-v1.rtm.1", "/modelli/rtmw3d-l-v1.rtm.2"];
+/**
+ * Il modello di prima (RTMW-l, 256×192, senza profondità): resta di riserva se il telefono non riesce ad aprire
+ * quello nuovo; quando il nuovo funziona le sue parti si tolgono dalla memoria del telefono
+ */
+const OLD_PARTS = ["/modelli/rtmw-l-v1.rtm.1", "/modelli/rtmw-l-v1.rtm.2"];
 const DET_PARTS = ["/modelli/rtmdet-nano-v1.rtm"];
 const CACHE = "aa-modelli-v1";
-const POSE_W = 192;
-const POSE_H = 256;
+const POSE_W = 288;
+const POSE_H = 384;
+const OLD_W = 192;
+const OLD_H = 256;
+/** metri di profondità coperti da metà dell'uscita del modello (z_range di RTMW3D) */
+const Z_RANGE = 2.1744869;
 const DET_S = 320;
 
 export type Box = { x: number; y: number; w: number; h: number };
@@ -26,6 +36,8 @@ export type Ort = {
 export type RtmEngine = {
   /** "webgpu" o "wasm" */
   ep: string;
+  /** il modello dà anche la profondità dei punti (RTMW3D); false: è partito quello di riserva */
+  depth: boolean;
   /** la persona (riquadro) e i suoi 133 punti; hint: riquadro di MediaPipe, quello di prima, il riquadro scelto a mano */
   read(source: CanvasImageSource, W: number, H: number, hint: { mp: Box | null; prev: Box | null; crop: Box | null }): Promise<{ read: RtmRead; box: Box } | null>;
 };
@@ -232,6 +244,17 @@ export function rtmPrefetch(): Promise<void> {
   return prefetchJob;
 }
 
+/** via dalla memoria del telefono le parti del modello di prima (60 MB che non servono più) */
+async function dropOld() {
+  try {
+    if (typeof caches === "undefined") return;
+    const cache = await caches.open(CACHE);
+    for (const url of OLD_PARTS) await cache.delete(url);
+  } catch {
+    /* va bene */
+  }
+}
+
 let progressFn: ((done: number, total: number) => void) | null = null;
 
 /** il motore RTMW (una volta sola per pagina); onProgress segue il download la prima volta */
@@ -241,8 +264,8 @@ export function rtmEngine(onProgress?: (done: number, total: number) => void): P
     engineJob = (async () => {
       // se lo scaricamento in sottofondo è a metà lo si lascia finire: ripartire da capo vorrebbe dire scaricare due volte
       if (prefetchJob) await prefetchJob;
-      // 59 MB di RTMW + 1 MB del rilevatore
-      const total = 60_163_504;
+      // 59 MB di RTMW3D + 1 MB del rilevatore
+      const total = 59_362_970 + 1_112_561;
       let done = 0;
       const tick = (n: number) => {
         done += n;
@@ -252,10 +275,20 @@ export function rtmEngine(onProgress?: (done: number, total: number) => void): P
       const det = await session(ort, await unpackRtm(detBlob), async (s) => {
         await s.run({ [s.inputNames[0]]: new ort.Tensor("float32", new Float32Array(3 * DET_S * DET_S), [1, 3, DET_S, DET_S]) });
       });
-      const pose = await session(ort, await unpackRtm(poseBlob), async (s) => {
-        await s.run({ [s.inputNames[0]]: new ort.Tensor("float32", new Float32Array(3 * POSE_W * POSE_H), [1, 3, POSE_H, POSE_W]) });
-      });
-      return makeEngine(ort, det.s, pose.s, pose.ep);
+      try {
+        const pose = await session(ort, await unpackRtm(poseBlob), async (s) => {
+          await s.run({ [s.inputNames[0]]: new ort.Tensor("float32", new Float32Array(3 * POSE_W * POSE_H), [1, 3, POSE_H, POSE_W]) });
+        });
+        void dropOld();
+        return makeEngine(ort, det.s, pose.s, pose.ep, POSE_W, POSE_H);
+      } catch {
+        // il modello con la profondità non parte su questo telefono: quello di prima (punti senza profondità)
+        const oldBlob = await fetchParts(OLD_PARTS, () => {});
+        const pose = await session(ort, await unpackRtm(oldBlob), async (s) => {
+          await s.run({ [s.inputNames[0]]: new ort.Tensor("float32", new Float32Array(3 * OLD_W * OLD_H), [1, 3, OLD_H, OLD_W]) });
+        });
+        return makeEngine(ort, det.s, pose.s, pose.ep, OLD_W, OLD_H);
+      }
     })();
     engineJob.catch(() => {
       engineJob = null;
@@ -300,17 +333,17 @@ export function pickBox(found: (Box & { s: number })[], hint: { mp: Box | null; 
   return [...c].sort((a, b) => b.w * b.h - a.w * a.h)[0];
 }
 
-function makeEngine(ort: Ort, det: Session, pose: Session, ep: string): RtmEngine {
+function makeEngine(ort: Ort, det: Session, pose: Session, ep: string, PW: number, PH: number): RtmEngine {
   const dc = document.createElement("canvas");
   dc.width = DET_S;
   dc.height = DET_S;
   const dctx = dc.getContext("2d", { willReadFrequently: true })!;
   const pc = document.createElement("canvas");
-  pc.width = POSE_W;
-  pc.height = POSE_H;
+  pc.width = PW;
+  pc.height = PH;
   const pctx = pc.getContext("2d", { willReadFrequently: true })!;
   const detIn = new Float32Array(3 * DET_S * DET_S);
-  const poseIn = new Float32Array(3 * POSE_W * POSE_H);
+  const poseIn = new Float32Array(3 * PW * PH);
 
   async function detect(source: CanvasImageSource, W: number, H: number) {
     const r = detInput(dctx, source, W, H, detIn);
@@ -320,15 +353,17 @@ function makeEngine(ort: Ort, det: Session, pose: Session, ep: string): RtmEngin
   }
 
   async function keypoints(source: CanvasImageSource, W: number, H: number, b: Box): Promise<RtmRead> {
-    const f = poseInput(pctx, source, W, H, b, poseIn);
-    const res = await pose.run({ [pose.inputNames[0]]: new ort.Tensor("float32", poseIn, [1, 3, POSE_H, POSE_W]) });
+    const f = poseInput(pctx, source, W, H, b, poseIn, PW, PH);
+    const res = await pose.run({ [pose.inputNames[0]]: new ort.Tensor("float32", poseIn, [1, 3, PH, PW]) });
     const sx = res[pose.outputNames[0]];
     const sy = res[pose.outputNames[1]];
-    return decodeSimcc(sx.data, sy.data, sx.dims[2] ?? POSE_W * 2, sy.dims[2] ?? POSE_H * 2, f);
+    const sz = pose.outputNames[2] ? res[pose.outputNames[2]] : null;
+    return decodeSimcc(sx.data, sy.data, sx.dims[2] ?? PW * 2, sy.dims[2] ?? PH * 2, f, sz?.data, sz?.dims[2], PW, PH);
   }
 
   return {
     ep,
+    depth: PW === POSE_W,
     async read(source, W, H, hint) {
       const found = await detect(source, W, H);
       const box = pickBox(found, hint);
@@ -372,25 +407,25 @@ export function detBoxes(d: Float32Array, m: number, r: number, W: number, H: nu
 
 export type PoseFrame = { cx: number; cy: number; bw: number; bh: number; W: number; H: number };
 
-/** riquadro allargato di 1,25 e portato alla forma 192×256 (come rtmlib), RGB normalizzato */
-export function poseInput(ctx: CanvasRenderingContext2D, source: CanvasImageSource, W: number, H: number, b: Box, out: Float32Array): PoseFrame {
+/** riquadro allargato di 1,25 e portato alla forma del modello (come rtmlib), RGB normalizzato */
+export function poseInput(ctx: CanvasRenderingContext2D, source: CanvasImageSource, W: number, H: number, b: Box, out: Float32Array, PW = POSE_W, PH = POSE_H): PoseFrame {
   const cx = (b.x + b.w / 2) * W;
   const cy = (b.y + b.h / 2) * H;
   let bw = b.w * W * 1.25;
   let bh = b.h * H * 1.25;
-  const asp = POSE_W / POSE_H;
+  const asp = PW / PH;
   if (bw > bh * asp) bh = bw / asp;
   else bw = bh * asp;
-  const s = POSE_W / bw;
+  const s = PW / bw;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, POSE_W, POSE_H);
+  ctx.fillRect(0, 0, PW, PH);
   // stessa convenzione dei pixel di OpenCV (centro del pixel): mezzo pixel di differenza col canvas
   ctx.setTransform(s, 0, 0, s, -(cx - bw / 2) * s + 0.5 - 0.5 * s, -(cy - bh / 2) * s + 0.5 - 0.5 * s);
   ctx.drawImage(source, 0, 0, W, H);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const px = ctx.getImageData(0, 0, POSE_W, POSE_H).data;
-  const n = POSE_W * POSE_H;
+  const px = ctx.getImageData(0, 0, PW, PH).data;
+  const n = PW * PH;
   for (let i = 0; i < n; i++) {
     out[i] = (px[i * 4] - 123.675) / 58.395;
     out[n + i] = (px[i * 4 + 1] - 116.28) / 57.12;
@@ -399,14 +434,18 @@ export function poseInput(ctx: CanvasRenderingContext2D, source: CanvasImageSour
   return { cx, cy, bw, bh, W, H };
 }
 
-/** SimCC: il massimo di ogni riga dà la coordinata (mezzo pixel del riquadro 192×256), il punteggio è il minore dei due */
-export function decodeSimcc(sx: Float32Array, sy: Float32Array, nx: number, ny: number, f: PoseFrame): RtmRead {
+/**
+ * SimCC: il massimo di ogni riga dà la coordinata (mezzo pixel del riquadro), il punteggio è il minore dei due.
+ * Con la terza uscita (RTMW3D) anche la profondità: metri rispetto al centro del bacino, positiva verso la camera
+ * (il modello la dà crescente allontanandosi).
+ */
+export function decodeSimcc(sx: Float32Array, sy: Float32Array, nx: number, ny: number, f: PoseFrame, sz?: Float32Array | null, nz?: number, PW = POSE_W, PH = POSE_H): RtmRead {
   const K = Math.round(sx.length / nx);
   const x = new Float32Array(K);
   const y = new Float32Array(K);
   const s = new Float32Array(K);
-  const kx = nx / POSE_W;
-  const ky = ny / POSE_H;
+  const kx = nx / PW;
+  const ky = ny / PH;
   for (let k = 0; k < K; k++) {
     let bx = 0;
     let vx = -Infinity;
@@ -428,9 +467,25 @@ export function decodeSimcc(sx: Float32Array, sy: Float32Array, nx: number, ny: 
     }
     const lx = bx / kx;
     const ly = by / ky;
-    x[k] = ((lx / POSE_W) * f.bw + f.cx - f.bw / 2) / f.W;
-    y[k] = ((ly / POSE_H) * f.bh + f.cy - f.bh / 2) / f.H;
+    x[k] = ((lx / PW) * f.bw + f.cx - f.bw / 2) / f.W;
+    y[k] = ((ly / PH) * f.bh + f.cy - f.bh / 2) / f.H;
     s[k] = Math.min(vx, vy);
+  }
+  if (sz && nz && sz.length >= K * nz) {
+    const z = new Float32Array(K);
+    for (let k = 0; k < K; k++) {
+      let bz = 0;
+      let vz = -Infinity;
+      for (let i = 0; i < nz; i++) {
+        const v = sz[k * nz + i];
+        if (v > vz) {
+          vz = v;
+          bz = i;
+        }
+      }
+      z[k] = -((bz / (nz / 2)) - 1) * Z_RANGE;
+    }
+    return { x, y, s, z };
   }
   return { x, y, s };
 }

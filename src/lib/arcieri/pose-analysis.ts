@@ -14,12 +14,20 @@
  * xw, yw, zw insieme: il punto in metri, con l'origine tra le anche (x a destra, y in giù, z lontano
  * dalla camera): con questi la sagoma 3D ha le braccia con l'inclinazione e la profondità vere.
  */
-export type Landmark = { x: number; y: number; z?: number; visibility?: number; xw?: number; yw?: number; zw?: number };
+/**
+ * zd: profondità del punto letta dal modello 3D (RTMW3D), in metri rispetto al centro del bacino, positiva verso
+ * la camera. Schiacciata e rumorosa nella misura, affidabile nel verso (davanti o dietro): la usa solo la
+ * ricostruzione del movimento, per scegliere da che parte va un osso di lunghezza nota.
+ */
+export type Landmark = { x: number; y: number; z?: number; visibility?: number; xw?: number; yw?: number; zw?: number; zd?: number };
 
 /** punto a metà strada (k da 0 a 1) tra due letture dello stesso punto, profondità comprese */
 export function mixLm(p: Landmark, q: Landmark, k: number, visibility = Math.min(p.visibility ?? 1, q.visibility ?? 1)): Landmark {
   const m = (a: number | undefined, b: number | undefined) => (a != null && b != null && Number.isFinite(a) && Number.isFinite(b) ? a + (b - a) * k : b ?? a);
-  return { x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k, z: m(p.z, q.z), visibility, xw: m(p.xw, q.xw), yw: m(p.yw, q.yw), zw: m(p.zw, q.zw) };
+  const out: Landmark = { x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k, z: m(p.z, q.z), visibility, xw: m(p.xw, q.xw), yw: m(p.yw, q.yw), zw: m(p.zw, q.zw) };
+  // la profondità del modello 3D non si media con quella di prima: la filtra chi la usa, su tutta la sequenza
+  if (q.zd != null) out.zd = q.zd;
+  return out;
 }
 export type Hand = "destro" | "mancino";
 

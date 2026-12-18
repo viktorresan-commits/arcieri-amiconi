@@ -44,12 +44,25 @@ export function packLm(lm: Landmark[] | null | undefined, full = true): PackedLm
     const w = (v: number | undefined) => (v == null || !Number.isFinite(v) ? 9 : r3(v));
     out.push(r3(p.x), r3(p.y), r3(p.z ?? 0), Math.round((p.visibility ?? 1) * 100) / 100, w(p.zw), w(p.xw), w(p.yw));
   }
+  // profondità del modello 3D (solo i 33 punti del corpo), in coda: i salvataggi di prima non la hanno
+  if (lm.slice(0, 33).some((p) => p?.zd != null && Number.isFinite(p.zd))) {
+    for (let i = 0; i < 33; i++) {
+      const v = lm[i]?.zd;
+      out.push(v == null || !Number.isFinite(v) ? 9 : r3(v));
+    }
+  }
   return out;
 }
 
 /** 33 o 133 punti (con mani e viso), 4 valori per punto nei vecchi salvataggi, 5 nei nuovi */
 export function unpackLm(a: PackedLm | null | undefined): Landmark[] | null {
   if (!Array.isArray(a) || a.length < 33 * 4) return null;
+  // in coda, 33 profondità del modello 3D (vedi packLm)
+  if (a.length === 33 * 7 + 33 || a.length === 133 * 7 + 33) {
+    const base = unpackLm(a.slice(0, a.length - 33));
+    if (base) for (let i = 0; i < 33; i++) if (a[a.length - 33 + i] !== 9) base[i].zd = a[a.length - 33 + i];
+    return base;
+  }
   const k = a.length === 33 * 7 || a.length === 133 * 7 ? 7 : a.length === 33 * 5 || a.length === 133 * 5 ? 5 : 4;
   const n = Math.floor(a.length / k);
   const out: Landmark[] = [];

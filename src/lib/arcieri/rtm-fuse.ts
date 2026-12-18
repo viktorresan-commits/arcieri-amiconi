@@ -8,7 +8,13 @@
 import type { Landmark } from "./pose-analysis";
 
 /** 133 punti COCO-WholeBody in frazioni del fotogramma, con il punteggio del modello (0–1 circa) */
-export type RtmRead = { x: Float32Array; y: Float32Array; s: Float32Array };
+export type RtmRead = {
+  x: Float32Array;
+  y: Float32Array;
+  s: Float32Array;
+  /** profondità del modello 3D (RTMW3D): metri rispetto al centro del bacino, positiva verso la camera */
+  z?: Float32Array;
+};
 
 /** punto MediaPipe ← punto COCO-WholeBody (corpo, piedi) */
 const MP2C: [number, number][] = [
@@ -60,6 +66,11 @@ export function fuseRtm(mp: Landmark[] | null, r: RtmRead | null, aspect: number
     const q = out[i];
     if (mp && Math.hypot((q.x - r.x[c]) * aspect, q.y - r.y[c]) > 0.2 * torso) moved.push(i);
     out[i] = { ...q, ...P(c), visibility: visOf(S[c]) };
+  }
+  // profondità del modello 3D sui punti del corpo (spalle, braccia, bacino, gambe, naso e orecchie)
+  for (const [i, c] of MP2C) {
+    delete out[i].zd;
+    if (r.z && S[c] >= MIN_SCORE && Number.isFinite(r.z[c])) out[i].zd = r.z[c];
   }
   for (const [i, f] of MPFACE) {
     const c = 23 + f;
@@ -150,6 +161,14 @@ export function fillRtm(mp: (Landmark[] | null)[], reads: (RtmRead | null)[], ma
       }
     }
     out[i] = { x, y, s };
+    // la profondità del modello 3D tra una lettura e l'altra: in linea retta (cambia piano, e chi la usa la filtra)
+    const za = a?.z;
+    const zb = b?.z;
+    if (za || zb) {
+      const z = new Float32Array(133);
+      for (let c = 0; c < 133; c++) z[c] = za && zb ? za[c] + (zb[c] - za[c]) * t : (za ?? zb)![c];
+      out[i]!.z = z;
+    }
   }
   return out;
 }

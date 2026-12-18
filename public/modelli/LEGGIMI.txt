@@ -1,7 +1,17 @@
 Modelli della "Lettura precisa" dell'Analisi del gesto (src/lib/arcieri/rtm-pose.ts)
 
+rtmw3d-l-v1.rtm.1 + rtmw3d-l-v1.rtm.2
+  RTMW3D-l (rtmw3d-l, cocktail14, 384x288), 133 punti COCO-WholeBody, ciascuno con la sua profondità.
+  Autori: OpenMMLab, progetto MMPose (https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose3d).
+  Origine: file ONNX ccwb3d_td-cc_rtmw3d-l_coco-wholebody_384x288.onnx
+  (SHA-256: 2248034a393622c17a20c63ae04a8dbdf81f1cbab1fe036bbb38a6c89125d41c).
+  Licenza: Apache License 2.0 (LICENSE-Apache-2.0.txt).
+  Da dicembre 2026 al posto di RTMW-l (qui sotto, stessa famiglia, senza profondità): sui 6 video di prova i punti sul piano dell'immagine coincidono (mediana 2 px su 960 sul corpo) e
+  tremano meno sulle braccia.
+
 rtmw-l-v1.rtm.1 + rtmw-l-v1.rtm.2
-  RTMW-l (rtmw-dw-x-l_simcc-cocktail14_270e-256x192_20231122), 133 punti COCO-WholeBody.
+  RTMW-l (rtmw-dw-x-l_simcc-cocktail14_270e-256x192_20231122), 133 punti COCO-WholeBody: il modello di prima,
+  tenuto di riserva per i telefoni che non riescono ad aprire RTMW3D-l.
   Autori: OpenMMLab, progetto MMPose (https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose).
   Origine: end2end.onnx da
   https://download.openmmlab.com/mmpose/v1/projects/rtmw/onnx_sdk/rtmw-dw-x-l_simcc-cocktail14_270e-256x192_20231122.zip
@@ -16,4 +26,4 @@ Modifiche: i file ONNX originali sono stati ricompressi nel formato "RTMQ" (scri
 sono salvati come interi a 8 bit a blocchi di 64 valori, ciascuno con la sua scala (float16); il resto del file
 è identico. Il browser ricostruisce il file ONNX (stessa struttura e lunghezza) prima di aprirlo con
 onnxruntime-web (Microsoft, licenza MIT). Sui video di prova la differenza rispetto ai pesi originali è di
-circa 1 pixel (mediana) su 960.
+circa 1 pixel (mediana) su 960 (misurata su RTMW-l).

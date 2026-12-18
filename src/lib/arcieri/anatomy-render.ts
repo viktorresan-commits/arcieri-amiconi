@@ -153,6 +153,8 @@ uniform vec4 uIrisL; uniform vec4 uIrisR; uniform vec3 uIrisAx; uniform float uO
 uniform vec3 uSkin;
 // dettaglio del muscolo (immagine ripetuta lungo le fibre): R rilievo dei fasci, G chiaroscuro del tessuto, B fasce connettivali
 uniform sampler2D uFib; uniform float uFibOn;
+// dettaglio di tendini e ossa (fotografie di tessuto): R fibre del tendine, G grana dell'osso, B grana fine dell'osso
+uniform sampler2D uTis; uniform float uTisOn;
 // retto dell'addome: gruppo (x, -1 se non c'è) e lotto della copertura del pube (y = 1); le tre intersezioni
 // tendinee si disegnano qui dalla coordinata lungo le fibre (strette e pulite anche sui corpi meno fitti)
 uniform vec2 uAbs;
@@ -167,7 +169,7 @@ float hash(float n){ return fract(sin(n * 12.9898 + 4.1) * 43758.5453); }
 float wrapL(vec3 N, vec3 L, float w){ return max(0.0, (dot(N, L) + w) / (1.0 + w)); }
 // colori della tavola anatomica di riferimento (misurati sulle foto): carne rosso pieno (né arancio né rosa),
 // il muscolo che lavora rosso acceso che si illumina dall'interno, tendini e fasce crema
-const vec3 MUSC = vec3(0.23, 0.024, 0.025);
+const vec3 MUSC = vec3(0.205, 0.019, 0.019);
 const vec3 MUSC_ON = vec3(0.6, 0.06, 0.05);
 const vec3 GLOW = vec3(1.0, 0.2, 0.16);
 const vec3 TEND = vec3(0.62, 0.47, 0.40);
@@ -185,12 +187,14 @@ void main(){
   vec3 N = normalize(vN); vec3 V = normalize(uEye - vW);
   float ndv = clamp(dot(N, V), 0.0, 1.0);
   // le luci girano con chi guarda (studio fotografico): da ogni lato il corpo è illuminato allo stesso modo.
-  // Principale calda in alto a sinistra, riempimento freddo a destra, controluce che stacca il bordo
+  // Principale calda in alto a sinistra, riempimento freddo a destra, controluce che stacca il bordo.
+  // Come nelle tavole anatomiche su fondo scuro: la principale forte e di lato (i volumi si staccano),
+  // riempimento e ambiente bassi (ombre piene ma leggibili), controluce freddo più deciso
   vec3 Rt = normalize(cross(vec3(0.0, 1.0, 0.0), V) + vec3(1e-4, 0.0, 0.0)); vec3 Up = cross(V, Rt);
-  vec3 L1 = normalize(-0.5 * Rt + 0.75 * Up + 0.55 * V); vec3 C1 = vec3(1.0, 0.95, 0.88) * 1.9;
-  vec3 L2 = normalize(0.8 * Rt + 0.1 * Up + 0.45 * V); vec3 C2 = vec3(0.70, 0.80, 1.0) * 0.45;
-  vec3 L3 = normalize(0.3 * Rt + 0.45 * Up - 0.85 * V); vec3 C3 = vec3(0.95, 0.97, 1.0);
-  vec3 amb = mix(vec3(0.12, 0.10, 0.09), vec3(0.24, 0.26, 0.30), 0.5 + 0.5 * N.y);
+  vec3 L1 = normalize(-0.62 * Rt + 0.72 * Up + 0.5 * V); vec3 C1 = vec3(1.0, 0.95, 0.88) * 2.25;
+  vec3 L2 = normalize(0.8 * Rt + 0.1 * Up + 0.45 * V); vec3 C2 = vec3(0.70, 0.80, 1.0) * 0.34;
+  vec3 L3 = normalize(0.3 * Rt + 0.45 * Up - 0.85 * V); vec3 C3 = vec3(0.92, 0.96, 1.0) * 1.3;
+  vec3 amb = mix(vec3(0.10, 0.085, 0.08), vec3(0.19, 0.21, 0.25), 0.5 + 0.5 * N.y);
   vec3 H = normalize(L1 + V);
   vec3 col; float a = uAlpha;
   if (uLayer > 3.5) {
@@ -270,6 +274,25 @@ void main(){
     ndv = clamp(dot(N, V), 0.0, 1.0);
 #endif
     alb *= 1.0 - 0.32 * poreA;
+#ifdef HAS_DERIV
+    if (uTisOn > 0.5) {
+      // grana vera dell'osso (fotografia): sulla posizione a riposo, da due lati mescolati (resta ferma sull'osso)
+      vec2 ua = q.xy * 0.085; vec2 ub = q.zy * 0.085 + 0.37;
+      float farT = max(length(dFdx(ua)), length(dFdy(ua))) * 1024.0;
+      float nearT = 1.0 - smoothstep(2.5, 12.0, farT);
+      vec3 ta = texture2D(uTis, ua).rgb; vec3 tb = texture2D(uTis, ub).rgb;
+      float gr = 0.5 * (ta.g + tb.g); float fine = 0.5 * (ta.b + tb.b);
+      float gx = 0.5 * (texture2D(uTis, ua + dFdx(ua)).g + texture2D(uTis, ub + dFdx(ub)).g) - gr;
+      float gy = 0.5 * (texture2D(uTis, ua + dFdy(ua)).g + texture2D(uTis, ub + dFdy(ub)).g) - gr;
+      vec3 spT = vW * 100.0; vec3 sxT = dFdx(spT); vec3 syT = dFdy(spT);
+      vec3 r1T = cross(syT, N); vec3 r2T = cross(N, sxT); float detT = dot(sxT, r1T);
+      N = normalize(abs(detT) * N - sign(detT) * (gx * r1T + gy * r2T) * 0.16 * nearT);
+      ndv = clamp(dot(N, V), 0.0, 1.0);
+      // i pori e le venature scuriscono, le creste schiariscono appena; un filo più caldo dove la grana è fitta
+      alb *= mix(1.0, (0.62 + 0.76 * gr) * (0.86 + 0.28 * fine), nearT);
+      alb = mix(alb, alb * vec3(1.06, 0.98, 0.86), (1.0 - gr) * 0.5 * nearT);
+    }
+#endif
     alb = mix(alb, alb * vec3(0.78, 0.74, 0.70), uDim * 0.6);
     // occhi: bianco della sclera (0,5 nel canale dei tendini) e iride (1) con pupilla, umidi e lucidi
     float eyeK = 0.0;
@@ -293,7 +316,7 @@ void main(){
     vec3 light = C1 * dif * mix(1.0, occB, 0.5) + (C2 * wrapL(N, L2, 0.3) + amb) * occB;
     // luce che passa nell'osso sottile: un tepore nelle ombre
     vec3 sss = vec3(0.16, 0.08, 0.04) * (1.0 - dif) * (0.6 + 0.4 * blot);
-    float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.09 * (1.0 - poreA);
+    float spec = (pow(max(dot(N, H), 0.0), 28.0) * 0.09 + pow(max(dot(N, H), 0.0), 90.0) * 0.1) * (1.0 - poreA);
     float fres = pow(1.0 - ndv, 4.0) * 0.12;
     float rimL = pow(1.0 - ndv, 2.0) * max(0.0, dot(N, L3) + 0.3) * 0.35;
     col = alb * (light + sss) * mix(1.0, 0.62, pow(1.0 - ndv, 1.6)) + C1 * (spec + fres * dif) + C3 * rimL * 0.45;
@@ -371,8 +394,8 @@ void main(){
       // restano le righe sottili delle fibre e il rilievo dei fasci
       // con la trama vera del muscolo (fasci e fibre da una fotografia di tessuto) il chiaroscuro può contare di
       // più: con quella a celle, forte, sembrava una rete. Le fasce tra i fasci si schiariscono davvero
-      fib *= mix(1.0, 0.72 + 0.56 * tx.g, 0.8 * near) * (1.0 - 0.14 * near * (0.5 - tx.r));
-      fascia = tx.b * 0.3 * near * (1.0 - td);
+      fib *= mix(1.0, 0.62 + 0.76 * tx.g, 0.9 * near) * (1.0 - 0.2 * near * (0.5 - tx.r));
+      fascia = tx.b * near * (1.0 - td);
     }
 #endif
     float act = clamp(vAct, 0.0, 1.0);
@@ -425,7 +448,26 @@ void main(){
       if (att > 0.01 && abs(dq) > 1e-12) N = normalize(abs(dq) * N - bg);
     }
 #endif
-    alb = mix(alb * fib, MUSC * vec3(1.6, 2.4, 2.6), clamp(fascia * 2.6 + streak * 0.16, 0.0, 1.0));
+    alb = mix(alb * fib, MUSC * vec3(1.6, 2.4, 2.6), clamp(streak * 0.16, 0.0, 1.0));
+    // le fasce connettivali tra i fasci: crema chiaro come i tendini (nella fotografia del tessuto sono bianche),
+    // solo il loro centro e velate (piene sembravano la marezzatura di una bistecca), più sottili dove il
+    // muscolo lavora (il rosso acceso resta leggibile)
+    float fasK = smoothstep(0.3, 0.9, fascia) * 0.28 * (1.0 - 0.5 * on);
+    alb = mix(alb, TEND * 0.92, fasK);
+#ifdef HAS_DERIV
+    if (uTisOn > 0.5 && td > 0.05) {
+      // fibre vere del tendine (fotografia): corrono lungo il tendine, in rilievo, con il loro chiaroscuro
+      vec2 ut = vec2(vF.y * 2.6 + hash(gq + 2.0) * 5.0, vF.x * 2.2 + hash(gq + 9.0));
+      vec2 dtx = dFdx(ut); vec2 dty = dFdy(ut);
+      float nearT = 1.0 - smoothstep(3.0, 14.0, max(length(dtx), length(dty)) * 1024.0);
+      float tr = texture2D(uTis, ut).r;
+      float hx2 = texture2D(uTis, ut + dtx).r - tr; float hy2 = texture2D(uTis, ut + dty).r - tr;
+      vec3 q0t = vW * 100.0; vec3 qxt = dFdx(q0t); vec3 qyt = dFdy(q0t);
+      vec3 q1t = cross(qyt, N); vec3 q2t = cross(N, qxt); float dqt = dot(qxt, q1t);
+      if (abs(dqt) > 1e-12) N = normalize(abs(dqt) * N - sign(dqt) * (hx2 * q1t + hy2 * q2t) * (0.2 * nearT * td));
+      tend *= mix(1.0, 0.7 + 0.6 * tr, nearT);
+    }
+#endif
     alb = mix(alb, tend, td * 0.9);
     // luce morbida (la carne lascia passare un po' di luce), bordi che si scuriscono tra un muscolo e l'altro
     ndv = clamp(dot(N, V), 0.0, 1.0);
@@ -433,7 +475,7 @@ void main(){
     // diffusa e quella di riempimento, meno la principale; così i ventri restano pieni e i solchi si scavano
     // mai sotto il 40% (nei solchi più stretti diventava una riga nera)
     float occ = mix(1.0, 0.4 + 0.6 * vAO, uAOk);
-    vec3 light = C1 * wrapL(N, L1, 0.45) * mix(1.0, occ, 0.55) + (C2 * wrapL(N, L2, 0.5) + amb) * occ;
+    vec3 light = C1 * wrapL(N, L1, 0.36) * mix(1.0, occ, 0.55) + (C2 * wrapL(N, L2, 0.5) + amb) * occ;
     float edge = mix(1.0, 0.5, pow(1.0 - ndv, 1.6));
     col = alb * light * edge;
     // lucentezza a seta lungo le fibre: la riga di luce corre di traverso al fascio
@@ -453,12 +495,16 @@ void main(){
       silk += td * pow(kk, 28.0) * 0.12 * (0.75 + 0.5 * tln * att);
     }
 #endif
-    float wet = pow(max(dot(N, H), 0.0), 64.0) * 0.12;
-    // riflessi della carne rossi (bianchi sembravano una patina rosata sul muscolo); bianchi solo sui tendini
-    vec3 sheen = mix(vec3(1.0, 0.55, 0.52), vec3(1.0), td);
-    col += C1 * sheen * (silk * (1.0 - 0.5 * td) + wet + td * pow(max(dot(N, H), 0.0), 24.0) * 0.12) * occ;
+    // superficie umida, come nei preparati: un riflesso stretto e vivo sulla cresta dei fasci più un alone largo
+    float nh = max(dot(N, H), 0.0);
+    float wet = pow(nh, 90.0) * 0.26 + pow(nh, 22.0) * 0.05;
+    // riflessi della carne rossi (bianchi sembravano una patina rosata sul muscolo): solo il punto più vivo
+    // schiarisce; bianchi su tendini e fasce
+    float tdS = max(td, fasK);
+    vec3 sheen = mix(mix(vec3(1.0, 0.55, 0.52), vec3(1.0, 0.8, 0.76), smoothstep(0.9, 0.99, nh)), vec3(1.0), tdS);
+    col += C1 * sheen * (silk * (1.0 - 0.5 * td) + wet + tdS * pow(nh, 24.0) * 0.14) * occ;
     // controluce: stacca il corpo dallo sfondo
-    col += C3 * mix(vec3(1.0, 0.55, 0.52), vec3(1.0), td) * pow(1.0 - ndv, 3.0) * max(0.0, dot(N, L3) + 0.2) * 0.22;
+    col += C3 * mix(vec3(1.0, 0.55, 0.52), vec3(1.0), tdS) * pow(1.0 - ndv, 3.0) * max(0.0, dot(N, L3) + 0.2) * 0.22;
     // muscolo che lavora: si illumina dall'interno (come nelle tavole: il ventre acceso, i bordi più tenui)
     float pulse = 0.88 + 0.12 * sin(uTime * 4.4);
     col += GLOW * on * (0.04 + 0.22 * pow(ndv, 1.6)) * pulse * (1.0 - td);
@@ -628,10 +674,10 @@ void main(){
 #endif
   float ndv = clamp(dot(N, V), 0.0, 1.0);
   vec3 Rt = normalize(cross(vec3(0.0, 1.0, 0.0), V) + vec3(1e-4, 0.0, 0.0)); vec3 Up = cross(V, Rt);
-  vec3 L1 = normalize(-0.5 * Rt + 0.75 * Up + 0.55 * V); vec3 C1 = vec3(1.0, 0.95, 0.88) * 1.9;
-  vec3 L2 = normalize(0.8 * Rt + 0.1 * Up + 0.45 * V); vec3 C2 = vec3(0.70, 0.80, 1.0) * 0.45;
-  vec3 L3 = normalize(0.3 * Rt + 0.45 * Up - 0.85 * V); vec3 C3 = vec3(0.95, 0.97, 1.0);
-  vec3 amb = mix(vec3(0.12, 0.10, 0.09), vec3(0.24, 0.26, 0.30), 0.5 + 0.5 * N.y);
+  vec3 L1 = normalize(-0.62 * Rt + 0.72 * Up + 0.5 * V); vec3 C1 = vec3(1.0, 0.95, 0.88) * 2.25;
+  vec3 L2 = normalize(0.8 * Rt + 0.1 * Up + 0.45 * V); vec3 C2 = vec3(0.70, 0.80, 1.0) * 0.34;
+  vec3 L3 = normalize(0.3 * Rt + 0.45 * Up - 0.85 * V); vec3 C3 = vec3(0.92, 0.96, 1.0) * 1.3;
+  vec3 amb = mix(vec3(0.10, 0.085, 0.08), vec3(0.19, 0.21, 0.25), 0.5 + 0.5 * N.y);
   vec3 H = normalize(L1 + V);
   // il colore è quello della pelle scelta; dall'immagine della pelle del personaggio solo luci e ombre
   // dipinte (nocche, unghie, pieghe)
@@ -849,10 +895,10 @@ void main(){
   if (dot(N, V) < 0.0) N = -N;
   float ndv = clamp(dot(N, V), 0.0, 1.0);
   vec3 Rt = normalize(cross(vec3(0.0, 1.0, 0.0), V) + vec3(1e-4, 0.0, 0.0)); vec3 Up = cross(V, Rt);
-  vec3 L1 = normalize(-0.5 * Rt + 0.75 * Up + 0.55 * V); vec3 C1 = vec3(1.0, 0.95, 0.88) * 1.9;
-  vec3 L2 = normalize(0.8 * Rt + 0.1 * Up + 0.45 * V); vec3 C2 = vec3(0.70, 0.80, 1.0) * 0.45;
+  vec3 L1 = normalize(-0.62 * Rt + 0.72 * Up + 0.5 * V); vec3 C1 = vec3(1.0, 0.95, 0.88) * 2.25;
+  vec3 L2 = normalize(0.8 * Rt + 0.1 * Up + 0.45 * V); vec3 C2 = vec3(0.70, 0.80, 1.0) * 0.34;
   vec3 L3 = normalize(0.3 * Rt + 0.45 * Up - 0.85 * V);
-  vec3 amb = mix(vec3(0.12, 0.10, 0.09), vec3(0.24, 0.26, 0.30), 0.5 + 0.5 * N.y);
+  vec3 amb = mix(vec3(0.10, 0.085, 0.08), vec3(0.19, 0.21, 0.25), 0.5 + 0.5 * N.y);
   vec3 H = normalize(L1 + V);
   vec3 alb = uColor; float spec = 0.08; float gloss = 24.0;
   // foschia dell'aria aperta: il prato lontano e il paglione a 70 m sbiadiscono un poco
@@ -1128,6 +1174,8 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
     uCut: gl.getUniformLocation(bprog, "uCut"),
     uAOk: gl.getUniformLocation(bprog, "uAOk"),
     uFibOn: gl.getUniformLocation(bprog, "uFibOn"),
+    uTis: gl.getUniformLocation(bprog, "uTis"),
+    uTisOn: gl.getUniformLocation(bprog, "uTisOn"),
     uAbs: gl.getUniformLocation(bprog, "uAbs"),
     uPubeV: gl.getUniformLocation(bprog, "uPubeV"),
   };
@@ -1537,14 +1585,16 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
   const fibLoaded = new Promise<void>((res) => {
     fibDone = res;
   });
-  if (typeof Image === "undefined") fibDone();
-  else {
+  // tendini e ossa: seconda immagine di dettaglio (se non arriva restano le righe e la grana disegnate)
+  const tisTex = gl.createTexture();
+  let tisReady = false;
+  const loadDetail = (src: string, unit: number, tex: WebGLTexture | null, done: (ok: boolean) => void) => {
     const im = new Image();
     im.crossOrigin = "anonymous";
     im.onload = () => {
       if (disposedFib) return;
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, fibTex);
+      gl.activeTexture(unit);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, im);
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
@@ -1552,11 +1602,27 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.activeTexture(gl.TEXTURE0);
-      fibReady = true;
-      fibDone();
+      done(true);
     };
-    im.onerror = () => fibDone();
-    im.src = "/anatomia/fibre-2.jpg";
+    im.onerror = () => done(false);
+    im.src = src;
+  };
+  if (typeof Image === "undefined") fibDone();
+  else {
+    // le foto e il play preparato aspettano tutte e due le immagini
+    let left = 2;
+    const one = () => {
+      left -= 1;
+      if (left === 0) fibDone();
+    };
+    loadDetail("/anatomia/fibre-3.jpg", gl.TEXTURE1, fibTex, (ok) => {
+      fibReady = ok;
+      one();
+    });
+    loadDetail("/anatomia/tessuti-1.jpg", gl.TEXTURE5, tisTex, (ok) => {
+      tisReady = ok;
+      one();
+    });
   }
   type GpuBody = { meta: BodyMeta; flex: FlexInfo; sample: SkinSample; batches: { layer: BodyBatch["layer"]; vb: WebGLBuffer; ob: WebGLBuffer; ib: WebGLBuffer; count: number; pube: boolean }[]; eyes: ReturnType<typeof irisInfo>; /** gruppo del retto dell'addome (-1: nessuno) */ abs: number };
   const bodies: Partial<Record<BodyLevel, GpuBody>> = {};
@@ -1754,6 +1820,10 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
     gl.bindTexture(gl.TEXTURE_2D, fibTex);
     gl.uniform1i(bl.uFib, 1);
     gl.uniform1f(bl.uFibOn, fibReady && deriv ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, tisTex);
+    gl.uniform1i(bl.uTis, 5);
+    gl.uniform1f(bl.uTisOn, tisReady && deriv ? 1 : 0);
     gl.uniform4fv(bl.uCut, cutNow);
     gl.uniform1f(bl.uAOk, (globalThis as { __aoK?: number }).__aoK ?? 1);
     gl.activeTexture(gl.TEXTURE0);

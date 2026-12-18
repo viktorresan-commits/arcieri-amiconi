@@ -333,6 +333,8 @@ function standUpright(J: Record<number, V3>[], lms: (Landmark[] | null)[], fs: n
 }
 
 /** omero e avambraccio del corpo anatomico (BodyParts3D) rispetto al busto (spalle-anche) */
+/** peso del verso letto dal modello 3D nella scelta della profondità di gomito e polso (quello di MediaPipe vale 1) */
+export const DEPTH3_W = 3;
 const MESH_UA = 0.535;
 const MESH_FA = 0.469;
 
@@ -667,6 +669,48 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
     rawBone[a.el] = J.map((Jf) => (Jf[a.sh] && Jf[a.el] ? v3.sub(Jf[a.el], Jf[a.sh]) : null));
     rawBone[a.wr] = J.map((Jf) => (Jf[a.el] && Jf[a.wr] ? v3.sub(Jf[a.wr], Jf[a.el]) : null));
   }
+  // Verso delle ossa letto dal modello 3D (RTMW3D, punto.zd): la sua profondità è schiacciata e trema da un
+  // fotogramma all'altro (20-30 cm), ma dice bene se un punto sta davanti o dietro a un altro. Si filtra su
+  // tutta la sequenza (mediana di sette fotogrammi, poi il filtro robusto) e qui sotto conta solo il verso:
+  // la lunghezza dell'osso resta quella misurata
+  const depth3: Record<number, Float64Array | null> = {};
+  for (const id of [11, 12, 13, 14, 15, 16]) {
+    const y = new Float64Array(n);
+    const w = new Float64Array(n);
+    let seen = 0;
+    for (let i = 0; i < n; i++) {
+      const v = lms[i]?.[id]?.zd;
+      if (v == null || !Number.isFinite(v)) continue;
+      y[i] = v;
+      w[i] = 1;
+      seen++;
+    }
+    if (seen < Math.max(4, n * 0.3)) {
+      depth3[id] = null;
+      continue;
+    }
+    const R = Math.max(1, Math.round(fs * 0.1));
+    const m = new Float64Array(n);
+    const wm = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const v: number[] = [];
+      for (let k = Math.max(0, i - R); k <= Math.min(n - 1, i + R); k++) if (w[k] > 0) v.push(y[k]);
+      if (!v.length) continue;
+      v.sort((p, q) => p - q);
+      m[i] = v[v.length >> 1];
+      wm[i] = 1;
+    }
+    fillGaps(m, wm);
+    depth3[id] = robustSmooth(m, wm.map((x) => (x > 0 ? 1 : 0.2)), lamFor(1.2, fs), 0.03);
+  }
+  /** profondità dell'osso (dal padre al figlio) lungo L con il verso del modello 3D; null se il modello non c'è */
+  const bone3 = (parent: number, child: number, i: number, dxy: number, L: number): number | null => {
+    const zp = depth3[parent];
+    const zc = depth3[child];
+    if (!zp || !zc) return null;
+    const d = zc[i] - zp[i];
+    return (L * d) / Math.max(1e-4, Math.hypot(dxy, d));
+  };
   /** profondità dell'osso lungo L che ha il verso di quello filtrato */
   const boneDz = (v: V3 | null, L: number) => {
     if (!v) return null;
@@ -696,6 +740,11 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
       const de = boneDz(rawBone[a.el][i], a.ua);
       const dw = boneDz(rawBone[a.wr][i], a.fa);
       let c = (de == null ? 0 : (st.e - Jf[a.sh][2] - de) ** 2) + (dw == null ? 0 : (st.w - st.e - dw) ** 2);
+      // il verso letto dal modello 3D conta più di quello di MediaPipe (che di fronte e di spalle lo sbaglia spesso)
+      const e3 = bone3(a.sh, a.el, i, Math.hypot(Jf[a.el][0] - Jf[a.sh][0], Jf[a.el][1] - Jf[a.sh][1]), a.ua);
+      const w3 = bone3(a.el, a.wr, i, Math.hypot(Jf[a.wr][0] - Jf[a.el][0], Jf[a.wr][1] - Jf[a.el][1]), a.fa);
+      if (e3 != null) c += DEPTH3_W * (st.e - Jf[a.sh][2] - e3) ** 2;
+      if (w3 != null) c += DEPTH3_W * (st.w - st.e - w3) ** 2;
       // mano al viso: deve restare lì
       const ct = contact[arms.indexOf(a)][i];
       const zw = absZ[a.wr][i];

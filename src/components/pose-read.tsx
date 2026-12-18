@@ -411,7 +411,7 @@ export function PoseRead() {
       }
       setBusy("Preparo la lettura precisa (RTMW)…");
       const e = await rtmEngine((done, total) => setBusy(`Scarico il modello della lettura precisa: ${Math.round((done / total) * 100)}% di 60 MB (solo la prima volta)`));
-      setRtmNote(`Lettura doppia: MediaPipe + RTMW${e.ep === "webgpu" ? " (scheda grafica)" : ""}.`);
+      setRtmNote(`Lettura doppia: MediaPipe + ${e.depth ? "RTMW3D, con la profondità dei punti" : "RTMW, senza profondità (questo dispositivo non apre il modello nuovo)"}${e.ep === "webgpu" ? " (scheda grafica)" : ""}.`);
       return e;
     } catch {
       setRtmNote("Lettura precisa non disponibile su questo dispositivo: analisi con MediaPipe.");
@@ -1205,7 +1205,7 @@ export function PoseRead() {
       hand: handRef.current,
       mirror: mirror3d,
       build: auraRes?.build ?? null,
-      samples: samples.map((sm) => ({ t: r(sm.t), lm: sm.lm ? sm.lm.map((p) => ({ x: r(p.x), y: r(p.y), z: r(p.z), visibility: r(p.visibility), xw: r(p.xw), yw: r(p.yw), zw: r(p.zw) })) : null, g: sm.g ?? null })),
+      samples: samples.map((sm) => ({ t: r(sm.t), lm: sm.lm ? sm.lm.map((p) => ({ x: r(p.x), y: r(p.y), z: r(p.z), visibility: r(p.visibility), xw: r(p.xw), yw: r(p.yw), zw: r(p.zw), zd: r(p.zd) })) : null, g: sm.g ?? null })),
     };
     void saveFile(new Blob([JSON.stringify(data)], { type: "application/json" }), "analisi-punti.json");
   }

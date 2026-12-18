@@ -24,7 +24,7 @@ function lerpLm(a: Landmark[], b: Landmark[], k: number): Landmark[] {
   return a.map((p, j) => {
     const q = b[j];
     if (!p || !q) return p ?? q;
-    return { x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k, z: lerpN(p.z, q.z, k), visibility: lerpN(p.visibility, q.visibility, k), xw: lerpN(p.xw, q.xw, k), yw: lerpN(p.yw, q.yw, k), zw: lerpN(p.zw, q.zw, k) };
+    return { x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k, z: lerpN(p.z, q.z, k), visibility: lerpN(p.visibility, q.visibility, k), xw: lerpN(p.xw, q.xw, k), yw: lerpN(p.yw, q.yw, k), zw: lerpN(p.zw, q.zw, k), zd: lerpN(p.zd, q.zd, k) };
   });
 }
 const lerpV = (a: V3, b: V3, k: number): V3 => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
