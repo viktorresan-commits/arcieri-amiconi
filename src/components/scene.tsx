@@ -2,7 +2,9 @@ import { useEffect, useState, type AnimationEvent } from "react";
 import { sectionOf, type StationId } from "@/lib/arcieri/shortcuts";
 
 /**
- * Sfondo della sezione: un dipinto dello stesso mondo del campo di tiro in Casa, uno per sezione e nel suo colore
+ * Sfondo della sezione: un dipinto dello stesso mondo del campo di tiro in Casa, uno per sezione e nel suo colore.
+ * Gli ambienti (postazione, campo, arena, sala della compagnia) sono scene larghe appoggiate in alto, come una
+ * finestra sul mondo: sotto continua il colore della sezione
  * (bottega dell'arco, radura di allenamento, banco degli strumenti, studio sul lago, torneo, biblioteca, cortile della compagnia).
  * I dipinti delle sezioni sono sobri e già scuri (crepuscolo, notte, interni): poche forme, grandi zone vuote dove sta il testo.
  * Le immagini sono già piccole: il telefono non deve sfocarle mentre apre la pagina.
@@ -13,12 +15,14 @@ export type SceneId = "home" | StationId;
 
 const FILE: Record<SceneId, string> = {
   home: "casa",
-  prepara: "prepara-2",
-  allena: "allena-2",
-  gareggia: "gareggia-2",
+  prepara: "ambiente-postazione",
+  allena: "ambiente-campo",
+  gareggia: "ambiente-arena",
   impara: "impara-2",
-  squadra: "squadra-2",
+  squadra: "ambiente-gilda",
 };
+/** ambienti: scene larghe, da appoggiare in alto (sotto continua il colore della sezione) */
+const AMBIENTE: Partial<Record<SceneId, boolean>> = { prepara: true, allena: true, gareggia: true, squadra: true };
 const url = (id: SceneId) => `/sfondi/${FILE[id]}.webp`;
 
 export function sceneOf(path: string, search?: unknown): SceneId {
@@ -60,7 +64,7 @@ export function Scene({ path, search }: { path: string; search?: unknown }) {
             const fresh = i > 0 && i === layers.length - 1;
             return (
               <span key={l.n} className={fresh ? "aa-scene-layer is-new" : "aa-scene-layer"} onAnimationEnd={fresh ? done : undefined}>
-                <span className="aa-scene-img" style={{ backgroundImage: `url(${url(l.id)})` }} />
+                <span className="aa-scene-img" data-amb={AMBIENTE[l.id as SceneId] ? "1" : undefined} style={{ backgroundImage: `url(${url(l.id)})` }} />
               </span>
             );
           })}

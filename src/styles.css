@@ -1016,6 +1016,14 @@ html[data-icons="sobrie"] .aa-appicon .aa-line { display: block !important; }
   /* i dipinti nuovi sono già scuri di loro: si mostrano pieni, il velo sopra è leggero */
   opacity: 1;
 }
+/* ambiente: la scena sta in alto, intera, e sfuma nel colore della sezione (come una finestra sul mondo) */
+.aa-scene-img[data-amb="1"] {
+  background-size: 118% auto;
+  background-position: center top;
+  background-repeat: no-repeat;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 52%, transparent 86%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 52%, transparent 86%);
+}
 .aa-scene-veil {
   position: absolute;
   inset: 0;
