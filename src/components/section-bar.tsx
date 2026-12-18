@@ -256,9 +256,9 @@ export function SectionBar({ path, search, hide = [], onSearch, canArrange = fal
                   </button>
                 </div>
                 {scena && spots ? (
-                  <div className="pointer-events-none absolute inset-0 overflow-hidden">
-                    {/* ogni voce sta sul suo oggetto: il cerchio sull'oggetto, il nome appena sotto */}
-                    <span className="aa-scena-box aa-scena-punti">
+                  <div className="aa-amb-corpo relative overflow-y-auto overscroll-contain px-3.5 pb-[calc(env(safe-area-inset-bottom)+5.6rem)] [scrollbar-width:none]">
+                    {/* il banco di lavoro della sezione: le voci che contano stanno sul loro oggetto */}
+                    <div className="aa-amb-banda -mx-3.5" style={{ backgroundImage: `url(${SECTION_SCENE[st.id]})` }}>
                       {items.map((s, i) =>
                         spots[s.id] ? (
                           <Link
@@ -269,32 +269,45 @@ export function SectionBar({ path, search, hide = [], onSearch, canArrange = fal
                             data-sc={s.id}
                             onClick={() => pick(s)}
                             aria-current={isHere(s) ? "page" : undefined}
-                            className={cx("aa-amb-punto", spots[s.id].up && "is-su", isHere(s) && "is-here", glowId === s.id && "is-glow")}
-                            style={{ left: `${spots[s.id].x * 100}%`, top: `${spots[s.id].y * 100}%`, ["--d" as string]: `${90 + i * 45}ms` } as CSSProperties}
+                            className={cx("aa-amb-punto", spots[s.id].x > 0.52 && "is-dx", isHere(s) && "is-here", glowId === s.id && "is-glow")}
+                            style={{ left: `${spots[s.id].x * 100}%`, top: `${spots[s.id].y * 100}%`, ["--d" as string]: `${120 + i * 70}ms` } as CSSProperties}
                           >
                             <span aria-hidden className="aa-amb-anello" />
-                            <span className={cx("aa-amb-nome", spots[s.id].x < 0.2 && "is-sx", spots[s.id].x > 0.72 && "is-dx")}>{s.label}</span>
+                            <span className="aa-amb-nome">
+                              <AppIcon name={s.icon} size={17} enamel={st.enamel} />
+                              {s.label}
+                            </span>
                           </Link>
                         ) : null,
                       )}
-                    </span>
+                    </div>
                     {sparse.length ? (
-                      <div className="pointer-events-auto absolute inset-x-0 bottom-0 flex flex-wrap justify-center gap-1.5 bg-gradient-to-t from-black/85 to-transparent px-3 pb-[calc(env(safe-area-inset-bottom)+5.3rem)] pt-6">
-                        {sparse.map((s) => (
-                          <Link
-                            key={s.id}
-                            to={s.to as "/"}
-                            search={(s.search ?? {}) as never}
-                            hash={s.hash}
-                            data-sc={s.id}
-                            onClick={() => pick(s)}
-                            className="flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1.5 text-[0.76rem] font-semibold text-white ring-1 ring-white/20"
-                          >
-                            <AppIcon name={s.icon} size={20} enamel={st.enamel} />
-                            {s.label}
-                          </Link>
-                        ))}
-                      </div>
+                      <>
+                        <p className="aa-amb-titolo">Tutto il resto</p>
+                        <ul className="grid gap-2">
+                          {sparse.map((s, i) => (
+                            <li key={s.id}>
+                              <Link
+                                to={s.to as "/"}
+                                search={(s.search ?? {}) as never}
+                                hash={s.hash}
+                                data-sc={s.id}
+                                onClick={() => pick(s)}
+                                aria-current={isHere(s) ? "page" : undefined}
+                                className={cx("aa-amb-riga", isHere(s) && "is-here")}
+                                style={{ ["--d" as string]: `${200 + i * 36}ms` } as CSSProperties}
+                              >
+                                <AppIcon name={s.icon} size={38} enamel={st.enamel} />
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate font-display text-[1.12rem] leading-tight text-white">{s.label}</span>
+                                  <span className="block truncate text-[0.78rem] leading-tight text-white/60">{s.hint}</span>
+                                </span>
+                                <Glyph name="chevron" size={16} className="shrink-0 text-white/45" />
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                      </>
                     ) : null}
                   </div>
                 ) : null}

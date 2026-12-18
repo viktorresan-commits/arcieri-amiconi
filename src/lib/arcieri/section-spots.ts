@@ -1,83 +1,55 @@
 import type { StationId } from "./shortcuts";
 
 /**
- * Dove sta ogni voce dentro al dipinto della sua sezione: le coordinate sono frazioni della scena
- * (0,0 in alto a sinistra), scelte sull'oggetto che racconta la voce — l'arco per l'attrezzatura, la
- * clessidra per i tempi, la bacheca per le news. Le voci senza un oggetto (per esempio spostate di
- * sezione da chi gestisce il menu) restano in fondo, in fila, così non si perde mai niente.
+ * La sezione si apre sul suo banco di lavoro: un dipinto largo in cima, con sopra le voci che contano di
+ * più, ognuna sull'oggetto che la racconta (l'arco è l'attrezzatura, la fettuccia l'allungo, il treppiede
+ * l'analisi del gesto). Le coordinate sono frazioni del dipinto, 0,0 in alto a sinistra. Tutte le altre
+ * voci della sezione stanno sotto, in elenco, con il loro nome e una riga di spiegazione: così il dipinto
+ * resta pulito e non si perde niente.
  */
-export type Spot = { x: number; y: number; /** il nome sopra il cerchio invece che sotto (oggetti vicini o in fondo alla scena) */ up?: true };
+export type Spot = { x: number; y: number };
 
 export const SECTION_SCENE: Record<StationId, string> = {
-  prepara: "/sfondi/sezione-prepara.webp",
-  allena: "/sfondi/sezione-allena.webp",
-  gareggia: "/sfondi/sezione-gareggia.webp",
-  impara: "/sfondi/sezione-impara.webp",
-  squadra: "/sfondi/sezione-squadra.webp",
+  prepara: "/sfondi/banda-prepara.webp",
+  allena: "/sfondi/banda-allena.webp",
+  gareggia: "/sfondi/banda-gareggia.webp",
+  impara: "/sfondi/banda-impara.webp",
+  squadra: "/sfondi/banda-squadra.webp",
 };
 
 export const SECTION_SPOTS: Record<StationId, Record<string, Spot>> = {
-  // bottega: arco, attrezzi, corda, bilancia, aste nude, penne, riga, borsa, cesto
+  // il banco: arco, mirino sul riser, frecce, fettuccia
   prepara: {
-    attrezzatura: { x: 0.26, y: 0.18 },
-    assetto: { x: 0.73, y: 0.24 },
-    manutenzione: { x: 0.33, y: 0.37 },
-    spine: { x: 0.5, y: 0.5 },
-    tuning: { x: 0.19, y: 0.57 },
-    balistica: { x: 0.84, y: 0.57 },
-    allungo: { x: 0.64, y: 0.59 },
-    borsa: { x: 0.22, y: 0.81 },
-    acquisti: { x: 0.49, y: 0.82 },
+    assetto: { x: 0.4, y: 0.2 },
+    attrezzatura: { x: 0.25, y: 0.4 },
+    allungo: { x: 0.77, y: 0.55 },
+    spine: { x: 0.14, y: 0.72 },
   },
-  // campo: bersagli, clessidra, campanella, cronometro, taccuino, treppiede, lanterna, orme, frecce
+  // il campo: l'arciere, il bersaglio grande, la clessidra, il telefono sul treppiede
   allena: {
-    rapido: { x: 0.18, y: 0.21 },
-    foto: { x: 0.47, y: 0.21 },
-    nuovo: { x: 0.82, y: 0.235 },
-    tempi: { x: 0.19, y: 0.44, up: true },
-    secco: { x: 0.33, y: 0.45 },
-    timer: { x: 0.42, y: 0.435, up: true },
-    fatto: { x: 0.57, y: 0.48 },
-    gesto: { x: 0.84, y: 0.44 },
-    respiro: { x: 0.3, y: 0.76 },
-    routine: { x: 0.57, y: 0.85 },
-    schede: { x: 0.86, y: 0.76 },
+    rapido: { x: 0.27, y: 0.33 },
+    nuovo: { x: 0.89, y: 0.52 },
+    tempi: { x: 0.45, y: 0.62 },
+    gesto: { x: 0.1, y: 0.66 },
   },
-  // tornei: tende, coppe, bacheca, lavagna dei punti, stendardi, registro, medaglie
+  // il campo tornei: tendone, coppe, bacheca degli elenchi, registro
   gareggia: {
-    gare: { x: 0.45, y: 0.235 },
-    classifiche: { x: 0.31, y: 0.465 },
-    calendario: { x: 0.68, y: 0.5 },
-    statistiche: { x: 0.88, y: 0.49 },
-    sfide: { x: 0.27, y: 0.72 },
-    segnapunti: { x: 0.56, y: 0.79 },
-    confronta: { x: 0.72, y: 0.79 },
+    gare: { x: 0.5, y: 0.22 },
+    classifiche: { x: 0.51, y: 0.55 },
+    calendario: { x: 0.09, y: 0.55 },
+    segnapunti: { x: 0.85, y: 0.8 },
   },
-  // studio: libreria, banderuola del vento, cannocchiale, mappamondo, manoscritto, lavagna, dadi, pergamena, riga
+  // lo studio: la libreria, i bersagli alla parete, il manoscritto
   impara: {
-    glossario: { x: 0.18, y: 0.13 },
-    vento: { x: 0.83, y: 0.165 },
-    stima: { x: 0.67, y: 0.42 },
-    regole: { x: 0.8, y: 0.52 },
-    lezioni: { x: 0.33, y: 0.57 },
-    energia: { x: 0.85, y: 0.6 },
-    quiz: { x: 0.3, y: 0.855, up: true },
-    "sfida-giorno": { x: 0.46, y: 0.835, up: true },
-    unita: { x: 0.4, y: 0.9, up: true },
+    glossario: { x: 0.8, y: 0.14 },
+    regole: { x: 0.3, y: 0.29 },
+    lezioni: { x: 0.45, y: 0.8 },
   },
-  // sala della compagnia: stendardo, ritratti, coppe, arco appeso, bacheca, mercatino, cassetta, registro, fuoco
+  // la sala: gli stendardi, lo stemma, il mercatino, il tavolo
   squadra: {
-    squadra: { x: 0.51, y: 0.135 },
-    avatar: { x: 0.25, y: 0.27 },
-    profilo: { x: 0.39, y: 0.27, up: true },
-    istruttore: { x: 0.6, y: 0.27 },
-    staff: { x: 0.76, y: 0.27, up: true },
-    obiettivi: { x: 0.44, y: 0.345 },
-    "storico-gesto": { x: 0.68, y: 0.345 },
-    bacheca: { x: 0.25, y: 0.55 },
-    mercatino: { x: 0.75, y: 0.52 },
-    segreteria: { x: 0.87, y: 0.66 },
-    storico: { x: 0.17, y: 0.84 },
-    riepilogo: { x: 0.88, y: 0.85 },
+    bacheca: { x: 0.73, y: 0.22 },
+    squadra: { x: 0.33, y: 0.42 },
+    mercatino: { x: 0.93, y: 0.5 },
+    obiettivi: { x: 0.47, y: 0.76 },
   },
 };
