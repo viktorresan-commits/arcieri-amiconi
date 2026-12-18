@@ -61,8 +61,14 @@ export function fuseRtm(mp: Landmark[] | null, r: RtmRead | null, aspect: number
   const hpy = (r.y[11] + r.y[12]) / 2;
   const torso = Math.max(0.02, Math.hypot((shx - hpx) * aspect, shy - hpy));
   const moved: number[] = [];
+  // Punti sul bordo del fotogramma: il modello li mette lì quando la parte è fuori inquadratura (gambe tagliate),
+  // con un punteggio alto. Non sono visti: restano quelli di MediaPipe, segnati come non visibili, e con loro i
+  // punti più in basso della stessa gamba. Prese per buone, ginocchia e caviglie sul bordo davano gambe corte e
+  // lo scheletro accucciato
+  const off = edgePoints(r);
+  for (const i of off) out[i] = { ...out[i], visibility: Math.min(out[i].visibility ?? 0, 0.1) };
   for (const [i, c] of MP2C) {
-    if (S[c] < MIN_SCORE) continue;
+    if (S[c] < MIN_SCORE || off.has(i)) continue;
     const q = out[i];
     if (mp && Math.hypot((q.x - r.x[c]) * aspect, q.y - r.y[c]) > 0.2 * torso) moved.push(i);
     out[i] = { ...q, ...P(c), visibility: visOf(S[c]) };
@@ -70,7 +76,7 @@ export function fuseRtm(mp: Landmark[] | null, r: RtmRead | null, aspect: number
   // profondità del modello 3D sui punti del corpo (spalle, braccia, bacino, gambe, naso e orecchie)
   for (const [i, c] of MP2C) {
     delete out[i].zd;
-    if (r.z && S[c] >= MIN_SCORE && Number.isFinite(r.z[c])) out[i].zd = r.z[c];
+    if (r.z && S[c] >= MIN_SCORE && !off.has(i) && Number.isFinite(r.z[c])) out[i].zd = r.z[c];
   }
   for (const [i, f] of MPFACE) {
     const c = 23 + f;
@@ -99,6 +105,21 @@ export function fuseRtm(mp: Landmark[] | null, r: RtmRead | null, aspect: number
     }
   }
   return out;
+}
+
+/** margine dal bordo del fotogramma (frazione) entro cui un punto letto vale come «fuori inquadratura» */
+const EDGE = 0.012;
+const LEG_BELOW: [number, number[]][] = [[25, [27, 29, 31]], [26, [28, 30, 32]], [27, [29, 31]], [28, [30, 32]]];
+/** punti del corpo (indici MediaPipe) che la lettura mette sul bordo del fotogramma, più quelli sotto di loro nella gamba */
+export function edgePoints(r: RtmRead): Set<number> {
+  const off = new Set<number>();
+  for (const [i, c] of MP2C) {
+    // solo le gambe (ginocchia, caviglie, piedi): un gomito sul bordo è quasi sempre un gomito vero che lo sfiora
+    if (i < 25 || r.s[c] < MIN_SCORE) continue;
+    if (r.x[c] < EDGE || r.x[c] > 1 - EDGE || r.y[c] < EDGE || r.y[c] > 1 - EDGE) off.add(i);
+  }
+  for (const [a, kids] of LEG_BELOW) if (off.has(a)) for (const k of kids) off.add(k);
+  return off;
 }
 
 /** dove si trova nei punti di MediaPipe il punto COCO-WholeBody c (per le correzioni tra un fotogramma e l'altro) */

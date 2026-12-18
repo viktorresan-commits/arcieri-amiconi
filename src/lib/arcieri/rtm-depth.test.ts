@@ -78,3 +78,21 @@ test("seconda lettura sulle mani: riquadro del busto e mani sostituite solo se v
   assert.ok(Math.abs(r.x[120] - 0.7) < 1e-6);
   assert.ok(Math.abs(r.x[5] - 0.5) < 1e-6, "il corpo non si tocca");
 });
+
+test("gambe fuori inquadratura: i punti sul bordo non valgono come visti", async () => {
+  const { edgePoints } = await import("./rtm-fuse.ts");
+  const r = read(0.1);
+  // ginocchio sinistro (COCO 13) sul bordo in basso, gomito destro (COCO 8) sul bordo a sinistra
+  r.y[13] = 0.995;
+  r.x[8] = 0.002;
+  const off = edgePoints(r);
+  assert.deepEqual([...off].sort((a, b) => a - b), [25, 27, 29, 31]);
+  const mp = body();
+  mp[25] = { x: 0.5, y: 1.05, z: 0, visibility: 0.4 };
+  const lm = fuseRtm(mp, r, 1)!;
+  assert.equal(lm[25].y, 1.05, "resta la stima di MediaPipe, fuori dal fotogramma");
+  assert.ok((lm[25].visibility ?? 1) <= 0.1);
+  assert.equal(lm[25].zd, undefined);
+  assert.ok(Math.abs(lm[14].x - 0.002) < 1e-6, "il gomito sul bordo resta letto");
+  assert.ok(Math.abs(lm[26].y - 0.5) < 1e-6, "l'altra gamba non si tocca");
+});
