@@ -20,6 +20,7 @@ import { askBeforeDownload, netInfo, prefetchInBackground } from "@/lib/arcieri/
 import { moveHandle, pointHandles } from "@/lib/arcieri/point-fix";
 import { PointFix } from "@/components/point-fix";
 import { fillRtm, fuseRtm, type RtmRead } from "@/lib/arcieri/rtm-fuse";
+import { bowMotion, lumaOf, MOTION_W } from "@/lib/arcieri/bow-motion";
 export { archeryKit };
 import {
   PHASE_COLORS,
@@ -1018,6 +1019,15 @@ export function PoseRead() {
       // dura di più ma la sagoma segue il video senza buchi e con la profondità più affidabile
       const step = Math.max(1 / 30, (to - from) / 600);
       const out: Sample[] = [];
+      // lo scatto del rilascio nei pixel (bow-motion): il fotogramma ridotto, confrontato con quello prima
+      const MW = MOTION_W;
+      const MH = Math.max(8, Math.round((MOTION_W * H) / Math.max(1, W)));
+      const mcan = document.createElement("canvas");
+      mcan.width = MW;
+      mcan.height = MH;
+      const mctx = mcan.getContext("2d", { willReadFrequently: true });
+      const lumas = [new Uint8Array(MW * MH), new Uint8Array(MW * MH)];
+      let lumaAt = -1;
       const auras = new Map<number, Aura>();
       let prev: Landmark[] | null = null;
       // fotogrammi letti prima di sapere se i lati sono scambiati: si sistemano alla fine
@@ -1064,7 +1074,19 @@ export function PoseRead() {
         prev = lm;
         // arco e freccia di ogni fotogramma: servono alle misure e alla sagoma mentre il video scorre
         const g = lm ? safeGear(video, W, H, lm, handRef.current) : null;
-        out.push({ t: video.currentTime, lm, m: lm ? metricsOf(lm, handRef.current, W / H, H) : null, g });
+        let mv: number | null = null;
+        if (mctx) {
+          try {
+            mctx.drawImage(video, 0, 0, MW, MH);
+            const cur = lumaOf(mctx.getImageData(0, 0, MW, MH).data, lumas[out.length % 2]);
+            // solo tra fotogrammi consecutivi dell'analisi
+            if (lumaAt === out.length - 1) mv = bowMotion(lumas[(out.length + 1) % 2], cur, MW, MH, lm);
+            lumaAt = out.length;
+          } catch {
+            /* video non leggibile dal canvas: resta l'analisi senza scatto */
+          }
+        }
+        out.push({ t: video.currentTime, lm, m: lm ? metricsOf(lm, handRef.current, W / H, H) : null, g, mv });
         lastLm.current = lm;
         gearRef.current = g;
         paintOverlay(lm);

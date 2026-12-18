@@ -9,11 +9,14 @@
  * alzata → trazione → ancoraggio (mano al viso, ferma) → rilascio (scatto del polso) → accompagnamento.
  */
 
+import { motionSnaps } from "./bow-motion.ts";
+
 /**
  * zw: profondità in metri dai punti "del mondo" del modello (più affidabile di z per il 3D).
  * xw, yw, zw insieme: il punto in metri, con l'origine tra le anche (x a destra, y in giù, z lontano
  * dalla camera): con questi la sagoma 3D ha le braccia con l'inclinazione e la profondità vere.
  */
+
 /**
  * zd: profondità del punto letta dal modello 3D (RTMW3D), in metri rispetto al centro del bacino, positiva verso
  * la camera. Schiacciata e rumorosa nella misura, affidabile nel verso (davanti o dietro): la usa solo la
@@ -64,7 +67,7 @@ export type Metrics = {
 };
 
 /** g: arco e freccia trovati in quel fotogramma (durante l'analisi completa) */
-export type Sample = { t: number; lm: Landmark[] | null; m: Metrics | null; g?: Gear | null };
+export type Sample = { t: number; lm: Landmark[] | null; m: Metrics | null; g?: Gear | null; /** quanto cambia la zona dell'arco rispetto al fotogramma prima (vedi bow-motion): lo scatto del rilascio */ mv?: number | null };
 
 export type PhaseName = "alzata" | "trazione" | "ancoraggio" | "accompagnamento";
 export type Phase = { name: PhaseName; from: number; to: number };
@@ -345,9 +348,21 @@ export function analyzeShots(samples: Sample[], hand: Hand, cues: Cues = {}): An
   };
   // un rilascio nel suono sono due colpi: lo schiocco della corda e, circa un terzo di secondo dopo,
   // la freccia che colpisce il paglione. Il secondo non è un rilascio: conta poco
-  const sounds = cues.audio
+  const heard = cues.audio
     ? cues.audio.map((o) => ({ t: o.t, z: cues.audio!.some((p) => o.t - p.t >= 0.22 && o.t - p.t <= 0.5 && p.z >= 0.45 * o.z) ? o.z * 0.3 : o.z }))
     : null;
+  // lo scatto di corda e flettenti visto nei pixel vale come lo schiocco sentito (e c'è anche senza suono)
+  // Solo a corda tesa: anche l'inizio della trazione è uno scatto dopo la quiete, ma lì le mani sono vicine
+  // (dopo il rilascio le mani si allontanano ancora: la soglia sta larga, al 60% della distanza massima)
+  const spreads = samples.map((s) => s.m?.spread ?? 0).filter((v) => v > 0).sort((p, q) => p - q);
+  const fullDraw = spreads.length ? spreads[Math.floor(spreads.length * 0.95)] : 0;
+  const snaps = motionSnaps(samples).filter((o) => {
+    let k = 0;
+    while (k < samples.length - 1 && samples[k + 1].t <= o.t - 0.08) k++;
+    const m = samples[k].m;
+    return Boolean(m && m.bowUp && m.spread > 1 && m.spread >= 0.6 * fullDraw);
+  });
+  const sounds = heard || snaps.length ? [...(heard ?? []), ...snaps] : null;
   const hfAt = (t0: number, t1: number) => {
     const list: number[] = [];
     for (let k = idxAt(t0); k < n && valid[k].t <= t1; k++) list.push(valid[k].m.handFace);
@@ -438,6 +453,14 @@ export function analyzeShots(samples: Sample[], hand: Hand, cues: Cues = {}): An
   // il campione in cui la mano parte davvero, vicino al rilascio trovato (o lo schiocco, se c'è)
   const refine = (i: number) => {
     const t = valid[i].t;
+    {
+      // lo scatto visto nei pixel dice il fotogramma (il suono arriva con il suo ritardo)
+      let best: { t: number; z: number } | null = null;
+      for (const o of snaps) if (Math.abs(o.t - t) <= 0.14 && (!best || o.z > best.z)) best = o;
+      // nel fotogramma dello scatto la freccia è ancora sull'arco (comincia appena a muoversi), in quello dopo
+      // non c'è più (visto su 5 video): il rilascio è il fotogramma dopo
+      if (best) return Math.min(n - 1, idxAt(best.t - 0.02) + 1);
+    }
     if (sounds) {
       let best: { t: number; z: number } | null = null;
       for (const o of sounds) if (Math.abs(o.t - t) <= 0.14 && o.z >= 6 && (!best || o.z > best.z)) best = o;
@@ -481,11 +504,16 @@ export function analyzeShots(samples: Sample[], hand: Hand, cues: Cues = {}): An
     // l'arciere poi resta fermo in mira; il rilascio è l'ultimo evento forte con la mano ancora al viso
     // (quelli dopo, con la mano già lontana, sono accompagnamento e arco che si abbassa)
     const scores: number[] = [];
+    // Se in questa tenuta si è visto lo scatto di corda e flettenti, il rilascio è lì: gli altri momenti (la mano
+    // che se ne va dopo, l'arco che si abbassa) non contano, anche se la mano si muove di più. Con il rilascio
+    // «morto» (mano ferma al viso) il tiro veniva segnato quando l'arciere abbassava l'arco, fino a un secondo dopo
+    const seen = snaps.filter((o) => o.t >= valid[from].t - 0.05 && o.t <= valid[to].t + 0.05);
     for (let i = from; i <= to; i++) {
       const sc = evidence(i);
       // la mano era già lontana dal viso: dopo il rilascio, non il rilascio
       const away0 = faceSeen && hfAt(valid[i].t - 0.25, valid[i].t - 0.05) > stillHf(valid[i].t) + 0.2;
-      scores.push(away0 ? Math.min(sc, 0) : sc);
+      const off = seen.length > 0 && !seen.some((o) => Math.abs(o.t - valid[i].t) <= 0.14);
+      scores.push(away0 || off ? Math.min(sc, 0) : sc);
     }
     const top = Math.max(...scores, -Infinity);
     if (top > bestScore) {
@@ -1161,6 +1189,6 @@ export function cleanSequence(samples: Sample[], hand: Hand, aspect: number, H: 
     if (!lm) return { ...s, g: null };
     const g0 = gears[t];
     const g = g0 ? { bow: g0.bow && near(t, "bow") ? g0.bow : null, arrow: g0.arrow && near(t, "arrow") ? g0.arrow : null } : null;
-    return { t: s.t, lm, m: metricsOf(lm, hand, aspect, H), g: g && (g.bow || g.arrow) ? g : null };
+    return { t: s.t, lm, m: metricsOf(lm, hand, aspect, H), g: g && (g.bow || g.arrow) ? g : null, mv: s.mv };
   });
 }
