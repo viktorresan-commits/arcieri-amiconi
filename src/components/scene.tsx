@@ -18,11 +18,11 @@ const FILE: Record<SceneId, string> = {
   prepara: "ambiente-postazione",
   allena: "ambiente-campo",
   gareggia: "ambiente-arena",
-  impara: "impara-2",
+  impara: "ambiente-studio",
   squadra: "ambiente-gilda",
 };
 /** ambienti: scene larghe, da appoggiare in alto (sotto continua il colore della sezione) */
-const AMBIENTE: Partial<Record<SceneId, boolean>> = { prepara: true, allena: true, gareggia: true, squadra: true };
+const AMBIENTE: Partial<Record<SceneId, boolean>> = { prepara: true, allena: true, gareggia: true, impara: true, squadra: true };
 const url = (id: SceneId) => `/sfondi/${FILE[id]}.webp`;
 
 export function sceneOf(path: string, search?: unknown): SceneId {
