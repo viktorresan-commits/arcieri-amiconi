@@ -1026,7 +1026,7 @@ html[data-icons="sobrie"] .aa-appicon .aa-line { display: block !important; }
   inset: 0;
   background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 45%, transparent) 0%, color-mix(in srgb, var(--bg) 12%, transparent) 34%, color-mix(in srgb, var(--bg) 26%, transparent) 70%, color-mix(in srgb, var(--bg) 62%, transparent) 100%);
 }
-html[data-motion="ridotta"] .aa-scene-layer { animation: none; }
+html[data-motion="ridotta"] .aa-scene-layer, html[data-motion="ridotta"] .aa-amb-banda::before { animation: none; }
 @media (prefers-reduced-motion: reduce) { .aa-scene-layer { animation: none; } }
 html[data-scenes="no"] .aa-scene { display: none; }
 
@@ -2278,7 +2278,7 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
 .aa-scena-testa {
   background: linear-gradient(180deg, rgba(12, 9, 5, 0.94) 0%, rgba(12, 9, 5, 0.78) 68%, rgba(12, 9, 5, 0) 100%);
 }
-.aa-scena-testa .font-display { color: var(--panna); }
+.aa-scena-testa .font-display { color: var(--panna); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6), 0 0 18px rgba(228, 194, 130, 0.22); }
 .aa-scena-testa { border-bottom: 1px solid rgba(228, 194, 130, 0.16); }
 /* i tondi in alto: ghiera d'oro appena accennata */
 .aa-amb-tondo {
@@ -2287,6 +2287,7 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
   color: var(--panna);
 }
 .aa-amb-corpo {
+  position: relative;
   flex: 1;
   min-height: 0;
 }
@@ -2300,7 +2301,28 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
   background-size: 100% auto;
   background-position: center top;
   background-repeat: no-repeat;
-  box-shadow: 0 14px 30px -14px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(228, 194, 130, 0.18);
+  box-shadow: 0 16px 34px -16px rgba(0, 0, 0, 0.92), inset 0 1px 0 rgba(228, 194, 130, 0.22);
+}
+/* il dipinto respira piano: un carrello lentissimo, come se la stanza fosse viva */
+.aa-amb-banda::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: inherit;
+  animation: aa-amb-vivo 26s ease-in-out infinite alternate;
+}
+@keyframes aa-amb-vivo {
+  from { transform: scale(1); }
+  to { transform: scale(1.045); }
+}
+/* gli angoli si scuriscono: lo sguardo va al centro, come in una foto stampata bene */
+.aa-amb-banda::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(120% 78% at 50% 42%, rgba(0, 0, 0, 0) 52%, rgba(10, 7, 4, 0.5) 100%);
+  box-shadow: inset 0 0 0 1px rgba(228, 194, 130, 0.14);
 }
 /* in fondo il dipinto sfuma nel legno della pagina: sembra una finestra, non una foto tagliata */
 .aa-amb-sfuma {
@@ -2308,21 +2330,46 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
   inset: auto 0 0 0;
   height: 22%;
   background: linear-gradient(180deg, rgba(21, 16, 10, 0) 0%, rgba(21, 16, 10, 0.55) 55%, rgba(21, 16, 10, 0.97) 100%);
+  z-index: 1;
 }
 /* la riga sotto il dipinto, come la targhetta di un banco */
+.aa-amb-fregio {
+  display: block;
+  width: 7.5rem;
+  height: 9px;
+  margin: 0 auto 0.6rem;
+  background:
+    linear-gradient(90deg, rgba(228, 194, 130, 0) 0%, rgba(228, 194, 130, 0.5) 18%, rgba(228, 194, 130, 0.5) 38%, rgba(228, 194, 130, 0) 40%, rgba(228, 194, 130, 0) 60%, rgba(228, 194, 130, 0.5) 62%, rgba(228, 194, 130, 0.5) 82%, rgba(228, 194, 130, 0) 100%) center/100% 1px no-repeat,
+    conic-gradient(from 45deg at 50% 50%, rgba(228, 194, 130, 0.85) 0 100%) center/7px 7px no-repeat;
+  -webkit-mask-image: none;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+}
+.aa-amb-fregio {
+  position: relative;
+}
+.aa-amb-corpo::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 70%;
+  pointer-events: none;
+  background: radial-gradient(90% 40% at 50% 0%, rgba(255, 206, 128, 0.1) 0%, rgba(255, 206, 128, 0) 70%);
+}
 .aa-amb-didascalia {
-  margin: 0.85rem 0 1rem;
+  margin: 0.95rem 0 1.05rem;
   text-align: center;
-  font-size: 0.78rem;
+  font-size: 0.82rem;
   line-height: 1.3;
-  color: rgba(228, 194, 130, 0.72);
+  letter-spacing: 0.015em;
+  color: rgba(238, 210, 158, 0.78);
 }
 /* una voce sul dipinto: il cerchio sull'oggetto e accanto la targhetta con disegno e nome */
 .aa-amb-punto {
   position: absolute;
+  z-index: 2;
   display: flex;
   align-items: center;
-  gap: 0.32rem;
+  gap: 0;
   /* il punto è il centro del cerchio, non della targhetta: il cerchio deve stare sull'oggetto */
   transform: translate(-0.72rem, -50%);
   opacity: 0;
@@ -2346,9 +2393,21 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
   width: 1.44rem;
   height: 1.44rem;
   border-radius: 999px;
-  border: 1.5px solid rgba(244, 233, 214, 0.9);
-  background: radial-gradient(circle at 50% 50%, rgba(228, 194, 130, 0.5) 0%, rgba(228, 194, 130, 0.12) 58%, rgba(228, 194, 130, 0) 76%);
-  box-shadow: 0 0 0 3px rgba(12, 9, 5, 0.5), 0 0 12px rgba(228, 194, 130, 0.5);
+  border: 1.5px solid rgba(248, 240, 224, 0.95);
+  /* un bersaglio in miniatura: anello, corona scura, centro d'oro */
+  background:
+    radial-gradient(circle at 50% 50%, rgba(255, 228, 160, 0.95) 0 22%, rgba(255, 228, 160, 0) 23%),
+    radial-gradient(circle at 50% 50%, rgba(18, 13, 8, 0.75) 0 54%, rgba(18, 13, 8, 0) 55%),
+    radial-gradient(circle at 50% 50%, rgba(228, 194, 130, 0.45) 0%, rgba(228, 194, 130, 0) 78%);
+  box-shadow: 0 0 0 3px rgba(12, 9, 5, 0.42), 0 0 14px rgba(255, 214, 128, 0.55);
+}
+/* il filo che lega il bersaglino alla targhetta */
+.aa-amb-filo {
+  flex: none;
+  width: 0.5rem;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(228, 194, 130, 0.75), rgba(228, 194, 130, 0.3));
+  box-shadow: 0 0 6px rgba(228, 194, 130, 0.45);
 }
 .aa-amb-punto.is-here .aa-amb-anello,
 .aa-amb-punto.is-glow .aa-amb-anello {
@@ -2366,8 +2425,8 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
   gap: 0.34rem;
   max-width: 10.5rem;
   border-radius: 0.55rem;
-  background: linear-gradient(180deg, rgba(31, 22, 13, 0.9) 0%, rgba(20, 14, 8, 0.92) 100%);
-  padding: 0.26rem 0.52rem 0.26rem 0.4rem;
+  background: linear-gradient(180deg, rgba(44, 31, 18, 0.93) 0%, rgba(22, 15, 9, 0.95) 100%);
+  padding: 0.3rem 0.58rem 0.3rem 0.44rem;
   font-size: 0.78rem;
   font-weight: 600;
   letter-spacing: 0.005em;
@@ -2376,18 +2435,18 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  box-shadow: inset 0 0 0 1px rgba(228, 194, 130, 0.38), 0 3px 12px rgba(0, 0, 0, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(228, 194, 130, 0.45), inset 0 1px 0 rgba(255, 236, 194, 0.22), 0 4px 14px rgba(0, 0, 0, 0.6);
 }
 .aa-amb-nome-i { color: var(--oro); }
 /* le altre voci, in elenco: disegno a filo d'oro, nome e una riga di spiegazione */
 .aa-amb-riga {
   display: flex;
   align-items: center;
-  gap: 0.8rem;
-  border-radius: 0.95rem;
-  background: linear-gradient(180deg, rgba(58, 42, 26, 0.52) 0%, rgba(38, 27, 16, 0.52) 100%);
-  box-shadow: inset 0 0 0 1px rgba(228, 194, 130, 0.17);
-  padding: 0.68rem 0.8rem;
+  gap: 0.85rem;
+  border-radius: 1.05rem;
+  background: linear-gradient(180deg, rgba(66, 48, 29, 0.6) 0%, rgba(36, 26, 15, 0.6) 100%);
+  box-shadow: inset 0 0 0 1px rgba(228, 194, 130, 0.2), inset 0 1px 0 rgba(255, 236, 194, 0.12), 0 6px 16px -10px rgba(0, 0, 0, 0.8);
+  padding: 0.78rem 0.85rem;
   opacity: 0;
   animation: aa-amb-riga 0.4s ease var(--d, 0ms) forwards;
 }
@@ -2401,16 +2460,16 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
   flex: none;
   display: grid;
   place-items: center;
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: 0.7rem;
-  background: radial-gradient(circle at 34% 28%, rgba(228, 194, 130, 0.22) 0%, rgba(228, 194, 130, 0.07) 70%);
-  box-shadow: inset 0 0 0 1px rgba(228, 194, 130, 0.26);
+  width: 2.7rem;
+  height: 2.7rem;
+  border-radius: 0.78rem;
+  background: radial-gradient(circle at 34% 26%, rgba(255, 226, 164, 0.3) 0%, rgba(228, 194, 130, 0.08) 72%);
+  box-shadow: inset 0 0 0 1px rgba(228, 194, 130, 0.3), inset 0 1px 0 rgba(255, 240, 206, 0.2);
   color: var(--oro);
 }
 .aa-amb-riga-t {
   font-family: var(--font-display);
-  font-size: 1.14rem;
+  font-size: 1.18rem;
   line-height: 1.2;
   color: var(--panna);
 }
@@ -2421,6 +2480,6 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
 }
 .aa-amb-freccia { color: rgba(228, 194, 130, 0.55); }
 @media (prefers-reduced-motion: reduce) {
-  .aa-amb-punto, .aa-amb-riga { animation: none; opacity: 1; }
+  .aa-amb-punto, .aa-amb-riga, .aa-amb-banda::before { animation: none; opacity: 1; }
   .aa-amb-punto.is-here .aa-amb-anello, .aa-amb-punto.is-glow .aa-amb-anello { animation: none; }
 }

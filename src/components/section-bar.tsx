@@ -274,6 +274,7 @@ export function SectionBar({ path, search, hide = [], onSearch, canArrange = fal
                             style={{ left: `${spots[s.id].x * 100}%`, top: `${(spots[s.id].y / SCENE_SCALE) * 100}%`, ["--d" as string]: `${120 + i * 70}ms` } as CSSProperties}
                           >
                             <span aria-hidden className="aa-amb-anello" />
+                            <span aria-hidden className="aa-amb-filo" />
                             <span className="aa-amb-nome">
                               <Glyph name={s.icon} size={15} className="aa-amb-nome-i shrink-0" />
                               {s.label}
@@ -282,7 +283,10 @@ export function SectionBar({ path, search, hide = [], onSearch, canArrange = fal
                         ) : null,
                       )}
                     </div>
-                    <p className="aa-amb-didascalia">{st.sub}</p>
+                    <p className="aa-amb-didascalia">
+                      <span aria-hidden className="aa-amb-fregio" />
+                      {st.sub}
+                    </p>
                     {sparse.length ? (
                       <>
                         <ul className="grid gap-2">
@@ -299,7 +303,7 @@ export function SectionBar({ path, search, hide = [], onSearch, canArrange = fal
                                 style={{ ["--d" as string]: `${200 + i * 36}ms` } as CSSProperties}
                               >
                                 <span className="aa-amb-piastrella">
-                                  <Glyph name={s.icon} size={21} />
+                                  <Glyph name={s.icon} size={22} />
                                 </span>
                                 <span className="min-w-0 flex-1">
                                   <span className="aa-amb-riga-t block truncate">{s.label}</span>

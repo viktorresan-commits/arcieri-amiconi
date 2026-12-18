@@ -40,10 +40,10 @@ export const SECTION_SPOTS: Record<StationId, Record<string, Spot>> = {
   },
   // il campo tornei: i tendoni, le coppe, la bacheca degli elenchi, gli stendardi
   gareggia: {
-    gare: { x: 0.52, y: 0.3 },
-    classifiche: { x: 0.49, y: 0.45 },
-    calendario: { x: 0.8, y: 0.6 },
-    sfide: { x: 0.22, y: 0.66 },
+    gare: { x: 0.66, y: 0.33 },
+    classifiche: { x: 0.54, y: 0.47 },
+    sfide: { x: 0.13, y: 0.52 },
+    calendario: { x: 0.8, y: 0.65 },
   },
   // lo studio: la banderuola, la libreria, il cannocchiale, il mappamondo, il manoscritto
   impara: {
