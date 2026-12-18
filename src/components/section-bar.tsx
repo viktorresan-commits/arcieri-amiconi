@@ -231,8 +231,8 @@ export function SectionBar({ path, search, hide = [], onSearch, canArrange = fal
                 <div className={cx("relative flex items-center gap-3", scena ? "aa-scena-testa px-3.5 pb-3 pt-[calc(env(safe-area-inset-top)+0.6rem)]" : "mb-3.5")}>
                   <AppIcon name={st.icon} size={50} enamel={st.enamel} />
                   <div className="min-w-0 flex-1">
-                    <p className="font-display text-[2rem] leading-none text-white">{st.title}</p>
-                    <p className="mt-0.5 truncate text-[0.8rem] text-white/70">{st.sub}</p>
+                    <p className={cx("font-display leading-none text-white", scena ? "text-[2.05rem]" : "text-[2rem]")}>{st.title}</p>
+                    {scena ? null : <p className="mt-0.5 truncate text-[0.8rem] text-white/70">{st.sub}</p>}
                     {arrange ? (
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         <button type="button" onClick={() => void saveForAll()} disabled={!dirty} className="rounded-full bg-white/[0.16] px-2.5 py-1 text-[0.66rem] font-semibold text-white disabled:opacity-45">Salva per tutti</button>
@@ -244,14 +244,14 @@ export function SectionBar({ path, search, hide = [], onSearch, canArrange = fal
                     ) : null}
                   </div>
                   {SECTION_SCENE[st.id] && !arrange ? (
-                    <button type="button" onClick={() => setSceneView((v) => !v)} aria-label={scena ? "Vedi le voci in elenco" : "Vedi le voci nell'ambiente"} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/[0.1] text-white">
+                    <button type="button" onClick={() => setSceneView((v) => !v)} aria-label={scena ? "Vedi le voci in elenco" : "Vedi le voci nell'ambiente"} className={cx("grid h-11 w-11 shrink-0 place-items-center rounded-full text-white", scena ? "aa-amb-tondo" : "bg-white/[0.1]")}>
                       <Glyph name={scena ? "grid" : "image"} size={19} />
                     </button>
                   ) : null}
-                  <button type="button" onClick={() => { setOpen(null); onSearch(); }} aria-label="Cerca fra tutte le voci" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/[0.1] text-white">
+                  <button type="button" onClick={() => { setOpen(null); onSearch(); }} aria-label="Cerca fra tutte le voci" className={cx("grid h-11 w-11 shrink-0 place-items-center rounded-full text-white", scena ? "aa-amb-tondo" : "bg-white/[0.1]")}>
                     <Glyph name="search" size={19} />
                   </button>
-                  <button type="button" onClick={() => setOpen(null)} aria-label="Chiudi" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/[0.1] text-white">
+                  <button type="button" onClick={() => setOpen(null)} aria-label="Chiudi" className={cx("grid h-11 w-11 shrink-0 place-items-center rounded-full text-white", scena ? "aa-amb-tondo" : "bg-white/[0.1]")}>
                     <Glyph name="close" size={19} />
                   </button>
                 </div>
@@ -274,16 +274,16 @@ export function SectionBar({ path, search, hide = [], onSearch, canArrange = fal
                           >
                             <span aria-hidden className="aa-amb-anello" />
                             <span className="aa-amb-nome">
-                              <AppIcon name={s.icon} size={17} enamel={st.enamel} />
+                              <Glyph name={s.icon} size={15} className="aa-amb-nome-i shrink-0" />
                               {s.label}
                             </span>
                           </Link>
                         ) : null,
                       )}
                     </div>
+                    <p className="aa-amb-didascalia">{st.sub}</p>
                     {sparse.length ? (
                       <>
-                        <p className="aa-amb-titolo">Tutto il resto</p>
                         <ul className="grid gap-2">
                           {sparse.map((s, i) => (
                             <li key={s.id}>
@@ -297,12 +297,14 @@ export function SectionBar({ path, search, hide = [], onSearch, canArrange = fal
                                 className={cx("aa-amb-riga", isHere(s) && "is-here")}
                                 style={{ ["--d" as string]: `${200 + i * 36}ms` } as CSSProperties}
                               >
-                                <AppIcon name={s.icon} size={38} enamel={st.enamel} />
-                                <span className="min-w-0 flex-1">
-                                  <span className="block truncate font-display text-[1.12rem] leading-tight text-white">{s.label}</span>
-                                  <span className="block truncate text-[0.78rem] leading-tight text-white/60">{s.hint}</span>
+                                <span className="aa-amb-piastrella">
+                                  <Glyph name={s.icon} size={21} />
                                 </span>
-                                <Glyph name="chevron" size={16} className="shrink-0 text-white/45" />
+                                <span className="min-w-0 flex-1">
+                                  <span className="aa-amb-riga-t block truncate">{s.label}</span>
+                                  <span className="aa-amb-riga-s block truncate">{s.hint}</span>
+                                </span>
+                                <Glyph name="chevron" size={16} className="aa-amb-freccia shrink-0" />
                               </Link>
                             </li>
                           ))}

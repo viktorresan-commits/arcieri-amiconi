@@ -2248,11 +2248,15 @@ html[data-motion="ridotta"] .aa-turn-in { animation: none; }
 svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
 @media (prefers-reduced-motion: reduce) { svg .aa-poi { animation: none; } }
 
-/* ---- la sezione come un banco di lavoro: dipinto largo in cima, voci sugli oggetti, elenco sotto ---- */
+/* ---- la sezione come un banco di lavoro: dipinto largo in cima, voci sugli oggetti, elenco sotto ----
+   Tutto nello stesso legno caldo: fondo bruno, fili d'oro, testo panna. Niente monete colorate: qui i
+   disegni sono a filo d'oro, come le incisioni sugli attrezzi. */
 .aa-tray-scena {
   display: flex;
   flex-direction: column;
-  background: #0b0f14;
+  background: #15100a;
+  --oro: #e4c282;
+  --panna: #f4e9d6;
 }
 /* dietro a tutto, il dipinto della sezione in piedi, smorzato */
 .aa-scena-box {
@@ -2264,15 +2268,23 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
   height: max(100dvh, calc(100vw / 0.5625));
   background-size: 100% 100%;
   background-repeat: no-repeat;
-  opacity: 0.3;
+  opacity: 0.26;
 }
 .aa-scena-velo {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(7, 10, 14, 0.82) 0%, rgba(7, 10, 14, 0.6) 30%, rgba(7, 10, 14, 0.78) 70%, rgba(7, 10, 14, 0.92) 100%);
+  background: linear-gradient(180deg, rgba(14, 10, 6, 0.9) 0%, rgba(16, 12, 7, 0.68) 28%, rgba(14, 10, 6, 0.84) 72%, rgba(10, 7, 4, 0.95) 100%);
 }
 .aa-scena-testa {
-  background: linear-gradient(180deg, rgba(7, 10, 14, 0.92) 0%, rgba(7, 10, 14, 0.72) 70%, rgba(7, 10, 14, 0) 100%);
+  background: linear-gradient(180deg, rgba(12, 9, 5, 0.94) 0%, rgba(12, 9, 5, 0.78) 68%, rgba(12, 9, 5, 0) 100%);
+}
+.aa-scena-testa .font-display { color: var(--panna); }
+.aa-scena-testa { border-bottom: 1px solid rgba(228, 194, 130, 0.16); }
+/* i tondi in alto: ghiera d'oro appena accennata */
+.aa-amb-tondo {
+  background: rgba(244, 233, 214, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(228, 194, 130, 0.3);
+  color: var(--panna);
 }
 .aa-amb-corpo {
   flex: 1;
@@ -2284,85 +2296,87 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
   aspect-ratio: 16 / 9;
   background-size: 100% 100%;
   background-repeat: no-repeat;
-  box-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.8), inset 0 -1px 0 rgba(255, 238, 196, 0.22);
+  box-shadow: 0 14px 30px -14px rgba(0, 0, 0, 0.9), inset 0 -1px 0 rgba(228, 194, 130, 0.28), inset 0 1px 0 rgba(228, 194, 130, 0.18);
 }
-.aa-amb-titolo {
-  margin: 1.1rem 0 0.5rem;
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.5);
+/* la riga sotto il dipinto, come la targhetta di un banco */
+.aa-amb-didascalia {
+  margin: 0.85rem 0 1rem;
+  text-align: center;
+  font-size: 0.78rem;
+  line-height: 1.3;
+  color: rgba(228, 194, 130, 0.72);
 }
-/* una voce sul dipinto: il cerchio sull'oggetto e accanto la targhetta con icona e nome */
+/* una voce sul dipinto: il cerchio sull'oggetto e accanto la targhetta con disegno e nome */
 .aa-amb-punto {
   position: absolute;
   display: flex;
   align-items: center;
-  gap: 0.3rem;
+  gap: 0.32rem;
   /* il punto è il centro del cerchio, non della targhetta: il cerchio deve stare sull'oggetto */
-  transform: translate(-0.75rem, -50%);
+  transform: translate(-0.72rem, -50%);
   opacity: 0;
   animation: aa-amb-in 0.44s cubic-bezier(0.22, 1, 0.36, 1) var(--d, 0ms) forwards;
 }
 .aa-amb-punto.is-dx {
   flex-direction: row-reverse;
-  transform: translate(calc(-100% + 0.75rem), -50%);
+  transform: translate(calc(-100% + 0.72rem), -50%);
+  animation-name: aa-amb-in-dx;
 }
 @keyframes aa-amb-in {
-  from { opacity: 0; transform: translate(-0.75rem, calc(-50% + 8px)); }
-  to { opacity: 1; transform: translate(-0.75rem, -50%); }
+  from { opacity: 0; transform: translate(-0.72rem, calc(-50% + 8px)); }
+  to { opacity: 1; transform: translate(-0.72rem, -50%); }
 }
-.aa-amb-punto.is-dx { animation-name: aa-amb-in-dx; }
 @keyframes aa-amb-in-dx {
-  from { opacity: 0; transform: translate(calc(-100% + 0.75rem), calc(-50% + 8px)); }
-  to { opacity: 1; transform: translate(calc(-100% + 0.75rem), -50%); }
+  from { opacity: 0; transform: translate(calc(-100% + 0.72rem), calc(-50% + 8px)); }
+  to { opacity: 1; transform: translate(calc(-100% + 0.72rem), -50%); }
 }
 .aa-amb-anello {
   flex: none;
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 1.44rem;
+  height: 1.44rem;
   border-radius: 999px;
-  border: 2px solid rgba(255, 244, 214, 0.95);
-  background: radial-gradient(circle at 50% 50%, rgba(255, 240, 198, 0.55) 0%, rgba(255, 238, 190, 0.1) 60%, rgba(255, 238, 190, 0) 75%);
-  box-shadow: 0 0 0 3px rgba(10, 14, 20, 0.45), 0 0 12px rgba(255, 226, 150, 0.55);
+  border: 1.5px solid rgba(244, 233, 214, 0.9);
+  background: radial-gradient(circle at 50% 50%, rgba(228, 194, 130, 0.5) 0%, rgba(228, 194, 130, 0.12) 58%, rgba(228, 194, 130, 0) 76%);
+  box-shadow: 0 0 0 3px rgba(12, 9, 5, 0.5), 0 0 12px rgba(228, 194, 130, 0.5);
 }
 .aa-amb-punto.is-here .aa-amb-anello,
 .aa-amb-punto.is-glow .aa-amb-anello {
-  animation: aa-amb-puls 2.4s ease-in-out infinite;
+  animation: aa-amb-puls 2.6s ease-in-out infinite;
 }
 @keyframes aa-amb-puls {
-  0%, 100% { box-shadow: 0 0 0 3px rgba(10, 14, 20, 0.45), 0 0 10px rgba(255, 220, 130, 0.6); }
-  50% { box-shadow: 0 0 0 3px rgba(10, 14, 20, 0.45), 0 0 22px rgba(255, 220, 130, 1); }
+  0%, 100% { box-shadow: 0 0 0 3px rgba(12, 9, 5, 0.5), 0 0 10px rgba(228, 194, 130, 0.5); }
+  50% { box-shadow: 0 0 0 3px rgba(12, 9, 5, 0.5), 0 0 20px rgba(228, 194, 130, 0.95); }
 }
 .aa-amb-punto:active .aa-amb-anello { transform: scale(0.9); }
-/* la targhetta: fondo scuro, bordo d'oro appena accennato, come le etichette del banco */
+/* la targhetta: legno scuro, filo d'oro, nome panna */
 .aa-amb-nome {
   display: flex;
   align-items: center;
-  gap: 0.3rem;
+  gap: 0.34rem;
   max-width: 10.5rem;
-  border-radius: 0.65rem;
-  background: rgba(10, 13, 18, 0.82);
-  padding: 0.22rem 0.5rem 0.22rem 0.34rem;
-  font-size: 0.76rem;
+  border-radius: 0.55rem;
+  background: linear-gradient(180deg, rgba(31, 22, 13, 0.9) 0%, rgba(20, 14, 8, 0.92) 100%);
+  padding: 0.26rem 0.52rem 0.26rem 0.4rem;
+  font-size: 0.78rem;
   font-weight: 600;
+  letter-spacing: 0.005em;
   line-height: 1.15;
-  color: #fff;
+  color: var(--panna);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  box-shadow: inset 0 0 0 1px rgba(255, 234, 186, 0.28), 0 2px 10px rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 0 0 1px rgba(228, 194, 130, 0.38), 0 3px 12px rgba(0, 0, 0, 0.55);
 }
-/* le altre voci, in elenco: icona, nome, una riga di spiegazione */
+.aa-amb-nome-i { color: var(--oro); }
+/* le altre voci, in elenco: disegno a filo d'oro, nome e una riga di spiegazione */
 .aa-amb-riga {
   display: flex;
   align-items: center;
-  gap: 0.7rem;
-  border-radius: 1rem;
-  background: rgba(255, 255, 255, 0.055);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-  padding: 0.6rem 0.75rem;
+  gap: 0.8rem;
+  border-radius: 0.95rem;
+  background: linear-gradient(180deg, rgba(58, 42, 26, 0.52) 0%, rgba(38, 27, 16, 0.52) 100%);
+  box-shadow: inset 0 0 0 1px rgba(228, 194, 130, 0.17);
+  padding: 0.68rem 0.8rem;
   opacity: 0;
   animation: aa-amb-riga 0.4s ease var(--d, 0ms) forwards;
 }
@@ -2370,8 +2384,31 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
 }
-.aa-amb-riga:active { background: color-mix(in srgb, var(--cat) 26%, rgba(255, 255, 255, 0.06)); }
-.aa-amb-riga.is-here { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cat) 70%, #fff); }
+.aa-amb-riga:active { background: linear-gradient(180deg, rgba(86, 62, 36, 0.6) 0%, rgba(58, 42, 26, 0.6) 100%); }
+.aa-amb-riga.is-here { box-shadow: inset 0 0 0 1px rgba(228, 194, 130, 0.55); }
+.aa-amb-piastrella {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.7rem;
+  background: radial-gradient(circle at 34% 28%, rgba(228, 194, 130, 0.22) 0%, rgba(228, 194, 130, 0.07) 70%);
+  box-shadow: inset 0 0 0 1px rgba(228, 194, 130, 0.26);
+  color: var(--oro);
+}
+.aa-amb-riga-t {
+  font-family: var(--font-display);
+  font-size: 1.14rem;
+  line-height: 1.2;
+  color: var(--panna);
+}
+.aa-amb-riga-s {
+  font-size: 0.79rem;
+  line-height: 1.25;
+  color: rgba(244, 233, 214, 0.52);
+}
+.aa-amb-freccia { color: rgba(228, 194, 130, 0.55); }
 @media (prefers-reduced-motion: reduce) {
   .aa-amb-punto, .aa-amb-riga { animation: none; opacity: 1; }
   .aa-amb-punto.is-here .aa-amb-anello, .aa-amb-punto.is-glow .aa-amb-anello { animation: none; }
