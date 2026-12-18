@@ -127,3 +127,43 @@ export function trackElbow(frames: ({ S: V3; E: V3; W: V3 } | null)[], a: number
   }
   return out;
 }
+
+/** quanto contano le lunghezze delle ossa rispetto al posto del gomito sullo schermo */
+const ELASTIC_LEN = (globalThis as { __elasticLen?: number }).__elasticLen ?? 1.5;
+/** quanto la profondità resta quella del punto di partenza (sul cerchio) */
+const ELASTIC_Z = 0.15;
+
+/**
+ * Gomito dove lo mostra il video, con ossa appena elastiche. Sul cerchio delle due ossa rigide il gomito finiva
+ * anche 5-9 cm sopra e avanti a quello del video quando spalla, gomito e polso letti non tornavano con le
+ * lunghezze (all'ancoraggio il polso è al viso, e l'avambraccio letto è più lungo di qualche centimetro): il
+ * braccio della corda si vedeva troppo alto. Qui si parte dal punto del cerchio (from: profondità e lato giusti,
+ * senza salti) e si cerca il punto che sta sullo schermo dove è il gomito letto (read) e tiene le due lunghezze
+ * quanto può: di solito le ossa cambiano del 3-8%, che non si vede, invece di spostare il gomito, che si vede.
+ */
+export function elasticElbow(S: V3, W: V3, read: V3, from: V3, a: number, b: number): V3 {
+  let E: V3 = [from[0], from[1], from[2]];
+  const step = 1 / (2 + 4 * ELASTIC_LEN);
+  for (let it = 0; it < 80; it++) {
+    const g: V3 = [2 * (E[0] - read[0]), 2 * (E[1] - read[1]), 2 * ELASTIC_Z * (E[2] - from[2])];
+    for (const [P, L] of [[S, a], [W, b]] as const) {
+      const v = sub(E, P);
+      const l = len(v);
+      if (l < 1e-6) continue;
+      const k = (2 * ELASTIC_LEN * (l - L)) / l;
+      g[0] += k * v[0];
+      g[1] += k * v[1];
+      g[2] += k * v[2];
+    }
+    E = [E[0] - step * g[0], E[1] - step * g[1], E[2] - step * g[2]];
+  }
+  // mai oltre il 12% di differenza su un osso: oltre, il video non è credibile e vale il cerchio
+  const ra = len(sub(E, S)) / a;
+  const rb = len(sub(E, W)) / b;
+  const worst = Math.max(Math.abs(ra - 1), Math.abs(rb - 1));
+  if (worst > 0.12) {
+    const t = 0.12 / worst;
+    E = [from[0] + (E[0] - from[0]) * t, from[1] + (E[1] - from[1]) * t, from[2] + (E[2] - from[2]) * t];
+  }
+  return E;
+}

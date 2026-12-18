@@ -338,7 +338,9 @@ export const POSES = {
   /** mano dell'arco: dita rilassate attorno all'impugnatura, pollice morbido in avanti */
   bow: { fingers: [[40, 55, 25, 2], [48, 60, 28, 0], [54, 62, 28, -2], [60, 62, 28, -4]], thumb: [25, 5, 10, 8] } as FingerPose,
   /** pinza mediterranea: tre dita agganciate alla prima falange, mignolo raccolto, pollice rilassato */
-  hook: { fingers: [[14, 82, 48, 7], [14, 86, 48, -2], [18, 86, 48, -5], [55, 95, 60, -8]], thumb: [30, 18, 22, 20] } as FingerPose,
+  // Indice sopra la cocca, medio e anulare sotto (tra indice e medio lo spazio della cocca); mignolo e pollice non
+  // toccano la corda: piegati nel palmo, dietro, uno verso l'altro
+  hook: { fingers: [[14, 82, 48, 9], [14, 86, 48, -2], [18, 86, 48, -4], [78, 100, 62, -6]], thumb: [70, -30, 70, 60] } as FingerPose,
   /** mano libera, rilassata */
   free: { fingers: [[14, 22, 12, 2], [16, 26, 12, 0], [18, 28, 12, -2], [22, 30, 14, -4]], thumb: [10, 6, 8, 8] } as FingerPose,
 };

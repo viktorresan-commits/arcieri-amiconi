@@ -6,6 +6,7 @@
  * che lo porta dalla posa di riposo alla posa del video (osso per osso, con la torsione presa dalla
  * mano, dal gomito e dai piedi). La deformazione la fa la scheda grafica.
  */
+import { elasticElbow } from "./elbow-track";
 import { drawLineWeight } from "./draw-line-weight";
 import { v3, type Build, type V3 } from "./anatomy-model";
 import type { Hand } from "./pose-analysis";
@@ -555,6 +556,10 @@ function armLengths(meta: BodyMeta, J: Record<number, V3>, drawLine?: { side: 11
       }
       E = at(best);
       if (em) em.next[sh] = { off: sub(E, Et), at: E };
+      // sullo schermo il gomito torna dove lo mostra il video, con ossa appena elastiche (vedi elasticElbow)
+      // (a braccio quasi teso no: lì la piega la decide nearStraightRadius, e sfumando non c'è scalino)
+      const bentK = Math.max(0, Math.min(1, (0.92 - d / (a + b)) / 0.1));
+      if (bentK > 0) E = lerp(E, elasticElbow(S, W, E0, E, a, b), bentK * bentK * (3 - 2 * bentK));
     }
     if (len(sub(E, E0)) < 1e-4) continue;
     if (out === J) out = { ...J };

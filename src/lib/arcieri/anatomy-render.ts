@@ -2652,10 +2652,22 @@ function atlasHandsFromRig(meta: BodyMeta, mats: Float32Array, hands: RigPose[],
     const e1a = v3.norm(v3.sub(cf.K, Wa));
     const e2a = v3.norm(v3.sub(cf.X, v3.mul(e1a, v3.dot(cf.X, e1a))));
     const e3a = v3.cross(e1a, e2a);
-    const e1r = v3.norm(v3.sub(h.K, h.W));
+    // Le nocche dell'atlante (cf.K) sono il centro della fila, tra medio e anulare; quelle della mano vera (h.K)
+    // la nocca del medio. Messe una sull'altra, la mano dei muscoli stava mezzo dito più verso l'indice di quella
+    // vera: sulla corda il medio finiva sopra la cocca con l'indice. Si prende sulla fila della mano vera lo
+    // stesso punto dell'atlante
+    const ixA = meta.rest[s === "L" ? "19" : "20"] as V3 | undefined;
+    const pkA = meta.rest[s === "L" ? "17" : "18"] as V3 | undefined;
+    let hK = h.K;
+    if (ixA && pkA && h.heads[4] && h.heads[13]) {
+      const row = v3.sub(ixA, pkA);
+      const tA = Math.max(0, Math.min(1, v3.dot(v3.sub(cf.K, pkA), row) / Math.max(1e-9, v3.dot(row, row))));
+      hK = v3.add(h.heads[13], v3.mul(v3.sub(h.heads[4], h.heads[13]), tA));
+    }
+    const e1r = v3.norm(v3.sub(hK, h.W));
     const e2r = v3.norm(v3.sub(h.X, v3.mul(e1r, v3.dot(h.X, e1r))));
     const e3r = v3.cross(e1r, e2r);
-    const sc = v3.len(v3.sub(h.K, h.W)) / Math.max(1e-6, v3.len(v3.sub(cf.K, Wa)));
+    const sc = v3.len(v3.sub(hK, h.W)) / Math.max(1e-6, v3.len(v3.sub(cf.K, Wa)));
     const T = [0, 1, 2].flatMap((i) => [0, 1, 2].map((j) => sc * (e1r[i] * e1a[j] + e2r[i] * e2a[j] + e3r[i] * e3a[j])));
     const Tt = v3.sub(h.W, [T[0] * Wa[0] + T[1] * Wa[1] + T[2] * Wa[2], T[3] * Wa[0] + T[4] * Wa[1] + T[5] * Wa[2], T[6] * Wa[0] + T[7] * Wa[1] + T[8] * Wa[2]]);
     const mv = (r: number[], p: V3): V3 => [r[0] * p[0] + r[1] * p[1] + r[2] * p[2], r[3] * p[0] + r[4] * p[1] + r[5] * p[2], r[6] * p[0] + r[7] * p[1] + r[8] * p[2]];

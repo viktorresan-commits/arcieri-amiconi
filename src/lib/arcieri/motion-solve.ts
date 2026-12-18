@@ -15,7 +15,7 @@
 //  - arco come corpo rigido: asse, direzione e lunghezza filtrati, freccia incoccata senza sfarfallio.
 import { armBonesSeen } from "./arm-bones";
 import { minReach, reachPushes, spreadPush } from "./elbow-reach";
-import { trackElbow } from "./elbow-track";
+import { elasticElbow, trackElbow } from "./elbow-track";
 import { torsoLengthOf, torsoShift } from "./torso-rigid";
 import { elbowStrain, torsoOf } from "./anatomy-body";
 import { rigidShoulders, shoulderWidthOf } from "./shoulder-rigid";
@@ -1446,7 +1446,10 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
       const Jf = J[i];
       const W = Jf[a.hb] && Jf[a.hb + 5] && Jf[a.hb + 17] ? Jf[a.hb] : Jf[a.wr];
       const w = clamp01((0.9 - v3.len(v3.sub(W, Jf[a.sh])) / (UA + FA)) / 0.08);
-      Jf[a.el] = v3.lerp(Jf[a.el], E[i]!, w * w * (3 - 2 * w));
+      // sul cerchio per profondità e lato, ma sullo schermo dove lo mostra il video (ossa appena elastiche)
+      const ww = w * w * (3 - 2 * w);
+      const onRing = v3.lerp(Jf[a.el], E[i]!, ww);
+      Jf[a.el] = v3.lerp(onRing, elasticElbow(Jf[a.sh], W, Jf[a.el], onRing, UA, FA), ww);
     }
   }
   dbg?.("final", J);
