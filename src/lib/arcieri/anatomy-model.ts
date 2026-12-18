@@ -25,6 +25,8 @@ export type Part = {
   id?: string;
   /** arco e freccia: «real» = il modello vero (quando è caricato), «proc» = quello disegnato a tubi (finché no) */
   alt?: "real" | "proc";
+  /** arco vero: flettenti piegati dalla trazione [angolo in punta, inizio del tratto, lunghezza del tratto, centro] */
+  bend?: number[];
 };
 
 /**
@@ -33,6 +35,41 @@ export type Part = {
  * dal lato della finestra (+x per un destro).
  */
 const SAMIK = { half: 0.776, grip: [0, 0.012, 0] as V3, tipA: [-0.001, 0.825, -0.128] as V3, tipB: [0, -0.727, -0.128] as V3, rest: [0.005, 0.072, 0.0] as V3 };
+/** il flettente comincia a piegarsi a questa distanza dal centro dell'arco (m): il riser e l'attacco restano rigidi */
+const LIMB_ROOT = 0.25;
+/**
+ * Flettente piegato: un punto dell'arco (y lungo l'arco dal centro, z verso il bersaglio) quando il tratto oltre
+ * `root` si curva ad arco di cerchio verso l'arciere fino all'angolo `alpha` in punta (`limb` = lunghezza del
+ * tratto che si piega). Stessa formula nel disegno dell'arco vero (anatomy-render, uBend).
+ */
+export function bendLimb(y: number, z: number, alpha: number, root: number, limb: number): [number, number] {
+  const l = Math.abs(y) - root;
+  if (alpha === 0 || l <= 0 || limb <= 0) return [y, z];
+  const k = alpha / limb;
+  const a = k * l;
+  const sg = y < 0 ? -1 : 1;
+  return [sg * (root + Math.sin(a) / k + z * Math.sin(a)), -(1 - Math.cos(a)) / k + z * Math.cos(a)];
+}
+/**
+ * Quanto si piegano i flettenti perché la corda resti lunga `rope` (non si allunga: tirando, sono i flettenti a
+ * venire indietro). `tips(alpha)` dà i due puntali; torna 0 se anche a flettenti fermi la corda è lenta.
+ */
+export function limbBend(tips: (alpha: number) => [V3, V3], nock: V3, rope: number): number {
+  const over = (a: number) => {
+    const [p, q] = tips(a);
+    return len(sub(p, nock)) + len(sub(q, nock)) - rope;
+  };
+  if (over(0) <= 0) return 0;
+  let lo = 0;
+  let hi = 1.1;
+  if (over(hi) > 0) return hi;
+  for (let i = 0; i < 24; i++) {
+    const m = (lo + hi) / 2;
+    if (over(m) > 0) lo = m;
+    else hi = m;
+  }
+  return (lo + hi) / 2;
+}
 /** freccia di legno vera: lunghezza dalla cocca alla punta */
 const WOOD_ARROW_LEN = 0.742;
 export type Hud = {
@@ -1138,7 +1175,18 @@ export function buildModel(lm: Landmark[], aspect: number, hand: Hand, gear: Gea
     }
   }
   // flettenti curvati verso il bersaglio (davanti alla presa), corda dietro
-  const curve = (s: number): V3 => add(add(grip, mul(n, half * s)), mul(u, 0.02 - 0.13 * s * s));
+  // La corda non si allunga: tirando, i flettenti si piegano verso l'arciere quanto basta perché la corda resti
+  // lunga come ad arco armato (da puntale a puntale). Prima l'arco era rigido e la corda in trazione si
+  // allungava di un quarto
+  const curve0 = (s: number): [number, number] => [half * s, 0.02 - 0.13 * s * s];
+  const stickRoot = Math.min(0.1, half * 0.2);
+  const curveAt = (s: number, alpha: number): V3 => {
+    const [y0, z0] = curve0(s);
+    const [y, z] = bendLimb(y0, z0, alpha, stickRoot, half - stickRoot);
+    return add(add(grip, mul(n, y)), mul(u, z));
+  };
+  const stickBend = limbBend((a) => [curveAt(1, a), curveAt(-1, a)], nock, len(sub(curveAt(1, 0), curveAt(-1, 0))));
+  const curve = (s: number): V3 => curveAt(s, stickBend);
   const steps = 44;
   for (let i = 0; i < steps; i++) {
     const s0 = -1 + (2 * i) / steps;
@@ -1168,7 +1216,16 @@ export function buildModel(lm: Landmark[], aspect: number, hand: Hand, gear: Gea
   // l'arco si allunga solo in lunghezza: lo spessore del riser (l'impugnatura nella mano) resta quello vero
   const bowO = sub(grip, add(mul(bowXm, SAMIK.grip[0]), add(mul(n, SAMIK.grip[1] * sBow), mul(u, SAMIK.grip[2]))));
   const bowPl = place(bowO, bowXm, n, u, 1, sBow, 1);
-  const realPart = (mesh: GearMesh, pl: { m: Float32Array; nm: Float32Array }, color: V3) => parts.push({ mesh, m: pl.m, nm: pl.nm, color, mode: 3, alpha: 1, act: 0, layer: "arco", alt: "real" });
+  const onBow0 = (q: V3): V3 => add(bowO, add(mul(bowXm, q[0]), add(mul(n, q[1] * sBow), mul(u, q[2]))));
+  // centro dell'arco vero (a metà tra i puntali) e tratto dei flettenti che si piega
+  const bowMid = (SAMIK.tipA[1] + SAMIK.tipB[1]) / 2;
+  const bowLimb = (SAMIK.tipA[1] - SAMIK.tipB[1]) / 2 - LIMB_ROOT;
+  const bentTip = (q: V3, alpha: number): V3 => {
+    const [y, z] = bendLimb(q[1] - bowMid, q[2], alpha, LIMB_ROOT, bowLimb);
+    return onBow0([q[0], y + bowMid, z]);
+  };
+  const realBend = bowStick ? 0 : limbBend((a) => [bentTip(SAMIK.tipA, a), bentTip(SAMIK.tipB, a)], nock, len(sub(onBow0(SAMIK.tipA), onBow0(SAMIK.tipB))));
+  const realPart = (mesh: GearMesh, pl: { m: Float32Array; nm: Float32Array }, color: V3) => parts.push({ mesh, m: pl.m, nm: pl.nm, color, mode: 3, alpha: 1, act: 0, layer: "arco", alt: "real", bend: [realBend, LIMB_ROOT, bowLimb, bowMid] });
   if (!bowStick) {
     realPart("sbRiser", bowPl, [0.4, 0.25, 0.12]);
     realPart("sbLight", bowPl, [0.33, 0.19, 0.09]);
@@ -1176,7 +1233,7 @@ export function buildModel(lm: Landmark[], aspect: number, hand: Hand, gear: Gea
   }
   const onBow = (q: V3): V3 => add(bowO, add(mul(bowXm, q[0]), add(mul(n, q[1] * sBow), mul(u, q[2]))));
   for (const tq of bowStick ? [] : [SAMIK.tipA, SAMIK.tipB]) {
-    parts.push({ ...seg(onBow(tq), nock, 0.0022, 0.0022, 1.0), mesh: "tube", color: [0.95, 0.95, 0.9], mode: 3, alpha: 0.9, act: 0, layer: "arco", alt: "real", id: "corda" });
+    parts.push({ ...seg(bentTip(tq, realBend), nock, 0.0022, 0.0022, 1.0), mesh: "tube", color: [0.95, 0.95, 0.9], mode: 3, alpha: 0.9, act: 0, layer: "arco", alt: "real", id: "corda" });
   }
   // freccia: incoccata quando le dita sono sulla corda (in trazione o pronte a tirare)
   const nocked = bowPre ? !loose && bowPre.nocked : rawBow.nocked;

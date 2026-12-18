@@ -880,11 +880,29 @@ function loadGearBin(): Promise<GearGeo[] | null> {
 }
 
 /* attrezzatura vera (arco, freccia): materiali propri, con la stessa luce da studio del corpo */
+const NO_BEND = [0, 0, 1, 0];
 const GVS = `
 attribute vec3 aP; attribute vec3 aN; attribute vec2 aUV;
 uniform mat4 uVP; uniform mat4 uM; uniform mat3 uNM;
+// flettenti piegati dalla trazione: angolo in punta, inizio del tratto che si piega, sua lunghezza, centro dell'arco
+// (stessa formula di bendLimb in anatomy-model: la corda arriva ai puntali piegati)
+uniform vec4 uBend;
 varying vec3 vW; varying vec3 vN; varying vec3 vO; varying vec2 vUV;
-void main(){ vec4 w = uM * vec4(aP, 1.0); vW = w.xyz; vN = normalize(uNM * aN); vO = aP; vUV = aUV; gl_Position = uVP * w; }`;
+void main(){
+  vec3 p = aP; vec3 nn = aN;
+  float yl = p.y - uBend.w;
+  float l = abs(yl) - uBend.y;
+  if (uBend.x != 0.0 && l > 0.0) {
+    float sg = yl < 0.0 ? -1.0 : 1.0;
+    float k = uBend.x / uBend.z;
+    float a = k * l; float sa = sin(a); float ca = cos(a);
+    p.y = uBend.w + sg * (uBend.y + sa / k + p.z * sa);
+    p.z = -(1.0 - ca) / k + aP.z * ca;
+    float ny = nn.y * sg;
+    nn = vec3(nn.x, sg * (ny * ca + nn.z * sa), -ny * sa + nn.z * ca);
+  }
+  vec4 w = uM * vec4(p, 1.0); vW = w.xyz; vN = normalize(uNM * nn); vO = aP; vUV = aUV; gl_Position = uVP * w;
+}`;
 const GFS = `${PREC}
 varying vec3 vW; varying vec3 vN; varying vec3 vO; varying vec2 vUV;
 uniform vec3 uEye; uniform vec3 uColor; uniform float uKind; uniform sampler2D uTex;
@@ -1010,6 +1028,7 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
     aN: gl.getAttribLocation(gprog, "aN"),
     aUV: gl.getAttribLocation(gprog, "aUV"),
     uVP: gl.getUniformLocation(gprog, "uVP"),
+    uBend: gl.getUniformLocation(gprog, "uBend"),
     uM: gl.getUniformLocation(gprog, "uM"),
     uNM: gl.getUniformLocation(gprog, "uNM"),
     uEye: gl.getUniformLocation(gprog, "uEye"),
@@ -1709,6 +1728,7 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
       gl.uniformMatrix3fv(gloc.uNM, false, p.nm);
       gl.uniform3fv(gloc.uColor, p.color);
       gl.uniform1f(gloc.uKind, GEAR_KIND[p.mesh as GearMesh] ?? 0);
+      gl.uniform4fv(gloc.uBend, p.bend ?? NO_BEND);
       gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, 0);
     }
     if (gloc.aUV >= 0) gl.disableVertexAttribArray(gloc.aUV);
