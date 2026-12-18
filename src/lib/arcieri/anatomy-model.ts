@@ -99,6 +99,15 @@ const halfFromInches = (inch: number) => (inch * 0.0254 * 0.94) / 2;
  * Tipo di arco disegnato: gli archi «a bastone» (longbow, storico, flatbow, asiatico) sono un legno solo, senza
  * impugnatura sagomata né finestra; gli altri usano il ricurvo vero. Lo sceglie l'arciere nell'analisi.
  */
+/** di profilo, quanto l'angolo della bocca sta dietro il davanti delle labbra (m) */
+export const MOUTH_BACK = 0.022;
+/** mano della corda in presa: dal polso al punto dove le dita agganciano la corda, per un avambraccio di 25,5 cm (m) */
+export const HOOK_REACH = 0.155;
+let debugMarks = false;
+/** solo per il banco di prova: palline sui punti letti */
+export function setDebugMarks(on: boolean) {
+  debugMarks = on;
+}
 let bowStick = false;
 export function isStickBow(kind: string | null | undefined) {
   return kind === "longbow" || kind === "storico" || kind === "flatbow" || kind === "asiatico";
@@ -1112,7 +1121,10 @@ export function buildModel(lm: Landmark[], aspect: number, hand: Hand, gear: Gea
       const out = mul(norm(cross(u0, upH)), hand === "destro" ? 1 : -1);
       // sotto il mento (ancoraggio basso visto nel video): la corda tocca il centro del mento, appena davanti
       const chin = J[9] && J[10] ? add(lerp(J[9], J[10], 0.5), [0, -0.05, 0]) : null;
-      const target = pre?.anchor === "mento" && chin ? add(chin, mul(u0, 0.012)) : add(corner, add(mul(out, 0.014), add(mul(upH, -0.014), mul(u0, 0.009))));
+      // viso di profilo rispetto alla camera: l'angolo della bocca letto sta sul davanti delle labbra, quello vero
+      // un paio di centimetri più indietro (MOUTH_BACK)
+      const back = mul(norm([u0[0], 0, u0[2]]), -MOUTH_BACK * Math.abs(norm([u0[0], 0, u0[2]])[0]));
+      const target = pre?.anchor === "mento" && chin ? add(add(chin, mul(u0, 0.012)), back) : add(add(corner, add(mul(out, 0.014), add(mul(upH, -0.014), mul(u0, 0.009)))), back);
       // solo con la mano davvero alla bocca nel video: chi ancora più in basso (al collo, sotto l'orecchio) ha la
       // cocca dove sono le dita, e tirarla verso la bocca la faceva saltare tra due posti a ogni fotogramma
       const atMouth = Math.max(0, Math.min(1, (0.45 - (mm?.handFace ?? 0)) / 0.15));
@@ -1280,6 +1292,21 @@ export function buildModel(lm: Landmark[], aspect: number, hand: Hand, gear: Gea
     parts.push({ mesh: "arTrim", m: arPl.m, nm: arPl.nm, color: [0.78, 0.6, 0.38], mode: 3, alpha: 1, act: 0, layer: "arco", alt: "real" });
   }
 
+  if (debugMarks) {
+    // banco di prova: palline sui punti letti (naso bianco, angoli della bocca gialli, punta dell'indice verde,
+    // polso blu, cocca rossa) per confrontarli con la mano e la testa disegnate
+    const mark = (p: V3 | undefined, color: V3) => {
+      if (p) parts.push({ mesh: "sphere", ...ell(p, 0.006, 0.006, 0.006), color, mode: 3, alpha: 1, act: 0, layer: "arco" });
+    };
+    const hb = hand === "destro" ? 54 : 33;
+    mark(J[0], [1, 1, 1]);
+    mark(J[9], [1, 0.9, 0]);
+    mark(J[10], [1, 0.9, 0]);
+    mark(J[hb + 8], [0, 1, 0]);
+    mark(J[hb + 5], [0, 0.6, 0]);
+    mark(J[hand === "destro" ? 16 : 15], [0, 0.3, 1]);
+    mark(nock, [1, 0, 0]);
+  }
   // mano della corda in presa (pinza mediterranea) solo quando tira: con l'arco alzato e le dita sulla corda, o
   // all'ancoraggio. A riposo (arco giù, prima dell'alzata) la mano resta come nel video, rilassata
   const hookK = nocked && onString ? Math.max(0, Math.min(1, (aimed.raised - 0.25) / 0.3)) : 0;

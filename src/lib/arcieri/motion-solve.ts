@@ -21,7 +21,7 @@ import { elbowStrain, torsoOf } from "./anatomy-body";
 import { rigidShoulders, shoulderWidthOf } from "./shoulder-rigid";
 import { shotGate } from "./shot-gate";
 import { smoothDepth } from "./depth-smooth";
-import { boneLen, bodyPoints, buildModel, imageFrame, keepArmsOut, planarScale, torsoSpan, v3, type BoneCal, type BowPose, type PlanarFix, type PrePose, type V3 } from "./anatomy-model";
+import { HOOK_REACH, MOUTH_BACK, boneLen, bodyPoints, buildModel, imageFrame, keepArmsOut, planarScale, torsoSpan, v3, type BoneCal, type BowPose, type PlanarFix, type PrePose, type V3 } from "./anatomy-model";
 import type { Gear, Hand, Landmark } from "./pose-analysis";
 
 export type SolveFrame = { t: number; lm: Landmark[] | null; gear: Gear | null; /** dentro un tiro (dall'alzata al rilascio): la freccia è sulla corda */ armed?: boolean };
@@ -1255,12 +1255,26 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
       // l'angolo della bocca: dal centro della bocca 2,5 cm verso la corda, la punta dell'indice appena fuori.
       // Ancoraggio sotto la bocca: l'indice passa sotto il mento, poco di lato
       const mouthC = v3.lerp(mc, mo, 0.5);
-      const target = lowAnchor ? v3.add(v3.add(mouthC, v3.mul(latN, 0.014)), [0, -0.048, 0]) : v3.add(mouthC, v3.mul(latN, 0.031));
-      const d = v3.sub(target, tip);
-      const dist = v3.len(d);
+      const target0 = lowAnchor ? v3.add(v3.add(mouthC, v3.mul(latN, 0.014)), [0, -0.048, 0]) : v3.add(mouthC, v3.mul(latN, 0.031));
+      // Con il viso di profilo rispetto alla camera l'angolo nascosto della bocca non si vede e i due angoli
+      // letti finiscono sul davanti delle labbra: l'angolo vero sta un paio di centimetri più indietro (verso
+      // l'orecchio). Senza questo le dita e la corda finivano davanti al naso invece che all'angolo della bocca
+      const target = v3.sub(target0, v3.mul(aimH, MOUTH_BACK * Math.abs(aimH[0])));
+      const dist = v3.len(v3.sub(target, tip));
       const near = Math.max(0, Math.min(1, (0.14 - dist) / 0.06));
       const w = ct * near;
       if (w <= 0) continue;
+      // Quello che tocca il viso è il punto dove le dita agganciano la corda. La mano in presa è disegnata con
+      // le sue misure vere dal polso verso la cocca (HOOK_REACH), mentre nel video, vista di scorcio, è più
+      // corta: portando al viso la punta dell'indice letta, le dita disegnate e la corda finivano 3-4 cm davanti
+      // al naso. Si porta al viso il punto d'aggancio
+      const reach = HOOK_REACH * (a.fa / 0.255);
+      // in avanti lungo la linea di tiro (in piano); in altezza e di lato vale la punta dell'indice letta
+      const along = v3.dot(v3.sub(tip, Jf[a.wr]), aimH);
+      const hook = v3.add(tip, v3.mul(aimH, reach - along));
+      let d = v3.sub(target, hook);
+      const dl = v3.len(d);
+      if (dl > 0.09) d = v3.mul(d, 0.09 / dl);
       const mv = v3.mul(d, w);
       Jf[a.wr] = v3.add(Jf[a.wr], mv);
       for (const f of a.hand) if (Jf[f]) Jf[f] = v3.add(Jf[f], mv);
