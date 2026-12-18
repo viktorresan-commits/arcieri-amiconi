@@ -6,6 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { Link, useRouterState } from "@tanstack/react-router";
+import { SECTION_SCENE, SECTION_SPOTS } from "@/lib/arcieri/section-spots";
 import { SHORTCUTS, STATIONS, applyMenuLayout, currentShortcut, menuLayoutNow, moveShortcut, savedMenuLayout, sectionOf, useMenuLayout, type Shortcut, type StationId } from "@/lib/arcieri/shortcuts";
 import { saveMenuLayout } from "@/lib/arcieri/menu.api";
 import { useLocalState } from "@/lib/arcieri/local-store";
@@ -17,6 +18,8 @@ const MENU_LAST_KEY = "aa-menu-last";
 
 export function SectionBar({ path, search, hide = [], onSearch, canArrange = false }: { path: string; /** parametri dell'indirizzo: distinguono le voci che aprono la stessa pagina */ search?: unknown; /** voci che questa persona non può aprire */ hide?: string[]; /** apre la ricerca fra tutte le voci */ onSearch: () => void; /** il fondatore: tiene premuta un'icona e la sposta, poi salva per tutti */ canArrange?: boolean }) {
   const [open, setOpenRaw] = useState<StationId | null>(null);
+  // il riquadro della sezione: il dipinto a tutto schermo con le voci sugli oggetti, oppure le icone in fila
+  const [sceneView, setSceneView] = useLocalState<boolean>("aa-menu-scena", true);
   useMenuLayout();
   // ---- disposizione dei menu (solo il fondatore): tieni premuto, trascina, salva per tutti ----
   const [arrange, setArrange] = useState(false);
@@ -86,6 +89,10 @@ export function SectionBar({ path, search, hide = [], onSearch, canArrange = fal
   };
   const st = open ? STATIONS.find((x) => x.id === open) ?? null : null;
   const items = st ? SHORTCUTS.filter((s) => s.group === st.id && !hide.includes(s.id)) : [];
+  const spots = st ? SECTION_SPOTS[st.id] : undefined;
+  const scena = !!st && sceneView && !arrange && !!SECTION_SCENE[st.id];
+  /** voci senza un oggetto nel dipinto: restano in fila in fondo */
+  const sparse = scena && spots ? items.filter((s) => !spots[s.id]) : [];
   const pick = (s: Shortcut) => {
     if (navigator.vibrate) navigator.vibrate(8);
     setLastTouched((m) => (m[s.group] === s.id ? m : { ...m, [s.group]: s.id }));
@@ -195,22 +202,33 @@ export function SectionBar({ path, search, hide = [], onSearch, canArrange = fal
               <div
                 role="dialog"
                 aria-label={st.title}
-                className="aa-tray fixed inset-x-1.5 z-[36] rounded-[1.9rem] p-3.5 pb-4"
+                className={cx("aa-tray fixed z-[36]", scena ? "aa-tray-scena inset-0" : "inset-x-1.5 rounded-[1.9rem] p-3.5 pb-4")}
                 style={{
-                  bottom: "calc(env(safe-area-inset-bottom) + 4.9rem)",
+                  ...(scena
+                    ? {}
+                    : {
+                        bottom: "calc(env(safe-area-inset-bottom) + 4.9rem)",
+                        // sfumatura dall'alto verso il basso: colore della sezione in cima, scuro in fondo
+                        background: `linear-gradient(180deg, color-mix(in srgb, ${st.color} 46%, #131820) 0%, color-mix(in srgb, ${st.color} 22%, #10151c) 42%, color-mix(in srgb, ${st.color} 6%, #0b0f14) 78%, #090c10 100%)`,
+                      }),
                   ["--cat" as string]: st.color,
                   ["--at" as string]: `${anchor * 100}%`,
-                  // sfumatura dall'alto verso il basso: colore della sezione in cima, scuro in fondo
-                  background: `linear-gradient(180deg, color-mix(in srgb, ${st.color} 46%, #131820) 0%, color-mix(in srgb, ${st.color} 22%, #10151c) 42%, color-mix(in srgb, ${st.color} 6%, #0b0f14) 78%, #090c10 100%)`,
                 } as CSSProperties}
               >
+                {/* il dipinto della sezione, intero e a tutto schermo: le voci stanno sugli oggetti */}
+                {scena ? (
+                  <span aria-hidden className="absolute inset-0 overflow-hidden">
+                    <span className="aa-scena-box" style={{ backgroundImage: `url(${SECTION_SCENE[st.id]})` }} />
+                    <span className="aa-scena-velo" />
+                  </span>
+                ) : null}
                 {/* bersaglio decorativo nell'angolo, ritagliato dentro il riquadro (prima sporgeva sopra) */}
-                <span aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
+                <span aria-hidden className={cx("pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]", scena && "hidden")}>
                   <svg viewBox="0 0 200 200" className="absolute -right-12 -top-14 h-48 w-48 opacity-[0.12]">
                     {[96, 78, 60, 42, 24].map((r, k) => <circle key={r} cx="100" cy="100" r={r} fill="none" stroke="#fff" strokeWidth={k === 4 ? 10 : 6} />)}
                   </svg>
                 </span>
-                <div className="relative mb-3.5 flex items-center gap-3">
+                <div className={cx("relative flex items-center gap-3", scena ? "aa-scena-testa px-3.5 pb-3 pt-[calc(env(safe-area-inset-top)+0.6rem)]" : "mb-3.5")}>
                   <AppIcon name={st.icon} size={50} enamel={st.enamel} />
                   <div className="min-w-0 flex-1">
                     <p className="font-display text-[2rem] leading-none text-white">{st.title}</p>
@@ -225,6 +243,11 @@ export function SectionBar({ path, search, hide = [], onSearch, canArrange = fal
                       <p className="mt-1 text-[0.66rem] font-semibold text-white/70">{saveMsg}</p>
                     ) : null}
                   </div>
+                  {SECTION_SCENE[st.id] && !arrange ? (
+                    <button type="button" onClick={() => setSceneView((v) => !v)} aria-label={scena ? "Vedi le voci in elenco" : "Vedi le voci nell'ambiente"} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/[0.1] text-white">
+                      <Glyph name={scena ? "grid" : "image"} size={19} />
+                    </button>
+                  ) : null}
                   <button type="button" onClick={() => { setOpen(null); onSearch(); }} aria-label="Cerca fra tutte le voci" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/[0.1] text-white">
                     <Glyph name="search" size={19} />
                   </button>
@@ -232,7 +255,50 @@ export function SectionBar({ path, search, hide = [], onSearch, canArrange = fal
                     <Glyph name="close" size={19} />
                   </button>
                 </div>
-                <div className="relative grid max-h-[60dvh] grid-cols-3 gap-x-2 gap-y-4 overflow-y-auto px-0.5 pb-1 pt-1 [scrollbar-width:none]">
+                {scena && spots ? (
+                  <div className="pointer-events-none absolute inset-0 overflow-hidden">
+                    {/* ogni voce sta sul suo oggetto: il cerchio sull'oggetto, il nome appena sotto */}
+                    <span className="aa-scena-box aa-scena-punti">
+                      {items.map((s, i) =>
+                        spots[s.id] ? (
+                          <Link
+                            key={s.id}
+                            to={s.to as "/"}
+                            search={(s.search ?? {}) as never}
+                            hash={s.hash}
+                            data-sc={s.id}
+                            onClick={() => pick(s)}
+                            aria-current={isHere(s) ? "page" : undefined}
+                            className={cx("aa-amb-punto", spots[s.id].up && "is-su", isHere(s) && "is-here", glowId === s.id && "is-glow")}
+                            style={{ left: `${spots[s.id].x * 100}%`, top: `${spots[s.id].y * 100}%`, ["--d" as string]: `${90 + i * 45}ms` } as CSSProperties}
+                          >
+                            <span aria-hidden className="aa-amb-anello" />
+                            <span className={cx("aa-amb-nome", spots[s.id].x < 0.2 && "is-sx", spots[s.id].x > 0.72 && "is-dx")}>{s.label}</span>
+                          </Link>
+                        ) : null,
+                      )}
+                    </span>
+                    {sparse.length ? (
+                      <div className="pointer-events-auto absolute inset-x-0 bottom-0 flex flex-wrap justify-center gap-1.5 bg-gradient-to-t from-black/85 to-transparent px-3 pb-[calc(env(safe-area-inset-bottom)+5.3rem)] pt-6">
+                        {sparse.map((s) => (
+                          <Link
+                            key={s.id}
+                            to={s.to as "/"}
+                            search={(s.search ?? {}) as never}
+                            hash={s.hash}
+                            data-sc={s.id}
+                            onClick={() => pick(s)}
+                            className="flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1.5 text-[0.76rem] font-semibold text-white ring-1 ring-white/20"
+                          >
+                            <AppIcon name={s.icon} size={20} enamel={st.enamel} />
+                            {s.label}
+                          </Link>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+                <div className={cx("relative grid max-h-[60dvh] grid-cols-3 gap-x-2 gap-y-4 overflow-y-auto px-0.5 pb-1 pt-1 [scrollbar-width:none]", scena && "hidden")}>
                   {items.map((s, i) => (
                     <Link
                       key={s.id}

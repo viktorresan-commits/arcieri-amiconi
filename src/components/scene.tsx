@@ -3,8 +3,8 @@ import { sectionOf, type StationId } from "@/lib/arcieri/shortcuts";
 
 /**
  * Sfondo della sezione: un dipinto dello stesso mondo del campo di tiro in Casa, uno per sezione e nel suo colore.
- * Gli ambienti (postazione, campo, arena, sala della compagnia) sono scene larghe appoggiate in alto, come una
- * finestra sul mondo: sotto continua il colore della sezione
+ * Gli ambienti sono scene in piedi (9:16) a tutto schermo: gli stessi dipinti dove, aprendo la sezione dalla
+ * barra, si scelgono le voci toccando gli oggetti
  * (bottega dell'arco, radura di allenamento, banco degli strumenti, studio sul lago, torneo, biblioteca, cortile della compagnia).
  * I dipinti delle sezioni sono sobri e già scuri (crepuscolo, notte, interni): poche forme, grandi zone vuote dove sta il testo.
  * Le immagini sono già piccole: il telefono non deve sfocarle mentre apre la pagina.
@@ -15,13 +15,13 @@ export type SceneId = "home" | StationId;
 
 const FILE: Record<SceneId, string> = {
   home: "casa",
-  prepara: "ambiente-postazione",
-  allena: "ambiente-campo",
-  gareggia: "ambiente-arena",
-  impara: "ambiente-studio",
-  squadra: "ambiente-gilda",
+  prepara: "sezione-prepara",
+  allena: "sezione-allena",
+  gareggia: "sezione-gareggia",
+  impara: "sezione-impara",
+  squadra: "sezione-squadra",
 };
-/** ambienti: scene larghe, da appoggiare in alto (sotto continua il colore della sezione) */
+/** ambienti: la scena intera, a tutto schermo, appena smorzata perché il testo sopra si legga */
 const AMBIENTE: Partial<Record<SceneId, boolean>> = { prepara: true, allena: true, gareggia: true, impara: true, squadra: true };
 const url = (id: SceneId) => `/sfondi/${FILE[id]}.webp`;
 

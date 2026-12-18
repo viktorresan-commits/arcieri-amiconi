@@ -1016,13 +1016,10 @@ html[data-icons="sobrie"] .aa-appicon .aa-line { display: block !important; }
   /* i dipinti nuovi sono già scuri di loro: si mostrano pieni, il velo sopra è leggero */
   opacity: 1;
 }
-/* ambiente: la scena sta in alto, intera, e sfuma nel colore della sezione (come una finestra sul mondo) */
+/* ambiente: la scena intera a tutto schermo, smorzata perché il testo della pagina resti leggibile */
 .aa-scene-img[data-amb="1"] {
-  background-size: 118% auto;
   background-position: center top;
-  background-repeat: no-repeat;
-  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 52%, transparent 86%);
-  mask-image: linear-gradient(180deg, #000 0%, #000 52%, transparent 86%);
+  opacity: 0.5;
 }
 .aa-scene-veil {
   position: absolute;
@@ -2250,3 +2247,87 @@ html[data-motion="ridotta"] .aa-turn-in { animation: none; }
 /* Demone di Montelago: le poi di fuoco che girano attorno alla mano del giocoliere */
 svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
 @media (prefers-reduced-motion: reduce) { svg .aa-poi { animation: none; } }
+
+/* ---- il dipinto della sezione a tutto schermo, con le voci sugli oggetti ---- */
+/* la scena tiene le sue proporzioni (9:16) e copre lo schermo: così ogni voce resta sul suo oggetto */
+.aa-scena-box {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: max(100vw, calc(100dvh * 0.5625));
+  height: max(100dvh, calc(100vw / 0.5625));
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+.aa-scena-punti {
+  pointer-events: none;
+}
+.aa-tray-scena {
+  background: #0b0f14;
+}
+/* appena più scuro in alto e in basso: il titolo e la barra si leggono sempre */
+.aa-scena-velo {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(7, 10, 14, 0.72) 0%, rgba(7, 10, 14, 0.12) 18%, rgba(7, 10, 14, 0) 42%, rgba(7, 10, 14, 0.34) 88%, rgba(7, 10, 14, 0.6) 100%);
+}
+.aa-scena-testa {
+  background: linear-gradient(180deg, rgba(7, 10, 14, 0.78) 0%, rgba(7, 10, 14, 0.45) 62%, rgba(7, 10, 14, 0) 100%);
+}
+.aa-amb-punto {
+  pointer-events: auto;
+  position: absolute;
+  display: grid;
+  justify-items: center;
+  gap: 0.2rem;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  animation: aa-amb-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) var(--d, 0ms) forwards;
+}
+@keyframes aa-amb-in {
+  from { opacity: 0; transform: translate(-50%, calc(-50% + 10px)); }
+  to { opacity: 1; transform: translate(-50%, -50%); }
+}
+/* il cerchio sta sull'oggetto */
+.aa-amb-anello {
+  width: 2.35rem;
+  height: 2.35rem;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 244, 214, 0.92);
+  background: radial-gradient(circle at 50% 50%, rgba(255, 238, 190, 0.42) 0%, rgba(255, 238, 190, 0.12) 55%, rgba(255, 238, 190, 0) 72%);
+  box-shadow: 0 0 0 4px rgba(10, 14, 20, 0.38), 0 0 14px rgba(255, 226, 150, 0.5);
+}
+.aa-amb-punto.is-here .aa-amb-anello,
+.aa-amb-punto.is-glow .aa-amb-anello {
+  border-color: #ffe9b0;
+  box-shadow: 0 0 0 4px rgba(10, 14, 20, 0.38), 0 0 22px rgba(255, 220, 130, 0.9);
+  animation: aa-amb-puls 2.4s ease-in-out infinite;
+}
+@keyframes aa-amb-puls {
+  0%, 100% { box-shadow: 0 0 0 4px rgba(10, 14, 20, 0.38), 0 0 16px rgba(255, 220, 130, 0.65); }
+  50% { box-shadow: 0 0 0 4px rgba(10, 14, 20, 0.38), 0 0 26px rgba(255, 220, 130, 1); }
+}
+.aa-amb-punto:active .aa-amb-anello {
+  transform: scale(0.92);
+}
+/* il nome sotto il cerchio: verso l'interno quando l'oggetto sta sul bordo */
+.aa-amb-nome {
+  max-width: 8rem;
+  border-radius: 999px;
+  background: rgba(8, 11, 16, 0.74);
+  padding: 0.16rem 0.5rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.15;
+  color: #fff;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.45);
+}
+.aa-amb-nome.is-sx { transform: translateX(14%); }
+.aa-amb-nome.is-dx { transform: translateX(-34%); }
+/* nome sopra il cerchio: oggetti vicini fra loro o in fondo alla scena, dove sotto c'è la barra */
+.aa-amb-punto.is-su .aa-amb-nome { order: -1; }

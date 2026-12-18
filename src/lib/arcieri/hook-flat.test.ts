@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { flatToString } from "./hand-rig";
+import { flatToString } from "./hook-flat.ts";
 
 const norm = (v: [number, number, number]): [number, number, number] => {
   const l = Math.hypot(...v) || 1;
