@@ -1026,7 +1026,7 @@ html[data-icons="sobrie"] .aa-appicon .aa-line { display: block !important; }
   inset: 0;
   background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 45%, transparent) 0%, color-mix(in srgb, var(--bg) 12%, transparent) 34%, color-mix(in srgb, var(--bg) 26%, transparent) 70%, color-mix(in srgb, var(--bg) 62%, transparent) 100%);
 }
-html[data-motion="ridotta"] .aa-scene-layer, html[data-motion="ridotta"] .aa-amb-banda::before { animation: none; }
+html[data-motion="ridotta"] .aa-scene-layer, html[data-motion="ridotta"] .aa-amb-tela { animation: none; }
 @media (prefers-reduced-motion: reduce) { .aa-scene-layer { animation: none; } }
 html[data-scenes="no"] .aa-scene { display: none; }
 
@@ -2294,26 +2294,33 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
 /* il dipinto largo, intero: niente ritagli, così ogni oggetto resta al suo posto */
 .aa-amb-banda {
   position: relative;
-  /* in piedi, grande: ci si affaccia dentro al posto. Il dipinto (9:16) entra per intero in larghezza e
-     il riquadro ne mostra la parte alta */
-  aspect-ratio: 3 / 4;
+  /* in piedi, ma non così alto da spingere l'elenco sotto la piega: il dipinto (9:16) entra per intero in
+     larghezza e il riquadro ne mostra la parte alta. --tela è l'altezza del dipinto intero: i segni si
+     mettono su quella, così restano sull'oggetto qualunque sia l'altezza del riquadro */
+  height: clamp(15rem, 50dvh, 28rem);
   overflow: hidden;
-  background-size: 100% auto;
-  background-position: center top;
-  background-repeat: no-repeat;
   box-shadow: 0 16px 34px -16px rgba(0, 0, 0, 0.92), inset 0 1px 0 rgba(228, 194, 130, 0.22);
 }
-/* il dipinto respira piano: un carrello lentissimo, come se la stanza fosse viva */
-.aa-amb-banda::before {
-  content: "";
+/* la tela: larga quanto il riquadro, alta quanto chiede il dipinto. Respira piano, come se la stanza
+   fosse viva */
+.aa-amb-tela {
   position: absolute;
-  inset: 0;
-  background: inherit;
+  left: 0;
+  right: 0;
+  top: 0;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  /* il riquadro mostra la parte alta del dipinto, un filo piu' in giu' (--su, una per scena): così ci
+     stanno dentro anche gli oggetti di mezzo, la bilancia, il taccuino, la bacheca */
+  transform: translateY(var(--su, -8%));
+  transform-origin: 50% 30%;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
   animation: aa-amb-vivo 26s ease-in-out infinite alternate;
 }
 @keyframes aa-amb-vivo {
-  from { transform: scale(1); }
-  to { transform: scale(1.045); }
+  from { transform: translateY(var(--su, -8%)) scale(1); }
+  to { transform: translateY(var(--su, -8%)) scale(1.04); }
 }
 /* gli angoli si scuriscono: lo sguardo va al centro, come in una foto stampata bene */
 .aa-amb-banda::after {
@@ -2328,8 +2335,9 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
 .aa-amb-sfuma {
   position: absolute;
   inset: auto 0 0 0;
-  height: 22%;
-  background: linear-gradient(180deg, rgba(21, 16, 10, 0) 0%, rgba(21, 16, 10, 0.55) 55%, rgba(21, 16, 10, 0.97) 100%);
+  height: 10%;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(21, 16, 10, 0) 0%, rgba(21, 16, 10, 0.55) 50%, rgba(21, 16, 10, 0.97) 100%);
   z-index: 1;
 }
 /* la riga sotto il dipinto, come la targhetta di un banco */
@@ -2337,7 +2345,7 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
   display: block;
   width: 7.5rem;
   height: 9px;
-  margin: 0 auto 0.6rem;
+  margin: 0 auto 0.45rem;
   background:
     linear-gradient(90deg, rgba(228, 194, 130, 0) 0%, rgba(228, 194, 130, 0.5) 18%, rgba(228, 194, 130, 0.5) 38%, rgba(228, 194, 130, 0) 40%, rgba(228, 194, 130, 0) 60%, rgba(228, 194, 130, 0.5) 62%, rgba(228, 194, 130, 0.5) 82%, rgba(228, 194, 130, 0) 100%) center/100% 1px no-repeat,
     conic-gradient(from 45deg at 50% 50%, rgba(228, 194, 130, 0.85) 0 100%) center/7px 7px no-repeat;
@@ -2356,7 +2364,7 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
   background: radial-gradient(90% 40% at 50% 0%, rgba(255, 206, 128, 0.1) 0%, rgba(255, 206, 128, 0) 70%);
 }
 .aa-amb-didascalia {
-  margin: 0.95rem 0 1.05rem;
+  margin: 0.7rem 0 0.75rem;
   text-align: center;
   font-size: 0.82rem;
   line-height: 1.3;
@@ -2442,11 +2450,11 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
 .aa-amb-riga {
   display: flex;
   align-items: center;
-  gap: 0.85rem;
-  border-radius: 1.05rem;
+  gap: 0.75rem;
+  border-radius: 0.95rem;
   background: linear-gradient(180deg, rgba(66, 48, 29, 0.6) 0%, rgba(36, 26, 15, 0.6) 100%);
   box-shadow: inset 0 0 0 1px rgba(228, 194, 130, 0.2), inset 0 1px 0 rgba(255, 236, 194, 0.12), 0 6px 16px -10px rgba(0, 0, 0, 0.8);
-  padding: 0.78rem 0.85rem;
+  padding: 0.56rem 0.8rem;
   opacity: 0;
   animation: aa-amb-riga 0.4s ease var(--d, 0ms) forwards;
 }
@@ -2460,26 +2468,26 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
   flex: none;
   display: grid;
   place-items: center;
-  width: 2.7rem;
-  height: 2.7rem;
-  border-radius: 0.78rem;
+  width: 2.35rem;
+  height: 2.35rem;
+  border-radius: 0.68rem;
   background: radial-gradient(circle at 34% 26%, rgba(255, 226, 164, 0.3) 0%, rgba(228, 194, 130, 0.08) 72%);
   box-shadow: inset 0 0 0 1px rgba(228, 194, 130, 0.3), inset 0 1px 0 rgba(255, 240, 206, 0.2);
   color: var(--oro);
 }
 .aa-amb-riga-t {
   font-family: var(--font-display);
-  font-size: 1.18rem;
+  font-size: 1.06rem;
   line-height: 1.2;
   color: var(--panna);
 }
 .aa-amb-riga-s {
-  font-size: 0.79rem;
+  font-size: 0.75rem;
   line-height: 1.25;
   color: rgba(244, 233, 214, 0.52);
 }
 .aa-amb-freccia { color: rgba(228, 194, 130, 0.55); }
 @media (prefers-reduced-motion: reduce) {
-  .aa-amb-punto, .aa-amb-riga, .aa-amb-banda::before { animation: none; opacity: 1; }
+  .aa-amb-punto, .aa-amb-riga, .aa-amb-tela { animation: none; opacity: 1; }
   .aa-amb-punto.is-here .aa-amb-anello, .aa-amb-punto.is-glow .aa-amb-anello { animation: none; }
 }
