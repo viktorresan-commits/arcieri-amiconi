@@ -452,7 +452,7 @@ void main(){
     // le fasce connettivali tra i fasci: crema chiaro come i tendini (nella fotografia del tessuto sono bianche),
     // solo il loro centro e velate (piene sembravano la marezzatura di una bistecca), più sottili dove il
     // muscolo lavora (il rosso acceso resta leggibile)
-    float fasK = smoothstep(0.6, 0.98, fascia) * 0.14 * (1.0 - 0.5 * on);
+    float fasK = smoothstep(0.35, 0.9, fascia) * 0.4 * (1.0 - 0.5 * on);
     alb = mix(alb, TEND * 0.92, fasK);
 #ifdef HAS_DERIV
     if (uTisOn > 0.5 && td > 0.05) {
@@ -1634,11 +1634,11 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
       left -= 1;
       if (left === 0) fibDone();
     };
-    loadDetail("/anatomia/fibre-3.jpg", gl.TEXTURE1, fibTex, (ok) => {
+    loadDetail("/anatomia/fibre-4.jpg", gl.TEXTURE1, fibTex, (ok) => {
       fibReady = ok;
       one();
     });
-    loadDetail("/anatomia/tessuti-1.jpg", gl.TEXTURE5, tisTex, (ok) => {
+    loadDetail("/anatomia/tessuti-2.jpg", gl.TEXTURE5, tisTex, (ok) => {
       tisReady = ok;
       one();
     });
