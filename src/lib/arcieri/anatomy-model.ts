@@ -1292,6 +1292,30 @@ function drawPalms(palms: { L?: V3; R?: V3 } | undefined, hand: Hand, k: number,
   return { ...(palms ?? {}), [hand === "destro" ? "R" : "L"]: p };
 }
 
+/** distanza vera tra i centri degli occhi (m) */
+const EYE_DIST = 0.064;
+/**
+ * La regola «in mira si guarda il bersaglio» metteva la testa di profilo pieno anche quando nel video il viso è di
+ * tre quarti (l'arciere gira la testa di 50-60° e il resto lo fanno gli occhi). Quanto il viso è girato rispetto
+ * alla camera lo dicono i due occhi: più sono vicini nel video, più è girato. Se si vedono ben separati (viso
+ * verso la camera fino a tre quarti) la testa non si gira più di così, con 8° di margine; di profilo o di spalle
+ * (occhi vicini o nascosti) la misura non dice niente e vale la regola.
+ */
+export function towardCamera(J: Record<number, V3>, up: V3, f: V3): V3 {
+  const a = J[2];
+  const b = J[5];
+  if (!a || !b) return f;
+  const ratio = Math.hypot(a[0] - b[0], a[1] - b[1]) / EYE_DIST;
+  if (ratio < 0.35) return f;
+  const cam = perp(up, [0, 0, 1]);
+  const c = dot(f, cam);
+  const lim = Math.acos(Math.min(1, ratio)) + (8 * Math.PI) / 180;
+  if (c >= Math.cos(lim)) return f;
+  const side = sub(f, mul(cam, c));
+  if (len(side) < 1e-4) return f;
+  return norm(add(mul(cam, Math.cos(lim)), mul(norm(side), Math.sin(lim))));
+}
+
 /**
  * Dove guarda la testa. Il naso rispetto alle orecchie dice quanto è girata, ma di scorcio (arciere
  * di fronte alla camera, bersaglio di lato) la girata si vede sempre più piccola del vero: la sagoma
@@ -1357,5 +1381,6 @@ function headAim(J: Record<number, V3>, bow: { sh: V3; el: V3; wr: V3 }, drw: { 
       f = norm(add(mul(fw, lim), mul(side, Math.sqrt(1 - lim * lim))));
     }
   }
+  f = towardCamera(J, up, f);
   return { f, raised, drawing, pitch };
 }
