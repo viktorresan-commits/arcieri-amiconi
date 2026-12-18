@@ -1,55 +1,64 @@
 import type { StationId } from "./shortcuts";
 
 /**
- * La sezione si apre sul suo banco di lavoro: un dipinto largo in cima, con sopra le voci che contano di
- * più, ognuna sull'oggetto che la racconta (l'arco è l'attrezzatura, la fettuccia l'allungo, il treppiede
- * l'analisi del gesto). Le coordinate sono frazioni del dipinto, 0,0 in alto a sinistra. Tutte le altre
- * voci della sezione stanno sotto, in elenco, con il loro nome e una riga di spiegazione: così il dipinto
- * resta pulito e non si perde niente.
+ * La sezione si apre sul suo ambiente: un dipinto in piedi, grande, come affacciarsi dentro al posto.
+ * Sopra ci sono le voci che contano, ognuna sull'oggetto che la racconta (l'arco è l'attrezzatura, la
+ * clessidra il tempo di allungo, il treppiede l'analisi del gesto); tutte le altre stanno sotto, in
+ * elenco, col nome e la riga che spiega cosa fanno.
+ *
+ * Le coordinate sono frazioni del dipinto intero (0,0 in alto a sinistra). Il riquadro ne mostra la parte
+ * alta: ci stanno i punti fino a circa 0,72 di altezza.
  */
 export type Spot = { x: number; y: number };
 
 export const SECTION_SCENE: Record<StationId, string> = {
-  prepara: "/sfondi/banda-prepara.webp",
-  allena: "/sfondi/banda-allena.webp",
-  gareggia: "/sfondi/banda-gareggia.webp",
-  impara: "/sfondi/banda-impara.webp",
-  squadra: "/sfondi/banda-squadra.webp",
+  prepara: "/sfondi/sezione-prepara.webp",
+  allena: "/sfondi/sezione-allena.webp",
+  gareggia: "/sfondi/sezione-gareggia.webp",
+  impara: "/sfondi/sezione-impara.webp",
+  squadra: "/sfondi/sezione-squadra.webp",
 };
 
+/** quanto è alto il dipinto rispetto al riquadro che lo mostra (riquadro 3:4, dipinto 9:16) */
+export const SCENE_SCALE = (4 / 3) / (16 / 9);
+
 export const SECTION_SPOTS: Record<StationId, Record<string, Spot>> = {
-  // il banco: arco, mirino sul riser, frecce, fettuccia
+  // la bottega: l'arco appeso, l'astuccio delle chiavi, la matassa di corda, la bilancia
   prepara: {
-    assetto: { x: 0.4, y: 0.2 },
-    attrezzatura: { x: 0.25, y: 0.4 },
-    allungo: { x: 0.77, y: 0.55 },
-    spine: { x: 0.14, y: 0.72 },
+    attrezzatura: { x: 0.25, y: 0.3 },
+    assetto: { x: 0.1, y: 0.46 },
+    manutenzione: { x: 0.47, y: 0.47 },
+    spine: { x: 0.22, y: 0.61 },
   },
-  // il campo: l'arciere, il bersaglio grande, la clessidra, il telefono sul treppiede
+  // il campo all'alba: i bersagli in fila, la clessidra, il taccuino, il telefono sul treppiede
   allena: {
-    rapido: { x: 0.27, y: 0.33 },
-    nuovo: { x: 0.89, y: 0.52 },
-    tempi: { x: 0.45, y: 0.62 },
-    gesto: { x: 0.1, y: 0.66 },
+    rapido: { x: 0.25, y: 0.225 },
+    nuovo: { x: 0.5, y: 0.3 },
+    gesto: { x: 0.77, y: 0.47 },
+    tempi: { x: 0.21, y: 0.53 },
+    fatto: { x: 0.37, y: 0.58 },
   },
-  // il campo tornei: tendone, coppe, bacheca degli elenchi, registro
+  // il campo tornei: i tendoni, le coppe, la bacheca degli elenchi, gli stendardi
   gareggia: {
-    gare: { x: 0.5, y: 0.22 },
-    classifiche: { x: 0.51, y: 0.55 },
-    calendario: { x: 0.09, y: 0.55 },
-    segnapunti: { x: 0.85, y: 0.8 },
+    gare: { x: 0.52, y: 0.3 },
+    classifiche: { x: 0.49, y: 0.45 },
+    calendario: { x: 0.8, y: 0.6 },
+    sfide: { x: 0.22, y: 0.66 },
   },
-  // lo studio: la libreria, i bersagli alla parete, il manoscritto
+  // lo studio: la banderuola, la libreria, il cannocchiale, il mappamondo, il manoscritto
   impara: {
-    glossario: { x: 0.8, y: 0.14 },
-    regole: { x: 0.3, y: 0.29 },
-    lezioni: { x: 0.45, y: 0.8 },
+    vento: { x: 0.8, y: 0.12 },
+    glossario: { x: 0.66, y: 0.26 },
+    stima: { x: 0.6, y: 0.6 },
+    lezioni: { x: 0.28, y: 0.66 },
+    regole: { x: 0.78, y: 0.7 },
   },
-  // la sala: gli stendardi, lo stemma, il mercatino, il tavolo
+  // la sala: i ritratti, lo stendardo, le coppe, il mercatino, la bacheca
   squadra: {
-    bacheca: { x: 0.73, y: 0.22 },
-    squadra: { x: 0.33, y: 0.42 },
-    mercatino: { x: 0.93, y: 0.5 },
-    obiettivi: { x: 0.47, y: 0.76 },
+    avatar: { x: 0.15, y: 0.22 },
+    squadra: { x: 0.62, y: 0.28 },
+    obiettivi: { x: 0.12, y: 0.345 },
+    mercatino: { x: 0.18, y: 0.47 },
+    bacheca: { x: 0.6, y: 0.55 },
   },
 };

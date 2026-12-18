@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { SECTION_SCENE, SECTION_SPOTS } from "@/lib/arcieri/section-spots";
+import { SCENE_SCALE, SECTION_SCENE, SECTION_SPOTS } from "@/lib/arcieri/section-spots";
 import { SHORTCUTS, STATIONS, applyMenuLayout, currentShortcut, menuLayoutNow, moveShortcut, savedMenuLayout, sectionOf, useMenuLayout, type Shortcut, type StationId } from "@/lib/arcieri/shortcuts";
 import { saveMenuLayout } from "@/lib/arcieri/menu.api";
 import { useLocalState } from "@/lib/arcieri/local-store";
@@ -259,6 +259,7 @@ export function SectionBar({ path, search, hide = [], onSearch, canArrange = fal
                   <div className="aa-amb-corpo relative overflow-y-auto overscroll-contain px-3.5 pb-[calc(env(safe-area-inset-bottom)+5.6rem)] [scrollbar-width:none]">
                     {/* il banco di lavoro della sezione: le voci che contano stanno sul loro oggetto */}
                     <div className="aa-amb-banda -mx-3.5" style={{ backgroundImage: `url(${SECTION_SCENE[st.id]})` }}>
+                      <span aria-hidden className="aa-amb-sfuma" />
                       {items.map((s, i) =>
                         spots[s.id] ? (
                           <Link
@@ -270,7 +271,7 @@ export function SectionBar({ path, search, hide = [], onSearch, canArrange = fal
                             onClick={() => pick(s)}
                             aria-current={isHere(s) ? "page" : undefined}
                             className={cx("aa-amb-punto", spots[s.id].x > 0.52 && "is-dx", isHere(s) && "is-here", glowId === s.id && "is-glow")}
-                            style={{ left: `${spots[s.id].x * 100}%`, top: `${spots[s.id].y * 100}%`, ["--d" as string]: `${120 + i * 70}ms` } as CSSProperties}
+                            style={{ left: `${spots[s.id].x * 100}%`, top: `${(spots[s.id].y / SCENE_SCALE) * 100}%`, ["--d" as string]: `${120 + i * 70}ms` } as CSSProperties}
                           >
                             <span aria-hidden className="aa-amb-anello" />
                             <span className="aa-amb-nome">
