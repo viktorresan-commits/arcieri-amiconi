@@ -809,12 +809,13 @@ export function bodyMatrices(meta: BodyMeta, J0: Record<number, V3>, look?: V3, 
     // nessun pezzo si allunga o si accorcia oltre il credibile rispetto al busto:
     // gli errori di profondità del video non stirano più braccia, gambe e testa
     // le dita in presa si accorciano (piegate), le altre parti no
-    // La testa è rigida: grande come il busto la vuole, mai schiacciata. Con le spalle alzate (braccia su, trazione)
-    // il collo del video è corto e la testa si accorciava in altezza fino al 20%: il cranio finiva 3-4 cm più basso
-    // del vero e l'avambraccio che passa davanti al viso sembrava più alto che nel video. Il collo corto lo assorbe
-    // il collo (la testa resta agganciata alle orecchie, vedi sotto)
-    const lo = name === "torace" || name === "bacino" ? 0 : name.startsWith("dita") ? kT * 0.35 : name === "testa" ? kT : kT * 0.8;
-    const hi = name === "torace" || name === "bacino" ? 99 : name === "testa" ? kT : kT * 1.22;
+    // La testa non si schiaccia: resta in proporzione (una scala sola per tutti i versi), grande quanto la vuole
+    // il video, entro gli stessi limiti delle altre parti. Prima si accorciava in altezza fino al 20% con le
+    // spalle alzate (il collo letto è corto) e il cranio finiva 3-4 cm più basso; forzata invece alla scala del
+    // busto diventava un testone
+    const kH = name === "testa" ? Math.max(kT * 0.8, Math.min(kT * 1.22, c.L / (r.L || 1))) : 0;
+    const lo = name === "torace" || name === "bacino" ? 0 : name.startsWith("dita") ? kT * 0.35 : name === "testa" ? kH : kT * 0.8;
+    const hi = name === "torace" || name === "bacino" ? 99 : name === "testa" ? kH : kT * 1.22;
     // spessore di traverso: la corporatura che copre la silhouette dell'arciere (aura); mani e piedi restano
     const th = !build ? 1 : name === "torace" || name === "bacino" ? build.torso : name.startsWith("omero") || name.startsWith("avambr") ? build.arm : name.startsWith("coscia") || name.startsWith("gamba") ? build.leg : name === "testa" ? build.head : 1;
     // La testa si aggancia alle orecchie, non alla base del collo. Con le spalle alzate (trazione piena) il collo
