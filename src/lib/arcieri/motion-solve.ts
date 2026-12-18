@@ -24,6 +24,35 @@ import { smoothDepth } from "./depth-smooth";
 import { HOOK_REACH, MOUTH_BACK, boneLen, bodyPoints, buildModel, imageFrame, keepArmsOut, planarScale, torsoSpan, v3, type BoneCal, type BowPose, type PlanarFix, type PrePose, type V3 } from "./anatomy-model";
 import type { Gear, Hand, Landmark } from "./pose-analysis";
 
+/**
+ * Il viso è coperto da un avambraccio: il centro della testa (tra le orecchie) cade lungo l'avambraccio visto
+ * nel fotogramma, non oltre il polso. All'ancoraggio la mano tocca il viso ma non lo copre (il viso sta oltre il
+ * polso): lì non vale.
+ */
+export function faceBehindArm(lm: Landmark[], aspect: number): boolean {
+  const P = (i: number) => (lm[i] ? ([lm[i].x * aspect, lm[i].y] as [number, number]) : null);
+  const a = P(7), b = P(8), s1 = P(11), s2 = P(12);
+  if (!a || !b || !s1 || !s2) return false;
+  const c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const sw = Math.hypot(s1[0] - s2[0], s1[1] - s2[1]);
+  if (sw < 1e-4) return false;
+  for (const [e, w] of [[13, 15], [14, 16]] as const) {
+    const E = P(e), W = P(w);
+    if (!E || !W) continue;
+    const d = [W[0] - E[0], W[1] - E[1]];
+    const L2 = d[0] * d[0] + d[1] * d[1];
+    if (L2 < 1e-8) continue;
+    const t = ((c[0] - E[0]) * d[0] + (c[1] - E[1]) * d[1]) / L2;
+    if (t < 0.05 || t > 0.85) continue;
+    const off = Math.hypot(c[0] - E[0] - d[0] * t, c[1] - E[1] - d[1] * t);
+    if (off < 0.35 * sw) return true;
+  }
+  return false;
+}
+
+/** all'ancoraggio, quanto il gomito va sul prolungamento della freccia invece di restare dove lo legge il video */
+const ANCHOR_ELBOW = (globalThis as { __anchEl?: number }).__anchEl ?? 1;
+
 export type SolveFrame = { t: number; lm: Landmark[] | null; gear: Gear | null; /** dentro un tiro (dall'alzata al rilascio): la freccia è sulla corda */ armed?: boolean };
 
 
@@ -1261,7 +1290,7 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
       // l'orecchio). Senza questo le dita e la corda finivano davanti al naso invece che all'angolo della bocca
       const target = v3.sub(target0, v3.mul(aimH, MOUTH_BACK * Math.abs(aimH[0])));
       const dist = v3.len(v3.sub(target, tip));
-      const near = Math.max(0, Math.min(1, (0.14 - dist) / 0.06));
+      const near = Math.max(0, Math.min(1, (0.09 - dist) / 0.04));
       const w = ct * near;
       if (w <= 0) continue;
       // Quello che tocca il viso è il punto dove le dita agganciano la corda. La mano in presa è disegnata con
@@ -1271,10 +1300,15 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
       const reach = HOOK_REACH * (a.fa / 0.255);
       // in avanti lungo la linea di tiro (in piano); in altezza e di lato vale la punta dell'indice letta
       const along = v3.dot(v3.sub(tip, Jf[a.wr]), aimH);
-      const hook = v3.add(tip, v3.mul(aimH, reach - along));
+      // in altezza vale la seconda articolazione dell'indice, che si vede: la punta è nascosta dietro la corda e
+      // il modello la mette 1,5-2 cm più in basso (dito steso), e la mano saliva di 3 cm per portarla alla bocca
+      const pip = Jf[a.hb + 6];
+      const hook0 = v3.add(tip, v3.mul(aimH, reach - along));
+      const hook: V3 = pip ? [hook0[0], pip[1] - 0.006, hook0[2]] : hook0;
       let d = v3.sub(target, hook);
       const dl = v3.len(d);
-      if (dl > 0.09) d = v3.mul(d, 0.09 / dl);
+      // un ritocco, non uno spostamento: al più 1,5 cm (prima 9: la mano finiva lontana da dove la mostra il video)
+      if (dl > 0.015) d = v3.mul(d, 0.015 / dl);
       const mv = v3.mul(d, w);
       Jf[a.wr] = v3.add(Jf[a.wr], mv);
       for (const f of a.hand) if (Jf[f]) Jf[f] = v3.add(Jf[f], mv);
@@ -1286,7 +1320,7 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
       const Bw = Jf[bw.wr];
       const el2 = sh && Bw ? drawElbow(sh, Jf[a.wr], Jf[a.el], target, Bw, i > 0 && anchElSet[i - 1] ? J[i - 1][a.el] : null) : null;
       if (el2) {
-        Jf[a.el] = v3.add(Jf[a.el], v3.mul(v3.sub(el2, Jf[a.el]), Math.min(1, w * 1.5)));
+        Jf[a.el] = v3.add(Jf[a.el], v3.mul(v3.sub(el2, Jf[a.el]), Math.min(1, w * 1.5) * ANCHOR_ELBOW));
         anchElSet[i] = true;
       } else {
         const r = roots(Jf[a.wr], Jf[a.el], a.fa);
@@ -1520,6 +1554,41 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
     }
     return best;
   });
+  const faceHidden = lms.map((lm) => (lm ? faceBehindArm(lm, aspect) : false));
+  // viso coperto: i suoi punti (naso, occhi, orecchie, bocca) si prendono tra quelli di prima e di dopo, rispetto
+  // al centro delle spalle (la testa segue il corpo). Tratti fino a 2,5 s; ai bordi del video resta l'ultimo buono
+  {
+    const ok = (i: number) => i >= 0 && i < n && !faceHidden[i] && J[i][0] && J[i][11] && J[i][12];
+    const off = (i: number, k: number): V3 | null => (J[i][k] && J[i][11] && J[i][12] ? v3.sub(J[i][k], v3.lerp(J[i][11], J[i][12], 0.5)) : null);
+    let i = 0;
+    while (i < n) {
+      if (!faceHidden[i]) {
+        i++;
+        continue;
+      }
+      let e = i;
+      while (e + 1 < n && faceHidden[e + 1]) e++;
+      let a = i - 1;
+      while (a >= 0 && !ok(a) && i - a < 6) a--;
+      let b = e + 1;
+      while (b < n && !ok(b) && b - e < 6) b++;
+      const hasA = ok(a), hasB = ok(b);
+      if ((hasA || hasB) && (frames[e].t - frames[i].t) <= 2.5) {
+        for (let j = i; j <= e; j++) {
+          if (!J[j][11] || !J[j][12]) continue;
+          const mid = v3.lerp(J[j][11], J[j][12], 0.5);
+          const t = hasA && hasB ? (j - a) / (b - a) : 0;
+          for (let k = 0; k <= 10; k++) {
+            const oa = hasA ? off(a, k) : null;
+            const ob = hasB ? off(b, k) : null;
+            const o = oa && ob ? v3.lerp(oa, ob, t) : (oa ?? ob);
+            if (o) J[j][k] = v3.add(mid, o);
+          }
+        }
+      }
+      i = e + 1;
+    }
+  }
   const heads: (V3 | null)[] = new Array(n).fill(null);
   const bows: (BowPose | null)[] = frames.map((f, i) => {
     const lm = lms[i];
@@ -1534,6 +1603,9 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
   });
   // dove guarda la testa, filtrato nel tempo: quando la mano passa davanti al viso i punti del viso saltano e la
   // testa girava di 25° in un fotogramma. Una testa vera si gira in qualche decimo di secondo
+  // Con un avambraccio davanti al viso (alzata con la mano della corda alta) naso, occhi e bocca non si vedono:
+  // il modello li inventa e la testa sembrava girarsi verso la camera mentre l'arciere guarda il bersaglio. In
+  // quei fotogrammi il viso non conta: la testa resta tra come era prima e come è dopo
   const headFs: (V3 | undefined)[] = (() => {
     const out: (V3 | undefined)[] = new Array(n).fill(undefined);
     if (!heads.some(Boolean)) return out;
@@ -1545,7 +1617,7 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
         const h = heads[i];
         if (h) {
           y[i] = h[c];
-          w[i] = 1;
+          w[i] = faceHidden[i] ? 0 : 1;
           last = y[i];
         } else y[i] = last;
       }

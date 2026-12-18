@@ -452,6 +452,11 @@ export function armPlausible(meta: BodyMeta, J: Record<number, V3>, side: "L" | 
  */
 /** quanto costa al gomito disegnato cambiare posto rispetto al fotogramma prima */
 const ELBOW_KEEP = 2;
+/** quanto conta la profondità del gomito letto rispetto al suo posto sullo schermo */
+/** quanto il naso del modello segue il naso letto (0 = come prima) */
+const NOSE_PIN = (globalThis as { __nosePin?: number }).__nosePin ?? 1;
+const LINE_W = (globalThis as { __lineW?: number }).__lineW ?? 0.3;
+const ELBOW_DEPTH = (globalThis as { __elbowDepth?: number }).__elbowDepth ?? 1;
 
 /** il gomito disegnato nel fotogramma prima (prev) e in questo (next), per spalla: dove sta e di quanto si scosta da quello letto */
 export type ElbowMemo = { prev?: Record<number, { off: V3; at: V3 }> | null; next: Record<number, { off: V3; at: V3 }> };
@@ -513,7 +518,7 @@ function armLengths(meta: BodyMeta, J: Record<number, V3>, drawLine?: { side: 11
       const cost = (th: number) => {
         const E1 = at(th);
         const q = sub(E1, Et);
-        let c = q[0] * q[0] + q[1] * q[1] + 0.3 * q[2] * q[2] + 0.02 * elbowStrain(J, T, S, E1, W, lat);
+        let c = q[0] * q[0] + q[1] * q[1] + ELBOW_DEPTH * q[2] * q[2] + 0.02 * elbowStrain(J, T, S, E1, W, lat);
         // non si stacca dal posto del fotogramma prima senza motivo: conta di quanto cambia lo scarto dal gomito
         // letto (non il movimento del braccio). Senza, fra due posti quasi alla pari (quello del video e quello sul
         // prolungamento della freccia) il gomito saltava di 17-19 cm e tornava indietro pochi fotogrammi dopo
@@ -525,7 +530,7 @@ function armLengths(meta: BodyMeta, J: Record<number, V3>, drawLine?: { side: 11
           const v = sub(E1, line.nock);
           const t = Math.max(0, dot(v, line.dir));
           const off = sub(v, mul(line.dir, t));
-          c += 2 * line.w * dot(off, off);
+          c += LINE_W * line.w * dot(off, off);
         }
         return c;
       };
@@ -813,6 +818,28 @@ export function bodyMatrices(meta: BodyMeta, J0: Record<number, V3>, look?: V3, 
       if (Math.abs(over) > 1e-4) cc = { ...c, o: add(c.o, mul(c.e1, over)) };
     }
     segMatrix(r, cc, th, out, i * 16, lo, hi);
+    // Il naso del modello va dove il video mostra il naso, sul piano dell'immagine (la profondità resta quella del
+    // collo). Con collo, orecchie e sguardo la testa finiva fino a 4 cm più indietro e 1-2 cm più in basso del
+    // viso vero: all'ancoraggio mano e freccia, giuste rispetto a naso e bocca letti, nel modello stavano
+    // all'altezza dell'occhio. Al più 6 cm: oltre, il naso letto non è credibile
+    if (name === "testa" && NOSE_PIN > 0) {
+      const rn = rest(0);
+      const jn = J[0];
+      if (rn && jn) {
+        const at = i * 16;
+        const px = out[at] * rn[0] + out[at + 4] * rn[1] + out[at + 8] * rn[2] + out[at + 12];
+        const py = out[at + 1] * rn[0] + out[at + 5] * rn[1] + out[at + 9] * rn[2] + out[at + 13];
+        let dx = (jn[0] - px) * NOSE_PIN;
+        let dy = (jn[1] - py) * NOSE_PIN;
+        const dl = Math.hypot(dx, dy);
+        if (dl > 0.06) {
+          dx *= 0.06 / dl;
+          dy *= 0.06 / dl;
+        }
+        out[at + 12] += dx;
+        out[at + 13] += dy;
+      }
+    }
   });
   // dita senza punti della mano: stessa trasformazione della mano
   for (const s of ["L", "R"] as const) {

@@ -102,7 +102,7 @@ const halfFromInches = (inch: number) => (inch * 0.0254 * 0.94) / 2;
 /** di profilo, quanto l'angolo della bocca sta dietro il davanti delle labbra (m) */
 export const MOUTH_BACK = 0.022;
 /** mano della corda in presa: dal polso al punto dove le dita agganciano la corda, per un avambraccio di 25,5 cm (m) */
-export const HOOK_REACH = 0.155;
+export const HOOK_REACH = 0.125;
 let debugMarks = false;
 /** solo per il banco di prova: palline sui punti letti */
 export function setDebugMarks(on: boolean) {
@@ -122,7 +122,7 @@ export function setBowKind(kind: string | null | undefined) {
 export type PrePose = { /** omero e avambraccio dell'arciere (m), mediana sull'intero video */ bones?: { ua: number; fa: number }; J: Record<number, V3>; bow?: BowPose | null; /** lunghezza della freccia (m), una sola per tutto il video */ arrowLen?: number; /** dove guarda la testa, filtrato sull'intero video */ headF?: V3; /** 0..1: dentro il tiro (dall'alzata al rilascio, con un passaggio morbido) l'arciere guarda il bersaglio; fuori, la testa segue il video */ aimLock?: number; /** verso del palmo per mano (sinistra, destra della persona), continuo nel tempo */ palms?: { L?: V3; R?: V3 }; /** il fotogramma nello spazio della sagoma con la scala e il pavimento dell'intero video */ frame?: ImageFrame; /** ancoraggio dell'arciere visto nel video: alla bocca o sotto il mento */ anchor?: "bocca" | "mento" };
 /** scala (unità d'immagine per metro) e pavimento decisi sull'intero video: valgono per ogni fotogramma */
 export type PlanarFix = { s: number; floorY: number };
-export type Model = { /** omero e avambraccio dell'arciere (m), se misurati sul video */ bones?: { ua: number; fa: number }; parts: Part[]; /** posa dell'arco usata (per il filtro sull'intero video) */ bowPose?: BowPose; hud: Hud; center: V3; height: number; J?: Record<number, V3>; hand?: Hand; /** dove guarda il viso (orizzontale): segue il bersaglio durante il tiro */ headF?: V3; /** testa in giù (+) o in su (-), radianti: dal naso rispetto alle orecchie nel fotogramma */ headPitch?: number; /** quanto la mano della corda è in presa sulla corda (0..1) e quanto quella dell'arco stringe l'impugnatura */ grip?: { draw: number; bow: number }; /** il fotogramma del video nel piano del corpo (z = 0), in metri: sinistra, destra, sopra, sotto */ frame?: ImageFrame; /** corporatura trovata con l'aura (silhouette) dell'arciere */ build?: Build; /** asse dell'arco all'impugnatura (verso il flettente alto): la mano dell'arco ci si chiude attorno */ bowAxis?: V3; /** verso del palmo filtrato sull'intero video (vedi PrePose) */ palms?: { L?: V3; R?: V3 }; /** la freccia incoccata: cocca, direzione e lunghezza (per la visuale dell'arciere) */ arrow?: { nock: V3; dir: V3; len: number }; /** postura rispetto alle tavole: misure sul gesto del video e parti corrette (se la sagoma è corretta) */ posture?: { checks: PostureCheck[]; fixed: PostureId[] } };
+export type Model = { /** arco a bastone: terna dell'impugnatura per la mano dell'arco (origine come il riser del ricurvo, x lato mensola, y lungo l'arco, z verso il bersaglio) */ gripFrame?: { o: V3; x: V3; y: V3; z: V3 }; /** omero e avambraccio dell'arciere (m), se misurati sul video */ bones?: { ua: number; fa: number }; parts: Part[]; /** posa dell'arco usata (per il filtro sull'intero video) */ bowPose?: BowPose; hud: Hud; center: V3; height: number; J?: Record<number, V3>; hand?: Hand; /** dove guarda il viso (orizzontale): segue il bersaglio durante il tiro */ headF?: V3; /** testa in giù (+) o in su (-), radianti: dal naso rispetto alle orecchie nel fotogramma */ headPitch?: number; /** quanto la mano della corda è in presa sulla corda (0..1) e quanto quella dell'arco stringe l'impugnatura */ grip?: { draw: number; bow: number }; /** il fotogramma del video nel piano del corpo (z = 0), in metri: sinistra, destra, sopra, sotto */ frame?: ImageFrame; /** corporatura trovata con l'aura (silhouette) dell'arciere */ build?: Build; /** asse dell'arco all'impugnatura (verso il flettente alto): la mano dell'arco ci si chiude attorno */ bowAxis?: V3; /** verso del palmo filtrato sull'intero video (vedi PrePose) */ palms?: { L?: V3; R?: V3 }; /** la freccia incoccata: cocca, direzione e lunghezza (per la visuale dell'arciere) */ arrow?: { nock: V3; dir: V3; len: number }; /** postura rispetto alle tavole: misure sul gesto del video e parti corrette (se la sagoma è corretta) */ posture?: { checks: PostureCheck[]; fixed: PostureId[] } };
 /** dove sta il fotogramma del video nello spazio della sagoma: serve a guardarla "come il video", punto su punto */
 export type ImageFrame = { x0: number; x1: number; yTop: number; yBot: number };
 
@@ -1049,7 +1049,10 @@ export function buildModel(lm: Landmark[], aspect: number, hand: Hand, gear: Gea
   let grip = J[bowBase] ? lerp(lerp(J[bowBase], J[bowBase + 5], 0.5), J[bowBase + 9], 0.5) : lerp(bow.wr, bowIdx, 0.55);
   // dita sulla corda: le seconde falangi di indice e medio
   // la corda sta nella piega della prima falange di indice e medio (la cocca tra le due dita)
-  const fingers = J[drwBase] ? lerp(J[drwBase + 7], J[drwBase + 11], 0.5) : lerp(drw.wr, drwIdx, 0.75);
+  // Dal video si vedono le nocche e le seconde articolazioni (dorso della mano verso la camera); le ultime falangi
+  // girano attorno alla corda e restano nascoste: il modello le mette più avanti, in fila con le prime, come se
+  // il dito fosse steso. La corda sta dove il dito gira: alla seconda articolazione di indice e medio
+  const fingers = J[drwBase] ? lerp(J[drwBase + 6], J[drwBase + 10], 0.5) : lerp(drw.wr, drwIdx, 0.75);
   // verso il bersaglio: dalla spalla della corda a quella dell'arco, in orizzontale
   let toT = sub(bow.sh, drw.sh);
   toT = norm([toT[0], 0, toT[2]]);
@@ -1128,7 +1131,10 @@ export function buildModel(lm: Landmark[], aspect: number, hand: Hand, gear: Gea
       // solo con la mano davvero alla bocca nel video: chi ancora più in basso (al collo, sotto l'orecchio) ha la
       // cocca dove sono le dita, e tirarla verso la bocca la faceva saltare tra due posti a ogni fotogramma
       const atMouth = Math.max(0, Math.min(1, (0.45 - (mm?.handFace ?? 0)) / 0.15));
-      const w = Math.max(0, Math.min(1, (0.13 - len(sub(nock, target))) / 0.06)) * atMouth;
+      // Solo un ritocco, entro 2,5 cm (poi sfuma, a 5 cm niente): chi ancora dietro l'angolo della bocca, sulla
+      // guancia o alla mandibola, resta dove lo mostra il video. Prima si tirava fino a 7 cm pieni: la mano
+      // finiva 10 cm più avanti di quella vera e il gomito, per seguirla, saliva sopra la testa
+      const w = Math.max(0, Math.min(1, (0.05 - len(sub(nock, target))) / 0.025)) * atMouth;
       if (w > 0) nock = lerp(nock, target, w);
     }
   }
@@ -1162,7 +1168,8 @@ export function buildModel(lm: Landmark[], aspect: number, hand: Hand, gear: Gea
     if (d[1] < 0) d = mul(d, -1);
     const k = perp(u, norm(d));
     if (len(k) > 0.5) n = k;
-    if (gear.bow.measured) half = Math.max(0.55, Math.min(0.9, len(sub(a, b)) / 2));
+    // fino a 2,1 m: un longbow è spesso più alto dell'arciere (prima si fermava a 1,8 m)
+    if (gear.bow.measured) half = Math.max(0.55, Math.min(1.05, len(sub(a, b)) / 2));
   }
   if (n[1] < 0) n = mul(n, -1);
   // posa dell'arco filtrata sull'intero video: un corpo rigido che non trema
@@ -1172,6 +1179,17 @@ export function buildModel(lm: Landmark[], aspect: number, hand: Hand, gear: Gea
     n = bowPre.n;
     u = bowPre.u;
     half = bowPre.half;
+  }
+  // Arco a bastone: nel video si trova il tratto dritto del legno, i puntali curvano oltre e restano fuori dalla
+  // misura (su tre video il legno vero era il 10-19% più lungo della linea trovata). È una stima: la misura
+  // precisa è la lunghezza dell'arco messa nelle impostazioni.
+  // Con l'arco molto piegato la linea trovata è solo un pezzo di un flettente (su un video 86 cm per un arco di
+  // 1,6 m). Un arco a bastone è lungo più o meno quanto l'arciere: la misura resta tra il 94% e il 108%
+  // della sua statura
+  if (bowStick && bowInches == null) {
+    const feet = [27, 28, 29, 30, 31, 32].map((k) => J[k]?.[1]).filter((v): v is number => v != null);
+    const stature = feet.length ? Math.max(1.5, Math.min(2.05, headC[1] + 0.11 - Math.min(...feet))) : 1.72;
+    half = Math.max(0.47 * stature, Math.min(0.54 * stature, half * 1.15));
   }
   if (bowInches != null) half = halfFromInches(bowInches);
   // l'arco nel pugno: il centro dell'impugnatura dove la mano lo tiene davvero
@@ -1363,6 +1381,7 @@ export function buildModel(lm: Landmark[], aspect: number, hand: Hand, gear: Gea
     // tiene le ossa di questa misura. Le lunghezze di «cal» no: sono il 90° percentile nel piano e stimano in più
     bones: pre?.bones,
     arrow: arrowOut ?? { nock, dir: u, len: WOOD_ARROW_LEN },
+    gripFrame: bowStick ? { o: sub(grip, add(mul(bowXm, SAMIK.grip[0]), add(mul(n, SAMIK.grip[1]), mul(u, SAMIK.grip[2])))), x: bowXm, y: n, z: u } : undefined,
   };
 }
 

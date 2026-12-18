@@ -90,6 +90,7 @@ function decode(js: RigJson, buf: ArrayBuffer, side: HandSide): RigHand {
   const head = (m: number[]): V3 => [m[12], m[13], m[14]];
   const heads = s.rest.slice(0, 16).map(head);
   const tips = s.rest.slice(16, 21).map(head);
+  stretchFingers(pos, jo, wt, n, heads, tips);
   const W = heads[0];
   const K = heads[7];
   const F = norm(sub(K, W));
@@ -108,6 +109,56 @@ function decode(js: RigJson, buf: ArrayBuffer, side: HandSide): RigHand {
   const tryRot = rotAbout(t0, F, 0.3);
   const thumbOpp = dot(tryRot, N) > dot(t0, N) ? F : mul(F, -1);
   return { side, n, pos, nrm, uv, jo, wt, idx, heads, tips, W, K, F, X, N, flexAx, spreadAx, thumbAx, thumbOpp };
+}
+
+/**
+ * Dita della lunghezza vera. Il personaggio da cui vengono le mani ha il palmo lungo e le dita corte: messa la
+ * mano in scala sul palmo (polso-nocca 9,3 cm) l'indice era lungo 6,3 cm dalla nocca alla punta, contro gli
+ * 8-9 cm letti nei video e di una mano vera. Con le dita corte la mano sulla corda arrivava 3-5 cm più avanti
+ * del polso vero per portare le pieghe delle dita alla cocca, e il gomito la seguiva. Qui, una volta sola, le
+ * falangi si allungano lungo il dito (lo spessore resta): vertici, teste delle ossa e punte.
+ */
+export const FINGER_STRETCH = 1.35;
+export const THUMB_STRETCH = 1.2;
+function stretchFingers(pos: Float32Array, jo: Uint8Array, wt: Float32Array, n: number, heads: V3[], tips: V3[]) {
+  // per ogni osso: testa, verso, lunghezza a riposo, spostamento portato dalle falangi prima, allungamento
+  const H0 = heads.map((h) => [h[0], h[1], h[2]] as V3);
+  const T0 = tips.map((t) => [t[0], t[1], t[2]] as V3);
+  const info: ({ d: V3; shift: V3; g: number } | null)[] = new Array(16).fill(null);
+  const chains: { bones: number[]; tip: number; g: number }[] = [{ bones: [1, 2, 3], tip: 0, g: THUMB_STRETCH }];
+  for (let f = 0; f < 4; f++) chains.push({ bones: [4 + f * 3, 5 + f * 3, 6 + f * 3], tip: f + 1, g: FINGER_STRETCH });
+  const move = (b: number, p: V3): V3 => {
+    const k = info[b];
+    if (!k) return p;
+    return add(add(p, k.shift), mul(k.d, (k.g - 1) * dot(sub(p, H0[b]), k.d)));
+  };
+  for (const c of chains) {
+    let shift: V3 = [0, 0, 0];
+    c.bones.forEach((b, i) => {
+      const next = i < 2 ? H0[c.bones[i + 1]] : T0[c.tip];
+      const L = len(sub(next, H0[b]));
+      const d = norm(sub(next, H0[b]));
+      info[b] = { d, shift, g: c.g };
+      shift = add(shift, mul(d, (c.g - 1) * L));
+    });
+  }
+  for (let i = 0; i < n; i++) {
+    const p: V3 = [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
+    let q: V3 = [0, 0, 0];
+    let ws = 0;
+    for (let k = 0; k < 4; k++) {
+      const w = wt[i * 4 + k];
+      if (w <= 0) continue;
+      q = add(q, mul(move(jo[i * 4 + k], p), w));
+      ws += w;
+    }
+    if (ws <= 0) continue;
+    for (let k = 0; k < 3; k++) pos[i * 3 + k] = q[k] / ws;
+  }
+  for (const c of chains) {
+    tips[c.tip] = move(c.bones[2], T0[c.tip]);
+    for (const b of c.bones) heads[b] = add(H0[b], info[b]!.shift);
+  }
 }
 
 function rotAbout(v: V3, ax: V3, a: number): V3 {

@@ -2296,9 +2296,12 @@ function rigHands(meta: BodyMeta, model: Model, mats: Float32Array, rig: HandRig
     const riser = model.parts.find((p) => p.mesh === "sbRiser");
     if (a && model.J?.[sd.bow[1]]) {
       const k = scaleOf(h, a);
-      if (riser && (model.grip?.bow ?? 0) > 0.3) {
-        const m = riser.m;
-        const rf = { o: [m[12], m[13], m[14]] as V3, x: [m[0], m[1], m[2]] as V3, y: [m[4], m[5], m[6]] as V3, z: [m[8], m[9], m[10]] as V3 };
+      // arco a bastone: non c'è il riser del ricurvo, la presa è la terna dell'impugnatura data dal modello (prima,
+      // senza riser, la mano dell'arco restava «libera» accanto al legno)
+      const gf = riser ? null : (model.gripFrame ?? null);
+      if ((riser || gf) && (model.grip?.bow ?? 0) > 0.3) {
+        const m = riser?.m;
+        const rf = m ? { o: [m[12], m[13], m[14]] as V3, x: [m[0], m[1], m[2]] as V3, y: [m[4], m[5], m[6]] as V3, z: [m[8], m[9], m[10]] as V3 } : gf!;
         const g = bowGrip(rig, s, rf, k);
         const pl = easeBowWrist(h, g.pl, model.J[sd.bow[1]], model.J[sd.bow[2]], rf);
         if (reachable(meta, model, s, h, pl, model.J[sd.bow[2]])) out.push({ side: s, bones: g.bones, pl, kind: "arco", wrist: sd.bow[2] });
@@ -2317,7 +2320,7 @@ function rigHands(meta: BodyMeta, model: Model, mats: Float32Array, rig: HandRig
     const s = side(sd.draw[2]);
     const h = rig[s];
     const a = anat(s);
-    const str = model.parts.filter((p) => p.id === "corda" && p.alt === "real");
+    const str = model.parts.filter((p) => p.id === "corda" && p.alt !== "proc");
     if (a && model.J?.[sd.draw[1]]) {
       const k = scaleOf(h, a);
       if (model.arrow && str.length === 2 && (model.grip?.draw ?? 0) > 0.3) {
@@ -2457,7 +2460,7 @@ export function poseBody(meta: BodyMeta, model: Model, curl: Float32Array = new 
   };
   let shift: V3 = [0, 0, 0];
   if (sample && sample.n && model.arrow && (model.grip?.draw ?? 0) > 0.3) {
-    const real = model.parts.filter((p) => p.id === "corda" && p.alt === "real");
+    const real = model.parts.filter((p) => p.id === "corda" && p.alt !== "proc");
     const ends = (real.length ? real : model.parts.filter((p) => p.id === "corda")).map((p): [V3, V3] => {
       const c: V3 = [p.m[12], p.m[13], p.m[14]];
       const ax: V3 = [p.m[4], p.m[5], p.m[6]];
