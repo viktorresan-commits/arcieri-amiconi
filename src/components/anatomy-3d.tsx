@@ -1,6 +1,6 @@
 import { diffEdges } from "@/lib/arcieri/ghost-outline";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { boneCal, buildModel, depthMemo, setBowInches, setBowKind, v3, type BoneCal, type Build, type ImageFrame, type Model, type PrePose, type V3 } from "@/lib/arcieri/anatomy-model";
+import { boneCal, buildModel, depthMemo, isStickBow, setBowInches, setBowKind, v3, type BoneCal, type Build, type ImageFrame, type Model, type PrePose, type V3 } from "@/lib/arcieri/anatomy-model";
 import { readMainGear } from "@/lib/arcieri/main-gear";
 import { solveMotion } from "@/lib/arcieri/motion-solve";
 import { aimScene, type AimInfo, type AimSetup } from "@/lib/arcieri/aim-view";
@@ -588,7 +588,10 @@ export function Anatomy3D({
   phase = null,
   marks = null,
   onSkeleton,
+  bowGuess = null,
 }: {
+  /** arco visto nel video (bow-kind): «bastone» = un legno solo, sottile sopra e sotto la mano */
+  bowGuess?: "bastone" | "ricurvo" | null;
   /** fase del tiro adesso (es. «Ancoraggio · tiro 1»), mostrata a schermo intero sopra la figura */
   phase?: string | null;
   /** inizio delle fasi in frazioni della durata: tacche sulla barra del video */
@@ -803,9 +806,13 @@ export function Anatomy3D({
   const [proSetup] = useLocalState<{ bowType: string }>("aa-pose-pro-setup", { bowType: "ricurvo" });
   const bowKindRef = useRef("");
   // subito, non in un effetto: il primo disegno deve già avere l'arco giusto
-  if (bowKindRef.current !== proSetup.bowType) {
-    bowKindRef.current = proSetup.bowType;
-    setBowKind(proSetup.bowType);
+  // Se nel video l'arco è chiaramente un legno solo (2-3,5 cm appena sopra e sotto la mano, dove un ricurvo ha il
+  // riser) si disegna a bastone anche se nelle impostazioni c'è ancora il ricurvo. Il contrario no: la soglia del
+  // ricurvo non è stata provata su video veri, lì vale la scelta dell'arciere
+  const bowKindNow = bowGuess === "bastone" && !isStickBow(proSetup.bowType) ? "longbow" : proSetup.bowType;
+  if (bowKindRef.current !== bowKindNow) {
+    bowKindRef.current = bowKindNow;
+    setBowKind(bowKindNow);
   }
   const chooseBow = (v: number | null) => {
     setBowIn(v);

@@ -21,6 +21,7 @@ import { moveHandle, pointHandles } from "@/lib/arcieri/point-fix";
 import { PointFix } from "@/components/point-fix";
 import { fillRtm, fuseRtm, type RtmRead } from "@/lib/arcieri/rtm-fuse";
 import { bowMotion, lumaOf, MOTION_W } from "@/lib/arcieri/bow-motion";
+import { KIND_PPM, KIND_SIDE, bowKindFrom, gripThickness, gripView } from "@/lib/arcieri/bow-kind";
 export { archeryKit };
 import {
   PHASE_COLORS,
@@ -462,6 +463,8 @@ export function PoseRead() {
     cuesFor.current = { src: url, job };
     return job;
   }
+  /** arco visto nel video dell'ultima analisi: «bastone», «ricurvo» o non deciso */
+  const [bowGuess, setBowGuess] = useState<"bastone" | "ricurvo" | null>(null);
   const analysis = useMemo(() => analyzeShots(samples, effHand, cues), [samples, effHand, cues]);
   const shotsRef = useRef(analysis.shots);
   shotsRef.current = analysis.shots;
@@ -887,6 +890,7 @@ export function PoseRead() {
     setError("");
     setSamples([]);
     setCues({});
+    setBowGuess(null);
     setMirror3d(false);
     setAuraRes(null);
     setNow(null);
@@ -1029,6 +1033,10 @@ export function PoseRead() {
       const mctx = mcan.getContext("2d", { willReadFrequently: true });
       const lumas = [new Uint8Array(MW * MH), new Uint8Array(MW * MH)];
       let lumaAt = -1;
+      // che arco è (bow-kind): spessore dell'arco vicino alla mano, nei fotogrammi con il braccio alzato e teso
+      const kcan = document.createElement("canvas");
+      const kctx = kcan.getContext("2d", { willReadFrequently: true });
+      const thick: number[] = [];
       const auras = new Map<number, Aura>();
       let prev: Landmark[] | null = null;
       // fotogrammi letti prima di sapere se i lati sono scambiati: si sistemano alla fine
@@ -1087,7 +1095,22 @@ export function PoseRead() {
             /* video non leggibile dal canvas: resta l'analisi senza scatto */
           }
         }
-        out.push({ t: video.currentTime, lm, m: lm ? metricsOf(lm, handRef.current, W / H, H) : null, g, mv });
+        const mNow = lm ? metricsOf(lm, handRef.current, W / H, H) : null;
+        if (kctx && lm && mNow && mNow.bowUp && mNow.spread > 1.3 && out.length % 3 === 0 && thick.length < 400) {
+          const gv = gripView(lm, W, H);
+          if (gv) {
+            try {
+              const n = Math.max(24, Math.min(Math.round(KIND_SIDE * KIND_PPM), Math.round(gv.side)));
+              kcan.width = n;
+              kcan.height = n;
+              kctx.drawImage(video, gv.cx * W - gv.side / 2, gv.cy * H - gv.side / 2, gv.side, gv.side, 0, 0, n, n);
+              thick.push(...gripThickness(lumaOf(kctx.getImageData(0, 0, n, n).data, new Uint8Array(n * n)), n, gv.ax, gv.ay));
+            } catch {
+              /* video non leggibile dal canvas */
+            }
+          }
+        }
+        out.push({ t: video.currentTime, lm, m: mNow, g, mv });
         lastLm.current = lm;
         gearRef.current = g;
         paintOverlay(lm);
@@ -1129,6 +1152,7 @@ export function PoseRead() {
         // il suono si legge mentre il modello lavora; al massimo pochi secondi in più
         const heard = await Promise.race([sound, new Promise<Cues>((ok) => setTimeout(() => ok({}), 6000))]);
         setCues(heard);
+        setBowGuess(bowKindFrom(thick));
         // la freccia «vista» dopo il rilascio è un abbaglio: via dalle linee sul video
         const shown = clearFlownArrows(out, analyzeShots(out, handRef.current, heard).shots);
         setSamples(shown);
@@ -1624,7 +1648,7 @@ export function PoseRead() {
             {/* una volta aperta la vista 3D resta pronta (nascosta): cambiare vista non la ricrea, niente scatti */}
             {used3d ? (
               <div className={`absolute inset-0 z-[1] ${look === "sagoma" ? "" : "hidden"}`}>
-                <Anatomy3D lmRef={lastLm} gearRef={gearRef} calFrames={calFrames} aspect={size.w / Math.max(1, size.h)} hand={effHand} mirror={mirror3d} transport={{ playing, time, duration, onToggle: toggle, onSeek: seek, step: frameStep }} view2d={zoomV} build={auraRes?.build ?? null} track={track} clock={clockFn} inBox className="h-full" phase={phaseText} marks={phaseMarks(analysis.shots, duration)} onSkeleton={() => { setLook("scheletro"); setShowPose(true); }} />
+                <Anatomy3D bowGuess={bowGuess} lmRef={lastLm} gearRef={gearRef} calFrames={calFrames} aspect={size.w / Math.max(1, size.h)} hand={effHand} mirror={mirror3d} transport={{ playing, time, duration, onToggle: toggle, onSeek: seek, step: frameStep }} view2d={zoomV} build={auraRes?.build ?? null} track={track} clock={clockFn} inBox className="h-full" phase={phaseText} marks={phaseMarks(analysis.shots, duration)} onSkeleton={() => { setLook("scheletro"); setShowPose(true); }} />
               </div>
             ) : null}
             {/* in alto a destra cosa si guarda; a destra in basso i comandi con la scritta, negli stessi posti della Sagoma */}

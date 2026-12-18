@@ -1,15 +1,30 @@
-import { test } from "node:test";
+// Riconoscere dal video se l'arco è «a bastone» o ha il riser.
 import assert from "node:assert/strict";
-import fs from "node:fs";
+import { test } from "node:test";
+import { KIND_SIDE, bowKindFrom, gripThickness } from "./bow-kind.ts";
 
-// anatomy-model importa senza estensione: qui si prova solo la regola, letta dal file
-const src = fs.readFileSync(new URL("./anatomy-model.ts", import.meta.url), "utf8");
-const body = /export function isStickBow\(kind[^)]*\) \{\n([^}]*)\}/.exec(src)?.[1] ?? "";
-const isStickBow = new Function("kind", body) as (k: string | null) => boolean;
+/** ritaglio con un arco verticale scuro spesso `cm` su fondo chiaro; il braccio arriva da sinistra */
+const crop = (n: number, cm: number) => {
+  const im = new Uint8Array(n * n).fill(220);
+  const half = ((cm / 100) * (n / KIND_SIDE)) / 2;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (Math.abs(x - (n - 1) / 2) <= half) im[y * n + x] = 60;
+  return im;
+};
 
-test("longbow, storico, flatbow e asiatico sono archi a bastone", () => {
-  for (const k of ["longbow", "storico", "flatbow", "asiatico"]) assert.equal(isStickBow(k), true, k);
+test("spessore dell'arco sopra e sotto la mano, in centimetri", () => {
+  for (const cm of [2.5, 6]) {
+    const t = gripThickness(crop(184, cm), 184, 1, 0);
+    assert.equal(t.length, 6);
+    for (const v of t) assert.ok(Math.abs(v - cm) < 0.9, `${cm} cm letto ${v}`);
+  }
+  // fondo uniforme: niente arco, niente misura
+  assert.equal(gripThickness(new Uint8Array(184 * 184).fill(200), 184, 1, 0).length, 0);
 });
-test("ricurvo, olimpico, nudo e compound no", () => {
-  for (const k of ["ricurvo", "olimpico", "nudo", "compound", "", null]) assert.equal(isStickBow(k as string), false, String(k));
+
+test("bastone sotto 3,8 cm, ricurvo sopra 4,8, in mezzo o con poche misure non si decide", () => {
+  const many = (v: number) => Array.from({ length: 30 }, (_, i) => v + (i % 3) * 0.1);
+  assert.equal(bowKindFrom(many(2.4)), "bastone");
+  assert.equal(bowKindFrom(many(6)), "ricurvo");
+  assert.equal(bowKindFrom(many(4.2)), null);
+  assert.equal(bowKindFrom([2, 2, 2]), null);
 });
