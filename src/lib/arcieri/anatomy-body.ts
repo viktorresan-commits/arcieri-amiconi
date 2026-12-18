@@ -249,6 +249,7 @@ function frames(P: Pts, hands: { L: [number, number, number] | null; R: [number,
   const fwd = norm(cross(norm(lrS), up));
   const fwdH = norm(cross(norm(lrH), up));
   let earM = lerp(get(7), get(8), 0.5);
+  let headSlide: V3 = [0, 0, 0];
   // Di profilo l'orecchio nascosto è inventato dal riconoscimento e finisce dalla parte del naso: il punto tra le
   // orecchie risultava 5-6 cm troppo avanti e con lui tutta la testa (la mano all'ancoraggio, giusta rispetto a
   // naso e bocca del video, nel modello stava verso l'orecchio). Il naso invece si vede sempre: la testa si mette
@@ -261,6 +262,9 @@ function frames(P: Pts, hands: { L: [number, number, number] | null; R: [number,
       const k = Math.max(0.7, Math.min(1.4, len(sub(shM, hipM)) / noseRest.torso));
       const shift = Math.max(-0.07, Math.min(0.07, dot(sub(get(0), earM), lhn) - noseRest.d * k));
       earM = add(earM, mul(lhn, shift));
+      // la testa si sposta in blocco (il collo la porta avanti o indietro): con le sole orecchie spostate e la base
+      // del collo ferma si inclinava, e all'ancoraggio guardava in su di una decina di gradi
+      headSlide = mul(lhn, shift * 0.75);
     }
   }
   const F: Record<string, Frame> = {};
@@ -269,7 +273,7 @@ function frames(P: Pts, hands: { L: [number, number, number] | null; R: [number,
   // testa: segue il collo; se lo sguardo va in giù (o in su) il collo si piega in avanti (o indietro).
   // Se il busto si è spostato da solo (lontano dalla corda) la testa resta com'era, dritta: parte dalla base del
   // collo di prima (prima, con le spalle spostate di qualche centimetro e la testa ferma, si piegava di lato)
-  const nb = neck ?? shM;
+  const nb = add(neck ?? shM, headSlide);
   let headTop = earM;
   let lookH = look;
   if (look) {

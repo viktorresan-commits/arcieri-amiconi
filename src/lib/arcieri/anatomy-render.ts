@@ -452,7 +452,7 @@ void main(){
     // le fasce connettivali tra i fasci: crema chiaro come i tendini (nella fotografia del tessuto sono bianche),
     // solo il loro centro e velate (piene sembravano la marezzatura di una bistecca), più sottili dove il
     // muscolo lavora (il rosso acceso resta leggibile)
-    float fasK = smoothstep(0.3, 0.9, fascia) * 0.28 * (1.0 - 0.5 * on);
+    float fasK = smoothstep(0.6, 0.98, fascia) * 0.14 * (1.0 - 0.5 * on);
     alb = mix(alb, TEND * 0.92, fasK);
 #ifdef HAS_DERIV
     if (uTisOn > 0.5 && td > 0.05) {
