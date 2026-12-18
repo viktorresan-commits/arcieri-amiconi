@@ -70,6 +70,41 @@ def close_mouth(raw, meta):
     return moved
 
 
+CART_GROUP = 63  # gruppo riservato alla cartilagine: nell'app è chiara e semitrasparente
+
+
+def mark_cartilage(raw, meta):
+    """cartilagini del naso (non i tarsi, che sono fibrosi): gruppo CART_GROUP nel blocco aggiunto da questo script"""
+    st, lo, hi = meta['stride'], np.array(meta['lo']), np.array(meta['hi'])
+    b = meta['batches'][meta['cartBatch']]
+    nv = b['vertices']
+    blk = raw[b['vOffset']:b['vOffset'] + nv * st].reshape(nv, st).copy()
+    p = lo + blk[:, 0:6].copy().view(np.uint16).reshape(-1, 3).astype(np.float64) / 65535 * (hi - lo)
+    nose = np.abs(p[:, 0]) < 0.017
+    blk[nose, 12] = CART_GROUP
+    raw[b['vOffset']:b['vOffset'] + nv * st] = blk.reshape(-1)
+    return int(nose.sum())
+
+
+def cartilage_only(base):
+    meta = json.load(open(base + '.json'))
+    if 'cartilagine' in meta.get('ritocchi', []) or 'viso-2' not in meta.get('ritocchi', []):
+        return
+    plain, packed = base + '.bin', base + '.bin.gz'
+    raw = np.fromfile(plain, dtype=np.uint8).copy() if os.path.exists(plain) else np.frombuffer(gzip.open(packed).read(), dtype=np.uint8).copy()
+    # il blocco di naso e palpebre è l'ultimo dei muscoli (1172 vertici)
+    meta['cartBatch'] = max(i for i, b in enumerate(meta['batches']) if b['layer'] == 'muscle')
+    n = mark_cartilage(raw, meta)
+    meta['ritocchi'].append('cartilagine')
+    print(os.path.basename(base), 'cartilagine del naso: vertici', n)
+    if os.path.exists(plain):
+        open(plain, 'wb').write(raw.tobytes())
+    with gzip.GzipFile(packed, 'wb', compresslevel=9, mtime=0) as f:
+        f.write(raw.tobytes())
+    with open(base + '.json', 'w') as f:
+        f.write(json.dumps(meta, ensure_ascii=False))
+
+
 def extra_parts(warp):
     out = []
     for z in za_load():
@@ -117,6 +152,11 @@ def main(base, parts):
 
 
 if __name__ == '__main__':
+    if os.environ.get('SOLO_CARTILAGINE'):
+        # corpi che hanno già naso e palpebre: si segna solo la cartilagine (non serve Z-Anatomy)
+        for base in sys.argv[1:]:
+            cartilage_only(base)
+        sys.exit(0)
     warp, _, info = bone_field()
     print('ossa Z-Anatomy -> BodyParts3D, scarto mediano mm', round(info['err_mm'], 2))
     # cartilagini e tarsi sono chiari come i tendini

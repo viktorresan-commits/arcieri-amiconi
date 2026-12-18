@@ -510,6 +510,13 @@ void main(){
     col += GLOW * on * (0.04 + 0.22 * pow(ndv, 1.6)) * pulse * (1.0 - td);
     // superficie stirata dove due segmenti tirano: più scura e senza luce (niente schegge luccicanti)
     col *= 1.0 - 0.4 * vStr;
+    // cartilagine (gruppo 63: per ora quelle del naso): chiara, liscia e semitrasparente, più piena ai bordi
+    // dove la si guarda di taglio; dietro si intravedono l'osso e il setto
+    if (abs(vGrp - 63.0) < 0.5) {
+      float edgeC = pow(1.0 - ndv, 2.0);
+      col = vec3(0.90, 0.93, 0.95) * (0.62 + 0.75 * wrapL(N, L1, 0.4)) + C1 * pow(nh, 60.0) * 0.5 + C3 * edgeC * 0.3;
+      a *= mix(0.74, 0.96, edgeC);
+    }
   }
   gl_FragColor = vec4(tone(col), a);
 }`;
