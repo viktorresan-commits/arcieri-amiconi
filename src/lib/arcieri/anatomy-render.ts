@@ -79,7 +79,7 @@ uniform vec4 uAct[16]; uniform vec4 uBul[16]; uniform float uLayerV;
 // lotto della copertura del pube: si gonfia come il retto che ha sotto, secondo l'altezza (la sua coordinata
 // lungo le fibre segue il disegno: di sbieco nelle bande crema)
 uniform float uPubeV;
-uniform vec4 uCurl[8]; uniform vec2 uDita; uniform vec4 uFa[4];
+uniform vec4 uCurl[8]; uniform vec2 uDita; uniform vec4 uFa[4]; uniform vec2 uPinch;
 // mani vere al posto di quelle dell'atlante: segmenti del braccio (avambraccio, mano, dita, pollice; -9 = nessuno)
 uniform vec4 uArmL; uniform vec4 uArmR;
 varying vec3 vW; varying vec3 vN; varying vec2 vF; varying float vAct; varying float vFoc; varying float vTend; varying float vStr; varying float vGrp; varying vec3 vR; varying float vHide; varying float vAO;
@@ -107,6 +107,10 @@ void curl(int h, inout vec3 p, inout vec3 n){
   p = K + rotA(p - K, Pn, sp); n = rotA(n, Pn, sp);
   float a1 = c1.w * (1.0 + 0.25 * little) + g1;
   p = K + rotA(p - K, S, a1 * s1); n = rotA(n, S, a1 * s1);
+  // dita vicine: oltre le nocche si stringono verso il centro della fila, come nella presa sulla corda
+  // (la mano dell'atlante a riposo ha le dita aperte a ventaglio)
+  float pin = h == 0 ? uPinch.x : uPinch.y;
+  if (pin > 0.0) p -= X * (u * pin * s1);
 }
 void main(){
   int g = int(aM.y + 0.5); int gi = g / 4; int gk = g - gi * 4;
@@ -1190,6 +1194,7 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
     uOnlyEyes: gl.getUniformLocation(bprog, "uOnlyEyes"),
     uTime: gl.getUniformLocation(bprog, "uTime"),
     uCurl: gl.getUniformLocation(bprog, "uCurl"),
+    uPinch: gl.getUniformLocation(bprog, "uPinch"),
     uFa: gl.getUniformLocation(bprog, "uFa"),
     uDita: gl.getUniformLocation(bprog, "uDita"),
     uArmL: gl.getUniformLocation(bprog, "uArmL"),
@@ -1773,6 +1778,7 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
   const segRows = new Float32Array(63 * 4);
   const curlBuf = new Float32Array(32);
   const fingBuf = new Float32Array(16);
+  const pinchBuf = new Float32Array(2);
   /** spostamento del busto lontano dalla corda nel fotogramma disegnato prima */
   const leanMemo: { t?: number; shift?: V3 } = {};
   const drawBody = (model: Model, VP: Float32Array, eye: V3, L: Layers, focus: Set<string> | null | undefined, time: number, sil = false) => {
@@ -1781,7 +1787,8 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
     // le mani vere (dita piegate sull'arco e sulla corda) danno la posa anche a ossa e muscoli delle mani
     const useRig = !sil && Boolean(rig);
     const { J, mats, skinMats, hands } = poseBody(meta, model, curlBuf, fingBuf, body.sample, useRig ? rig : null, sil ? null : leanMemo, time)!;
-    if (useRig && rig && hands.length) atlasHandsFromRig(meta, mats, hands, rig, curlBuf, fingBuf);
+    pinchBuf[0] = pinchBuf[1] = 0;
+    if (useRig && rig && hands.length) atlasHandsFromRig(meta, mats, hands, rig, curlBuf, fingBuf, pinchBuf);
     // i punti da disegnare sopra: le articolazioni del corpo disegnato, non quelle stimate prima di adattarlo
     if (!sil) lastJoints = posedJoints(meta, J, mats, useRig ? hands : [], useRig ? rig : null);
     // matrici dei segmenti come tre righe ciascuna (la quarta è sempre 0 0 0 1)
@@ -1808,6 +1815,7 @@ export function createAnatomyRenderer(canvas: HTMLCanvasElement, keep = false) {
     gl.uniformMatrix4fv(bl.uVP, false, VP);
     gl.uniform4fv(bl.uSeg, segRows);
     gl.uniform4fv(bl.uCurl, curlBuf);
+    gl.uniform2fv(bl.uPinch, pinchBuf);
     gl.uniform4fv(bl.uFa, fingBuf);
     gl.uniform2f(bl.uDita, meta.segments.indexOf("dita_L"), meta.segments.indexOf("dita_R"));
     // le mani vere sostituiscono quelle dell'atlante: il braccio si taglia 1 cm prima del loro polso,
@@ -2638,7 +2646,10 @@ function quatTwist(r: number[], ax: V3): number {
 }
 const mulR = (a: number[], b: number[]) => [0, 1, 2].flatMap((i) => [0, 1, 2].map((j) => a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j]));
 const trR = (a: number[]) => [a[0], a[3], a[6], a[1], a[4], a[7], a[2], a[5], a[8]];
-function atlasHandsFromRig(meta: BodyMeta, mats: Float32Array, hands: RigPose[], rig: HandRig, curl: Float32Array, fing: Float32Array) {
+/** quanto si stringono fra loro le dita piegate (0 = come l'atlante, aperte a ventaglio) */
+const FINGER_PINCH = () => (globalThis as { __fingerPinch?: number }).__fingerPinch ?? 0.5;
+
+function atlasHandsFromRig(meta: BodyMeta, mats: Float32Array, hands: RigPose[], rig: HandRig, curl: Float32Array, fing: Float32Array, pinch?: Float32Array) {
   for (const hp of hands) {
     const s = hp.side;
     const h = rig[s];
@@ -2744,6 +2755,7 @@ function atlasHandsFromRig(meta: BodyMeta, mats: Float32Array, hands: RigPose[],
     const c1 = (m1[0] + m1[1] + m1[2] + m1[3]) / 4;
     const c2 = (m2[0] + m2[1] + m2[2] + m2[3]) / 4;
     const o = s === "L" ? 0 : 16;
+    if (pinch && hp.kind === "corda") pinch[s === "L" ? 0 : 1] = FINGER_PINCH();
     curl.set([cf.K[0], cf.K[1], cf.K[2], cf.L, cf.F[0], cf.F[1], cf.F[2], c1, cf.S[0], cf.S[1], cf.S[2], c2, cf.X[0], cf.X[1], cf.X[2], 0], o);
     const fo = s === "L" ? 0 : 8;
     for (let f = 0; f < 4; f++) {

@@ -363,6 +363,8 @@ export const GRIP_TUNE = {
   bowV: [0.01, 0.045, -0.012] as V3,
   drawRoll: 0,
   drawPitch: 0,
+  /** quanto le dita stanno nel piano della corda invece di seguire l'avambraccio (0..1) */
+  drawFlat: 0.75,
   /** di quanto stanno sotto la cocca le pieghe delle tre dita in media (indice sopra, medio e anulare sotto) */
   drawCrease: -0.009,
 };
@@ -429,6 +431,18 @@ export type NockFrame = { o: V3; fwd: V3; up: V3; out: V3 };
  * Mano della corda alla cocca, pinza mediterranea: dita avanti lungo l'avambraccio (dal gomito alla
  * cocca), palmo verso il viso, dorso piatto e verticale; le pieghe delle tre dita sulla corda.
  */
+/**
+ * Porta il verso delle dita dentro al piano della corda (k = quanto, da 0 a 1). Nel video la mano della
+ * corda resta in quel piano: seguendo solo l'avambraccio le dita entravano nello schermo di una ventina
+ * di gradi e la mano sembrava girata.
+ */
+export function flatToString(F: V3, out: V3, k: number): V3 {
+  const f = norm(F);
+  if (k <= 0) return f;
+  const fl = norm(sub(f, mul(out, dot(f, out))));
+  return norm(add(mul(f, 1 - k), mul(fl, k)));
+}
+
 export function drawHook(h: RigHand, f: NockFrame, s: number, mir: 1 | -1, elbow: V3) {
   const T = tune();
   const bones = poseBones(h, POSES.hook);
@@ -438,6 +452,8 @@ export function drawHook(h: RigHand, f: NockFrame, s: number, mir: 1 | -1, elbow
   const Fe = norm(sub(f.o, elbow));
   const tF = Math.max(0, Math.min(1, dot(Fe, f.fwd) / 0.3));
   let F = tF >= 1 ? Fe : norm(add(mul(f.fwd, 1 - tF), mul(Fe, tF)));
+  // nel video la mano resta nel piano della corda: le dita non entrano nello schermo dietro l'avambraccio
+  F = flatToString(F, f.out, T.drawFlat);
   F = rotAbout(F, f.out, T.drawPitch * DEG);
   let N = mul(f.out, -1);
   N = norm(sub(N, mul(F, dot(N, F))));
