@@ -15,8 +15,11 @@ const elbow = (f: typeof fx.a, prev?: ElbowMemo["next"] | null) => {
   return em;
 };
 
-test("senza memoria del fotogramma prima il gomito della corda salta (è il difetto: i due fotogrammi sono di fila)", () => {
-  assert.ok(dist(elbow(fx.a).next[12].at, elbow(fx.b).next[12].at) > 0.12);
+test("la memoria del fotogramma prima tiene il gomito fermo più di quanto faccia il disegno da solo", () => {
+  const senza = dist(elbow(fx.a).next[12].at, elbow(fx.b).next[12].at);
+  const a = elbow(fx.a);
+  const con = dist(a.next[12].at, elbow(fx.b, a.next).next[12].at);
+  assert.ok(con < senza, `con memoria ${con}, senza ${senza}`);
 });
 test("con la memoria del fotogramma prima il gomito resta dalla sua parte", () => {
   const a = elbow(fx.a);

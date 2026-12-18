@@ -1451,6 +1451,23 @@ export function solveMotion(frames: SolveFrame[], aspect: number, hand: Hand, ca
       const onRing = v3.lerp(Jf[a.el], E[i]!, ww);
       Jf[a.el] = v3.lerp(onRing, elasticElbow(Jf[a.sh], W, Jf[a.el], onRing, UA, FA), ww);
     }
+    // La profondità del gomito letta nel video si ribaltava di 24 cm da un fotogramma all'altro (7 m/s: un
+    // gomito non ci arriva), e il braccio girava a caso. Qui la profondità non può cambiare più in fretta di
+    // 1,2 m/s; due passate, avanti e indietro, per non restare indietro. Davanti alla camera non cambia nulla
+    {
+      const lim = 1.2 / fs;
+      for (const dir of [1, -1]) {
+        for (let k = 1; k < n; k++) {
+          const i = dir > 0 ? k : n - 1 - k;
+          const j = i - dir;
+          const E1 = J[i][a.el];
+          const E0 = J[j][a.el];
+          if (!E1 || !E0) continue;
+          const d = E1[2] - E0[2];
+          if (Math.abs(d) > lim) E1[2] = E0[2] + Math.sign(d) * lim;
+        }
+      }
+    }
   }
   dbg?.("final", J);
   // ---- verso del palmo: continuo (una mano non si ribalta in un trentesimo di secondo) e liscio ----

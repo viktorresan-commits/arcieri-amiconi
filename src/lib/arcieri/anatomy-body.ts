@@ -457,6 +457,8 @@ const ELBOW_KEEP = 2;
 /** quanto il naso del modello segue il naso letto (0 = come prima) */
 const NOSE_PIN = (globalThis as { __nosePin?: number }).__nosePin ?? 1;
 const LINE_W = (globalThis as { __lineW?: number }).__lineW ?? 0.3;
+/** di quanto al massimo la profondità del gomito cambia da un fotogramma all'altro (m) */
+const DEPTH_STEP = (globalThis as { __depthStep?: number }).__depthStep ?? 0.04;
 const ELBOW_DEPTH = (globalThis as { __elbowDepth?: number }).__elbowDepth ?? 1;
 
 /** il gomito disegnato nel fotogramma prima (prev) e in questo (next), per spalla: dove sta e di quanto si scosta da quello letto */
@@ -516,6 +518,12 @@ function armLengths(meta: BodyMeta, J: Record<number, V3>, drawLine?: { side: 11
       const Et = hl > 1e-4 ? add(S, mul(hd, a / hl)) : E0;
       const line = drawLine && drawLine.side === sh && drawLine.w > 0 ? drawLine : null;
       const keep = em?.prev?.[sh]?.off ?? null;
+      const keepAt = em?.prev?.[sh]?.at ?? null;
+      // Nell'immagine il gomito davanti o dietro si vede quasi uguale, e la profondità letta nel video si
+      // ribalta anche di 20 cm da un fotogramma all'altro: il braccio che tiene l'arco girava a caso. Qui la
+      // profondità del gomito non può cambiare più in fretta di 1,2 m/s (4 cm per fotogramma): un movimento
+      // vero ci arriva lo stesso in pochi fotogrammi, e davanti alla camera il gomito segue il video come prima
+      const okZ = (th: number) => !keepAt || Math.abs(at(th)[2] - keepAt[2]) <= DEPTH_STEP;
       const cost = (th: number) => {
         const E1 = at(th);
         const q = sub(E1, Et);
@@ -537,16 +545,33 @@ function armLengths(meta: BodyMeta, J: Record<number, V3>, drawLine?: { side: 11
       };
       let best = 0;
       let bc = cost(0);
+      let free = okZ(0);
       for (let k = -23; k <= 24; k++) {
         const th = (k * Math.PI) / 24;
+        const ok = okZ(th);
+        if (free && !ok) continue;
         const c = cost(th);
-        if (c < bc) {
+        if (c < bc || (ok && !free)) {
           bc = c;
           best = th;
+          free = ok;
+        }
+      }
+      if (!free && keepAt) {
+        // nessun punto del cerchio è abbastanza vicino: si prende quello che ci va più vicino
+        let bd = Infinity;
+        for (let k = -47; k <= 48; k++) {
+          const th = (k * Math.PI) / 48;
+          const dz = Math.abs(at(th)[2] - keepAt[2]);
+          if (dz < bd) {
+            bd = dz;
+            best = th;
+          }
         }
       }
       for (let step = Math.PI / 48; step > 0.002; step /= 2) {
         for (const th of [best - step, best + step]) {
+          if (free && !okZ(th)) continue;
           const c = cost(th);
           if (c < bc) {
             bc = c;
