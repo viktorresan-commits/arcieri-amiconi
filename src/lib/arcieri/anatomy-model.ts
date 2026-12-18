@@ -102,7 +102,7 @@ const halfFromInches = (inch: number) => (inch * 0.0254 * 0.94) / 2;
 /** di profilo, quanto l'angolo della bocca sta dietro il davanti delle labbra (m) */
 export const MOUTH_BACK = 0.022;
 /** mano della corda in presa: dal polso al punto dove le dita agganciano la corda, per un avambraccio di 25,5 cm (m) */
-export const HOOK_REACH = 0.125;
+export const HOOK_REACH = 0.13;
 let debugMarks = false;
 /** solo per il banco di prova: palline sui punti letti */
 export function setDebugMarks(on: boolean) {

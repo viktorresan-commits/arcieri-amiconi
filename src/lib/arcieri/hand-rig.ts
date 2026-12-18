@@ -118,14 +118,20 @@ function decode(js: RigJson, buf: ArrayBuffer, side: HandSide): RigHand {
  * del polso vero per portare le pieghe delle dita alla cocca, e il gomito la seguiva. Qui, una volta sola, le
  * falangi si allungano lungo il dito (lo spessore resta): vertici, teste delle ossa e punte.
  */
-export const FINGER_STRETCH = 1.35;
-export const THUMB_STRETCH = 1.2;
+/**
+ * Allungamento di prima, seconda e terza falange. Non uguale per le tre: nel personaggio la prima falange è la più
+ * corta rispetto al vero (38% del dito contro il 47% di una mano vera e della mano dell'atlante dei muscoli). Con le
+ * tre allungate allo stesso modo la seconda articolazione della mano vera stava 7 mm prima di quella dei muscoli:
+ * le dita dei muscoli piegavano oltre la corda e le punte la superavano di 1-2 cm
+ */
+export const FINGER_STRETCH: [number, number, number] = [1.64, 1.18, 1.13];
+export const THUMB_STRETCH: [number, number, number] = [1.2, 1.2, 1.2];
 function stretchFingers(pos: Float32Array, jo: Uint8Array, wt: Float32Array, n: number, heads: V3[], tips: V3[]) {
   // per ogni osso: testa, verso, lunghezza a riposo, spostamento portato dalle falangi prima, allungamento
   const H0 = heads.map((h) => [h[0], h[1], h[2]] as V3);
   const T0 = tips.map((t) => [t[0], t[1], t[2]] as V3);
   const info: ({ d: V3; shift: V3; g: number } | null)[] = new Array(16).fill(null);
-  const chains: { bones: number[]; tip: number; g: number }[] = [{ bones: [1, 2, 3], tip: 0, g: THUMB_STRETCH }];
+  const chains: { bones: number[]; tip: number; g: [number, number, number] }[] = [{ bones: [1, 2, 3], tip: 0, g: THUMB_STRETCH }];
   for (let f = 0; f < 4; f++) chains.push({ bones: [4 + f * 3, 5 + f * 3, 6 + f * 3], tip: f + 1, g: FINGER_STRETCH });
   const move = (b: number, p: V3): V3 => {
     const k = info[b];
@@ -138,8 +144,8 @@ function stretchFingers(pos: Float32Array, jo: Uint8Array, wt: Float32Array, n: 
       const next = i < 2 ? H0[c.bones[i + 1]] : T0[c.tip];
       const L = len(sub(next, H0[b]));
       const d = norm(sub(next, H0[b]));
-      info[b] = { d, shift, g: c.g };
-      shift = add(shift, mul(d, (c.g - 1) * L));
+      info[b] = { d, shift, g: c.g[i] };
+      shift = add(shift, mul(d, (c.g[i] - 1) * L));
     });
   }
   for (let i = 0; i < n; i++) {
