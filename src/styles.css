@@ -1026,7 +1026,10 @@ html[data-icons="sobrie"] .aa-appicon .aa-line { display: block !important; }
   inset: 0;
   background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 45%, transparent) 0%, color-mix(in srgb, var(--bg) 12%, transparent) 34%, color-mix(in srgb, var(--bg) 26%, transparent) 70%, color-mix(in srgb, var(--bg) 62%, transparent) 100%);
 }
-html[data-motion="ridotta"] .aa-scene-layer, html[data-motion="ridotta"] .aa-amb-tela { animation: none; }
+html[data-motion="ridotta"] .aa-scene-layer,
+html[data-motion="ridotta"] .aa-amb-tela,
+html[data-motion="ridotta"] .aa-amb-polvere i { animation: none; }
+html[data-motion="ridotta"] .aa-amb-lama { display: none; }
 @media (prefers-reduced-motion: reduce) { .aa-scene-layer { animation: none; } }
 html[data-scenes="no"] .aa-scene { display: none; }
 
@@ -2248,15 +2251,17 @@ html[data-motion="ridotta"] .aa-turn-in { animation: none; }
 svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
 @media (prefers-reduced-motion: reduce) { svg .aa-poi { animation: none; } }
 
-/* ---- la sezione come un banco di lavoro: dipinto largo in cima, voci sugli oggetti, elenco sotto ----
-   Tutto nello stesso legno caldo: fondo bruno, fili d'oro, testo panna. Niente monete colorate: qui i
-   disegni sono a filo d'oro, come le incisioni sugli attrezzi. */
+/* ---- la sezione come un ambiente: il dipinto in cima, le voci sugli oggetti, l'elenco sotto ----
+   Ogni sezione porta il suo colore (--cat): entra nel dipinto, nei segni, nelle targhette e nelle
+   righe, su una base di legno scuro. L'oro resta solo come filo. */
 .aa-tray-scena {
   display: flex;
   flex-direction: column;
-  background: #15100a;
+  background: color-mix(in srgb, var(--cat) 9%, #120d08);
   --oro: #e4c282;
   --panna: #f4e9d6;
+  /* il colore della sezione, addolcito, per bordi e aloni */
+  --tinta: color-mix(in srgb, var(--cat) 72%, #f6e8cf);
 }
 /* dietro a tutto, il dipinto della sezione in piedi, smorzato */
 .aa-scena-box {
@@ -2268,22 +2273,27 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
   height: max(100dvh, calc(100vw / 0.5625));
   background-size: 100% 100%;
   background-repeat: no-repeat;
-  opacity: 0.14;
+  opacity: 0.16;
 }
 .aa-scena-velo {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(14, 10, 6, 0.9) 0%, rgba(16, 12, 7, 0.68) 28%, rgba(14, 10, 6, 0.84) 72%, rgba(10, 7, 4, 0.95) 100%);
+  background:
+    radial-gradient(120% 55% at 50% 0%, color-mix(in srgb, var(--cat) 26%, transparent) 0%, transparent 70%),
+    linear-gradient(180deg, rgba(14, 10, 6, 0.86) 0%, rgba(16, 12, 7, 0.6) 30%, rgba(14, 10, 6, 0.82) 72%, rgba(10, 7, 4, 0.95) 100%);
 }
 .aa-scena-testa {
   background: linear-gradient(180deg, rgba(12, 9, 5, 0.94) 0%, rgba(12, 9, 5, 0.78) 68%, rgba(12, 9, 5, 0) 100%);
+  border-bottom: 1px solid color-mix(in srgb, var(--cat) 34%, transparent);
 }
-.aa-scena-testa .font-display { color: var(--panna); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6), 0 0 18px rgba(228, 194, 130, 0.22); }
-.aa-scena-testa { border-bottom: 1px solid rgba(228, 194, 130, 0.16); }
-/* i tondi in alto: ghiera d'oro appena accennata */
+.aa-scena-testa .font-display {
+  color: var(--panna);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6), 0 0 20px color-mix(in srgb, var(--cat) 55%, transparent);
+}
+/* i tondi in alto: ghiera nel colore della sezione */
 .aa-amb-tondo {
-  background: rgba(244, 233, 214, 0.07);
-  box-shadow: inset 0 0 0 1px rgba(228, 194, 130, 0.3);
+  background: color-mix(in srgb, var(--cat) 14%, rgba(244, 233, 214, 0.05));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cat) 48%, transparent);
   color: var(--panna);
 }
 .aa-amb-corpo {
@@ -2291,18 +2301,25 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
   flex: 1;
   min-height: 0;
 }
-/* il dipinto largo, intero: niente ritagli, così ogni oggetto resta al suo posto */
+/* la luce che il dipinto getta sulla pagina, nel colore della sezione */
+.aa-amb-corpo::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 70%;
+  pointer-events: none;
+  background: radial-gradient(90% 40% at 50% 0%, color-mix(in srgb, var(--cat) 22%, transparent) 0%, transparent 72%);
+}
+/* il riquadro: in piedi, ma non così alto da spingere l'elenco sotto la piega */
 .aa-amb-banda {
   position: relative;
-  /* in piedi, ma non così alto da spingere l'elenco sotto la piega: il dipinto (9:16) entra per intero in
-     larghezza e il riquadro ne mostra la parte alta. --tela è l'altezza del dipinto intero: i segni si
-     mettono su quella, così restano sull'oggetto qualunque sia l'altezza del riquadro */
   height: clamp(15rem, 50dvh, 28rem);
   overflow: hidden;
-  box-shadow: 0 16px 34px -16px rgba(0, 0, 0, 0.92), inset 0 1px 0 rgba(228, 194, 130, 0.22);
+  box-shadow: 0 16px 34px -16px rgba(0, 0, 0, 0.92), inset 0 1px 0 color-mix(in srgb, var(--cat) 40%, transparent);
 }
-/* la tela: larga quanto il riquadro, alta quanto chiede il dipinto. Respira piano, come se la stanza
-   fosse viva */
+/* la tela è il dipinto intero: i segni ci stanno dentro e si muovono con lui.
+   --su dice da che altezza parte il riquadro, --par è lo scorrimento (il dipinto si muove piano
+   mentre l'elenco scorre: così la scena ha profondità) */
 .aa-amb-tela {
   position: absolute;
   left: 0;
@@ -2310,75 +2327,79 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
   top: 0;
   width: 100%;
   aspect-ratio: 9 / 16;
-  /* il riquadro mostra la parte alta del dipinto, un filo piu' in giu' (--su, una per scena): così ci
-     stanno dentro anche gli oggetti di mezzo, la bilancia, il taccuino, la bacheca */
-  transform: translateY(var(--su, -8%));
+  transform: translateY(calc(var(--su, -8%) + var(--par, 0px)));
   transform-origin: 50% 30%;
   background-size: 100% 100%;
   background-repeat: no-repeat;
   animation: aa-amb-vivo 26s ease-in-out infinite alternate;
 }
 @keyframes aa-amb-vivo {
-  from { transform: translateY(var(--su, -8%)) scale(1); }
-  to { transform: translateY(var(--su, -8%)) scale(1.04); }
+  from { transform: translateY(calc(var(--su, -8%) + var(--par, 0px))) scale(1); }
+  to { transform: translateY(calc(var(--su, -8%) + var(--par, 0px))) scale(1.04); }
 }
-/* gli angoli si scuriscono: lo sguardo va al centro, come in una foto stampata bene */
+/* gli angoli si scuriscono e prendono il colore della sezione: lo sguardo va al centro */
 .aa-amb-banda::after {
   content: "";
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(120% 78% at 50% 42%, rgba(0, 0, 0, 0) 52%, rgba(10, 7, 4, 0.5) 100%);
-  box-shadow: inset 0 0 0 1px rgba(228, 194, 130, 0.14);
+  z-index: 1;
+  background: radial-gradient(118% 76% at 50% 40%, rgba(0, 0, 0, 0) 50%, color-mix(in srgb, var(--cat) 22%, rgba(10, 7, 4, 0.62)) 100%);
 }
-/* in fondo il dipinto sfuma nel legno della pagina: sembra una finestra, non una foto tagliata */
+/* in fondo il dipinto sfuma nella pagina: sembra una finestra, non una foto tagliata */
 .aa-amb-sfuma {
   position: absolute;
   inset: auto 0 0 0;
   height: 10%;
   pointer-events: none;
-  background: linear-gradient(180deg, rgba(21, 16, 10, 0) 0%, rgba(21, 16, 10, 0.55) 50%, rgba(21, 16, 10, 0.97) 100%);
   z-index: 1;
+  background: linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--cat) 10%, rgba(18, 13, 8, 0.6)) 50%, color-mix(in srgb, var(--cat) 9%, #120d08) 100%);
 }
-/* la riga sotto il dipinto, come la targhetta di un banco */
-.aa-amb-fregio {
-  display: block;
-  width: 7.5rem;
-  height: 9px;
-  margin: 0 auto 0.45rem;
-  background:
-    linear-gradient(90deg, rgba(228, 194, 130, 0) 0%, rgba(228, 194, 130, 0.5) 18%, rgba(228, 194, 130, 0.5) 38%, rgba(228, 194, 130, 0) 40%, rgba(228, 194, 130, 0) 60%, rgba(228, 194, 130, 0.5) 62%, rgba(228, 194, 130, 0.5) 82%, rgba(228, 194, 130, 0) 100%) center/100% 1px no-repeat,
-    conic-gradient(from 45deg at 50% 50%, rgba(228, 194, 130, 0.85) 0 100%) center/7px 7px no-repeat;
-  -webkit-mask-image: none;
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
-}
-.aa-amb-fregio {
-  position: relative;
-}
-.aa-amb-corpo::before {
-  content: "";
+/* una lama di luce attraversa la scena quando la sezione si apre */
+.aa-amb-lama {
   position: absolute;
-  inset: 0 0 auto 0;
-  height: 70%;
+  inset: -20% -40%;
   pointer-events: none;
-  background: radial-gradient(90% 40% at 50% 0%, rgba(255, 206, 128, 0.1) 0%, rgba(255, 206, 128, 0) 70%);
+  z-index: 1;
+  background: linear-gradient(104deg, transparent 38%, color-mix(in srgb, var(--cat) 36%, rgba(255, 246, 226, 0.5)) 50%, transparent 62%);
+  opacity: 0;
+  animation: aa-amb-lama 1.5s cubic-bezier(0.3, 0, 0.2, 1) 0.1s 1;
 }
-.aa-amb-didascalia {
-  margin: 0.7rem 0 0.75rem;
-  text-align: center;
-  font-size: 0.82rem;
-  line-height: 1.3;
-  letter-spacing: 0.015em;
-  color: rgba(238, 210, 158, 0.78);
+@keyframes aa-amb-lama {
+  0% { transform: translateX(-70%); opacity: 0; }
+  28% { opacity: 0.5; }
+  100% { transform: translateX(70%); opacity: 0; }
 }
-/* una voce sul dipinto: il cerchio sull'oggetto e accanto la targhetta con disegno e nome */
+/* pulviscolo nella luce, del colore della sezione */
+.aa-amb-polvere {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  overflow: hidden;
+}
+.aa-amb-polvere i {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--cat) 60%, #fff6e2);
+  opacity: 0.5;
+  filter: blur(0.3px);
+  animation: aa-amb-vola var(--t, 14s) ease-in-out var(--r, 0s) infinite alternate;
+}
+@keyframes aa-amb-vola {
+  from { transform: translate(0, 0); opacity: 0.18; }
+  50% { opacity: 0.6; }
+  to { transform: translate(var(--dx, 14px), var(--dy, -26px)); opacity: 0.22; }
+}
+/* una voce sul dipinto: il bersaglino sull'oggetto e accanto la targhetta */
 .aa-amb-punto {
   position: absolute;
   z-index: 2;
   display: flex;
   align-items: center;
   gap: 0;
-  /* il punto è il centro del cerchio, non della targhetta: il cerchio deve stare sull'oggetto */
   transform: translate(-0.72rem, -50%);
   opacity: 0;
   animation: aa-amb-in 0.44s cubic-bezier(0.22, 1, 0.36, 1) var(--d, 0ms) forwards;
@@ -2396,64 +2417,82 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
   from { opacity: 0; transform: translate(calc(-100% + 0.72rem), calc(-50% + 8px)); }
   to { opacity: 1; transform: translate(calc(-100% + 0.72rem), -50%); }
 }
+/* un bersaglio in miniatura: anello chiaro, corona scura, centro nel colore della sezione */
 .aa-amb-anello {
   flex: none;
   width: 1.44rem;
   height: 1.44rem;
   border-radius: 999px;
   border: 1.5px solid rgba(248, 240, 224, 0.95);
-  /* un bersaglio in miniatura: anello, corona scura, centro d'oro */
   background:
-    radial-gradient(circle at 50% 50%, rgba(255, 228, 160, 0.95) 0 22%, rgba(255, 228, 160, 0) 23%),
-    radial-gradient(circle at 50% 50%, rgba(18, 13, 8, 0.75) 0 54%, rgba(18, 13, 8, 0) 55%),
-    radial-gradient(circle at 50% 50%, rgba(228, 194, 130, 0.45) 0%, rgba(228, 194, 130, 0) 78%);
-  box-shadow: 0 0 0 3px rgba(12, 9, 5, 0.42), 0 0 14px rgba(255, 214, 128, 0.55);
-}
-/* il filo che lega il bersaglino alla targhetta */
-.aa-amb-filo {
-  flex: none;
-  width: 0.5rem;
-  height: 1px;
-  background: linear-gradient(90deg, rgba(228, 194, 130, 0.75), rgba(228, 194, 130, 0.3));
-  box-shadow: 0 0 6px rgba(228, 194, 130, 0.45);
+    radial-gradient(circle at 50% 50%, var(--tinta) 0 22%, transparent 23%),
+    radial-gradient(circle at 50% 50%, rgba(16, 11, 7, 0.78) 0 54%, transparent 55%),
+    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--cat) 45%, transparent) 0%, transparent 78%);
+  box-shadow: 0 0 0 3px rgba(12, 9, 5, 0.42), 0 0 14px color-mix(in srgb, var(--cat) 70%, transparent);
 }
 .aa-amb-punto.is-here .aa-amb-anello,
 .aa-amb-punto.is-glow .aa-amb-anello {
   animation: aa-amb-puls 2.6s ease-in-out infinite;
 }
 @keyframes aa-amb-puls {
-  0%, 100% { box-shadow: 0 0 0 3px rgba(12, 9, 5, 0.5), 0 0 10px rgba(228, 194, 130, 0.5); }
-  50% { box-shadow: 0 0 0 3px rgba(12, 9, 5, 0.5), 0 0 20px rgba(228, 194, 130, 0.95); }
+  0%, 100% { box-shadow: 0 0 0 3px rgba(12, 9, 5, 0.42), 0 0 10px color-mix(in srgb, var(--cat) 55%, transparent); }
+  50% { box-shadow: 0 0 0 3px rgba(12, 9, 5, 0.42), 0 0 22px color-mix(in srgb, var(--cat) 95%, transparent); }
 }
 .aa-amb-punto:active .aa-amb-anello { transform: scale(0.9); }
-/* la targhetta: legno scuro, filo d'oro, nome panna */
+/* il filo che lega il bersaglino alla targhetta */
+.aa-amb-filo {
+  flex: none;
+  width: 0.5rem;
+  height: 1px;
+  background: linear-gradient(90deg, var(--tinta), color-mix(in srgb, var(--cat) 30%, transparent));
+  box-shadow: 0 0 6px color-mix(in srgb, var(--cat) 55%, transparent);
+}
+/* la targhetta: legno scuro, filo nel colore della sezione, nome panna */
 .aa-amb-nome {
   display: flex;
   align-items: center;
   gap: 0.34rem;
   max-width: 10.5rem;
   border-radius: 0.55rem;
-  background: linear-gradient(180deg, rgba(44, 31, 18, 0.93) 0%, rgba(22, 15, 9, 0.95) 100%);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--cat) 22%, rgba(30, 21, 12, 0.92)) 0%, rgba(20, 14, 8, 0.95) 100%);
   padding: 0.3rem 0.58rem 0.3rem 0.44rem;
   font-size: 0.78rem;
   font-weight: 600;
-  letter-spacing: 0.005em;
   line-height: 1.15;
   color: var(--panna);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  box-shadow: inset 0 0 0 1px rgba(228, 194, 130, 0.45), inset 0 1px 0 rgba(255, 236, 194, 0.22), 0 4px 14px rgba(0, 0, 0, 0.6);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cat) 58%, transparent), inset 0 1px 0 rgba(255, 236, 194, 0.18), 0 4px 14px rgba(0, 0, 0, 0.6);
 }
-.aa-amb-nome-i { color: var(--oro); }
-/* le altre voci, in elenco: disegno a filo d'oro, nome e una riga di spiegazione */
+.aa-amb-nome-i { color: var(--tinta); }
+/* il fregio fra il dipinto e l'elenco */
+.aa-amb-fregio {
+  position: relative;
+  display: block;
+  width: 7.5rem;
+  height: 9px;
+  margin: 0 auto 0.45rem;
+  background:
+    linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--cat) 60%, transparent) 18%, color-mix(in srgb, var(--cat) 60%, transparent) 38%, transparent 40%, transparent 60%, color-mix(in srgb, var(--cat) 60%, transparent) 62%, color-mix(in srgb, var(--cat) 60%, transparent) 82%, transparent 100%) center/100% 1px no-repeat,
+    conic-gradient(from 45deg at 50% 50%, var(--tinta) 0 100%) center/7px 7px no-repeat;
+}
+.aa-amb-didascalia {
+  margin: 0.7rem 0 0.75rem;
+  text-align: center;
+  font-size: 0.82rem;
+  line-height: 1.3;
+  letter-spacing: 0.015em;
+  color: color-mix(in srgb, var(--cat) 46%, #f0e3cb);
+}
+/* le altre voci, in elenco */
 .aa-amb-riga {
   display: flex;
   align-items: center;
   gap: 0.75rem;
   border-radius: 0.95rem;
-  background: linear-gradient(180deg, rgba(66, 48, 29, 0.6) 0%, rgba(36, 26, 15, 0.6) 100%);
-  box-shadow: inset 0 0 0 1px rgba(228, 194, 130, 0.2), inset 0 1px 0 rgba(255, 236, 194, 0.12), 0 6px 16px -10px rgba(0, 0, 0, 0.8);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--cat) 16%, rgba(52, 38, 23, 0.6)) 0%, rgba(32, 23, 13, 0.62) 100%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cat) 26%, transparent), inset 0 1px 0 rgba(255, 236, 194, 0.1), 0 6px 16px -10px rgba(0, 0, 0, 0.8);
   padding: 0.56rem 0.8rem;
   opacity: 0;
   animation: aa-amb-riga 0.4s ease var(--d, 0ms) forwards;
@@ -2462,8 +2501,8 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
 }
-.aa-amb-riga:active { background: linear-gradient(180deg, rgba(86, 62, 36, 0.6) 0%, rgba(58, 42, 26, 0.6) 100%); }
-.aa-amb-riga.is-here { box-shadow: inset 0 0 0 1px rgba(228, 194, 130, 0.55); }
+.aa-amb-riga:active { background: linear-gradient(180deg, color-mix(in srgb, var(--cat) 34%, rgba(52, 38, 23, 0.7)) 0%, color-mix(in srgb, var(--cat) 18%, rgba(32, 23, 13, 0.7)) 100%); }
+.aa-amb-riga.is-here { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cat) 75%, transparent); }
 .aa-amb-piastrella {
   flex: none;
   display: grid;
@@ -2471,9 +2510,9 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
   width: 2.35rem;
   height: 2.35rem;
   border-radius: 0.68rem;
-  background: radial-gradient(circle at 34% 26%, rgba(255, 226, 164, 0.3) 0%, rgba(228, 194, 130, 0.08) 72%);
-  box-shadow: inset 0 0 0 1px rgba(228, 194, 130, 0.3), inset 0 1px 0 rgba(255, 240, 206, 0.2);
-  color: var(--oro);
+  background: radial-gradient(circle at 34% 26%, color-mix(in srgb, var(--cat) 42%, transparent) 0%, color-mix(in srgb, var(--cat) 10%, transparent) 72%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cat) 40%, transparent), inset 0 1px 0 rgba(255, 240, 206, 0.16);
+  color: var(--tinta);
 }
 .aa-amb-riga-t {
   font-family: var(--font-display);
@@ -2486,8 +2525,9 @@ svg .aa-poi { transform-box: view-box; animation: aa-spin 1s linear infinite; }
   line-height: 1.25;
   color: rgba(244, 233, 214, 0.52);
 }
-.aa-amb-freccia { color: rgba(228, 194, 130, 0.55); }
+.aa-amb-freccia { color: color-mix(in srgb, var(--cat) 60%, #e9dcc2); }
 @media (prefers-reduced-motion: reduce) {
-  .aa-amb-punto, .aa-amb-riga, .aa-amb-tela { animation: none; opacity: 1; }
+  .aa-amb-punto, .aa-amb-riga, .aa-amb-tela, .aa-amb-lama, .aa-amb-polvere i { animation: none; opacity: 1; }
+  .aa-amb-lama { display: none; }
   .aa-amb-punto.is-here .aa-amb-anello, .aa-amb-punto.is-glow .aa-amb-anello { animation: none; }
 }

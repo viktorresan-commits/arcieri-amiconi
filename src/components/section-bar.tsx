@@ -16,6 +16,18 @@ import { cx } from "./kit";
 
 const MENU_LAST_KEY = "aa-menu-last";
 
+/** il pulviscolo che vola nella luce del dipinto: posti e tempi fissi, scelti una volta sola */
+const POLVERE = [
+  { x: 18, y: 26, t: 15, r: 0, dx: 16, dy: -30 },
+  { x: 32, y: 58, t: 19, r: 2.5, dx: -12, dy: -38 },
+  { x: 47, y: 18, t: 13, r: 1.2, dx: 20, dy: -22 },
+  { x: 58, y: 46, t: 21, r: 3.4, dx: -16, dy: -34 },
+  { x: 71, y: 30, t: 17, r: 0.8, dx: 14, dy: -28 },
+  { x: 82, y: 62, t: 23, r: 4.2, dx: -10, dy: -40 },
+  { x: 26, y: 74, t: 18, r: 5, dx: 18, dy: -26 },
+  { x: 64, y: 80, t: 16, r: 2, dx: -14, dy: -32 },
+];
+
 export function SectionBar({ path, search, hide = [], onSearch, canArrange = false }: { path: string; /** parametri dell'indirizzo: distinguono le voci che aprono la stessa pagina */ search?: unknown; /** voci che questa persona non può aprire */ hide?: string[]; /** apre la ricerca fra tutte le voci */ onSearch: () => void; /** il fondatore: tiene premuta un'icona e la sposta, poi salva per tutti */ canArrange?: boolean }) {
   const [open, setOpenRaw] = useState<StationId | null>(null);
   // il riquadro della sezione: il dipinto a tutto schermo con le voci sugli oggetti, oppure le icone in fila
@@ -89,6 +101,7 @@ export function SectionBar({ path, search, hide = [], onSearch, canArrange = fal
   };
   const st = open ? STATIONS.find((x) => x.id === open) ?? null : null;
   const items = st ? SHORTCUTS.filter((s) => s.group === st.id && !hide.includes(s.id)) : [];
+  const bandaRef = useRef<HTMLDivElement | null>(null);
   const spots = st ? SECTION_SPOTS[st.id] : undefined;
   const scena = !!st && sceneView && !arrange && !!SECTION_SCENE[st.id];
   /** voci senza un oggetto nel dipinto: restano in fila in fondo */
@@ -256,9 +269,16 @@ export function SectionBar({ path, search, hide = [], onSearch, canArrange = fal
                   </button>
                 </div>
                 {scena && spots ? (
-                  <div className="aa-amb-corpo relative overflow-y-auto overscroll-contain px-3.5 pb-[calc(env(safe-area-inset-bottom)+5.6rem)] [scrollbar-width:none]">
+                  <div
+                    className="aa-amb-corpo relative overflow-y-auto overscroll-contain px-3.5 pb-[calc(env(safe-area-inset-bottom)+5.6rem)] [scrollbar-width:none]"
+                    onScroll={(e) => {
+                      // il dipinto scorre più piano dell'elenco: la scena prende profondità
+                      const y = e.currentTarget.scrollTop;
+                      bandaRef.current?.style.setProperty("--par", `${Math.min(y, 420) * 0.22}px`);
+                    }}
+                  >
                     {/* il banco di lavoro della sezione: le voci che contano stanno sul loro oggetto */}
-                    <div className="aa-amb-banda -mx-3.5">
+                    <div className="aa-amb-banda -mx-3.5" ref={bandaRef}>
                       {/* la tela e' il dipinto intero: i segni ci stanno dentro, cosi' restano sul loro oggetto
                           anche mentre la scena respira */}
                       <div className="aa-amb-tela" style={{ backgroundImage: `url(${SECTION_SCENE[st.id]})`, ["--su" as string]: `${-SECTION_TOP[st.id] * 100}%` } as CSSProperties}>
@@ -285,6 +305,12 @@ export function SectionBar({ path, search, hide = [], onSearch, canArrange = fal
                         ) : null,
                       )}
                       </div>
+                      <span aria-hidden className="aa-amb-lama" />
+                      <span aria-hidden className="aa-amb-polvere">
+                        {POLVERE.map((g, i) => (
+                          <i key={i} style={{ left: `${g.x}%`, top: `${g.y}%`, ["--t" as string]: `${g.t}s`, ["--r" as string]: `${g.r}s`, ["--dx" as string]: `${g.dx}px`, ["--dy" as string]: `${g.dy}px` } as CSSProperties} />
+                        ))}
+                      </span>
                       <span aria-hidden className="aa-amb-sfuma" />
                     </div>
                     <p className="aa-amb-didascalia">
